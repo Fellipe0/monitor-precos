@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% import "partials/ui.html" as ui with context %}
+{% block title %}Erro · Price Monitor{% endblock %}
+{% block content %}
+<h1>{{ "Não encontrado" if code == 404 else "Ops" }}</h1>
+{{ ui.error_box(message) }}
+<p><a href="/">Voltar para os produtos</a></p>
+{% endblock %}

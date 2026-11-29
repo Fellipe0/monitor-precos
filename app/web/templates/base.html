@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Price Monitor{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}">
+  <script src="{{ url_for('static', path='htmx.min.js') }}" defer></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/">📉 Price Monitor</a>
+    <nav><a href="/">Produtos</a></nav>
+    <div class="meta">
+      <span title="Buscas do Google Shopping (SerpApi) usadas neste mês">
+        SerpApi: {% if serpapi_on %}{{ serpapi_used }}/{{ serpapi_limit }}{% else %}desligada{% endif %}
+      </span>
+      <span>Última verificação: {{ last_check|localtime }}</span>
+    </div>
+  </header>
+  <main class="container">
+    {% if flash %}<div class="flash" role="status">{{ flash }}</div>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% import "partials/ui.html" as ui with context %}
+{% block title %}{{ product.title }} · Price Monitor{% endblock %}
+{% block content %}
+<a href="/" class="back">← Produtos</a>
+
+<section class="product-head">
+  {% if product.image_url %}
+    <img src="{{ product.image_url }}" alt="" referrerpolicy="no-referrer">
+  {% endif %}
+  <div>
+    <h1>{{ product.title }}</h1>
+    {{ ui.badge(product.status) }}
+    <p>Preço de referência: <strong>{{ product.reference_price|brl }}</strong>
+      <small>(calculado em {{ product.reference_updated_at|localtime }})</small></p>
+    <p>Alerta quando alguma loja ficar {{ ui.pct(product.alert_threshold_pct) }} abaixo da
+      referência{% if product.reference_price %}: {{ (product.reference_price * (1 - product.alert_threshold_pct / 100))|brl }} ou menos{% endif %}.</p>
+
+    <form method="post" action="/products/{{ product.id }}/threshold" class="row">
+      <label for="pct">Limiar do alerta (%)</label>
+      <input id="pct" name="pct" type="number" step="0.5" min="0.5" max="89"
+             value="{{ product.alert_threshold_pct }}">
+      <button type="submit" class="secondary">Salvar</button>
+    </form>
+
+    <div class="row actions">
+      {% if product.status.value == "monitoring" %}
+        <button hx-post="/products/{{ product.id }}/check" hx-target="#notice"
+                hx-indicator="#check-loading">Verificar agora</button>
+        {{ ui.spinner("check-loading", "Verificando…") }}
+        <button hx-post="/products/{{ product.id }}/status" hx-vals='{"status": "purchased"}'
+                hx-confirm="Marcar como comprado? O monitoramento deste produto termina.">
+          Marcar como comprado</button>
+        <button class="secondary" hx-post="/products/{{ product.id }}/status"
+                hx-vals='{"status": "archived"}'>Arquivar</button>
+      {% else %}
+        <button hx-post="/products/{{ product.id }}/status"
+                hx-vals='{"status": "monitoring"}'>Reativar monitoramento</button>
+      {% endif %}
+    </div>
+    <div id="notice"></div>
+  </div>
+</section>
+
+{% include "partials/offers.html" %}
+
+<section>
+  <h2>Últimos alertas</h2>
+  {% if alerts %}
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Quando</th><th>Loja</th><th>Preço</th><th>Referência</th><th></th></tr></thead>
+    <tbody>
+    {% for a in alerts %}
+      {% set offer = offers_by_id.get(a.offer_id) %}
+      <tr>
+        <td>{{ a.sent_at|localtime }}</td>
+        <td>{{ stores[offer.store_id].name if offer else "—" }}</td>
+        <td>{{ a.price|brl }}</td>
+        <td>{{ a.reference_price|brl }}</td>
+        <td>{% if offer %}{{ ui.store_link(offer.url) }}{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}{{ ui.empty("Nenhum alerta ainda.") }}{% endif %}
+</section>
+
+<section>
+  <h2>Histórico de preços</h2>
+  {% if history %}
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Quando</th><th>Loja</th><th>À vista</th><th>Outro preço</th><th>Estoque</th></tr></thead>
+    <tbody>
+    {% for s in history %}
+      {% set offer = offers_by_id.get(s.offer_id) %}
+      <tr>
+        <td>{{ s.captured_at|localtime }}</td>
+        <td>{{ stores[offer.store_id].name if offer else "—" }}</td>
+        <td>{{ s.price_cash|brl }}</td>
+        <td>{{ s.price_card|brl }}</td>
+        <td>{{ "sim" if s.in_stock else "não" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}{{ ui.empty("Ainda sem histórico.") }}{% endif %}
+</section>
+{% endblock %}

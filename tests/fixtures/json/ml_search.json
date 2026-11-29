@@ -1,0 +1,15 @@
+{
+  "results": [
+    {"id": "MLB1", "title": "Placa De Vídeo Rtx 4060 Gigabyte Eagle Oc 8gb", "price": 1879.0,
+     "condition": "new", "permalink": "https://produto.mercadolivre.com.br/MLB-1-rtx-4060-_JM",
+     "official_store_id": 1234, "seller": {"id": 1, "nickname": "LOJA_OFICIAL"}},
+    {"id": "MLB2", "title": "Rtx 4060 Gigabyte Eagle 8gb", "price": 1700.0, "condition": "new",
+     "permalink": "https://produto.mercadolivre.com.br/MLB-2-rtx-4060-_JM",
+     "seller": {"id": 2, "nickname": "BOM_VENDEDOR", "seller_reputation": {"level_id": "5_green"}}},
+    {"id": "MLB3", "title": "Rtx 4060 Gigabyte Eagle 8gb", "price": 1500.0, "condition": "new",
+     "permalink": "https://produto.mercadolivre.com.br/MLB-3-rtx-4060-_JM",
+     "seller": {"id": 3, "nickname": "NOVATO", "seller_reputation": {"level_id": "2_orange"}}},
+    {"id": "MLB4", "title": "Rtx 4060 Usada", "price": 1200.0, "condition": "used",
+     "permalink": "https://produto.mercadolivre.com.br/MLB-4-rtx-4060-_JM", "official_store_id": 9}
+  ]
+}

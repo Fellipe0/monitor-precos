@@ -1,0 +1,138 @@
+"""Tabelas do SQLite (SQLModel). Dinheiro sempre em Decimal, guardado como texto exato."""
+
+from datetime import UTC, datetime
+from decimal import Decimal
+from enum import StrEnum
+
+from sqlalchemy import Index, String, UniqueConstraint
+from sqlalchemy.types import TypeDecorator
+from sqlmodel import Field, SQLModel
+
+from app.config import settings
+
+
+def utcnow() -> datetime:
+    """Agora em UTC, com fuso (o UTCDateTime do SQLModel recusa datas sem fuso)."""
+    return datetime.now(UTC)
+
+
+class DecimalText(TypeDecorator):
+    """O SQLite guardaria Numeric como float e perderia centavos; texto mantém o valor exato."""
+
+    impl = String
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        return None if value is None else str(Decimal(value))
+
+    def process_result_value(self, value, dialect):
+        return None if value is None else Decimal(value)
+
+
+class ProductStatus(StrEnum):
+    monitoring = "monitoring"
+    purchased = "purchased"
+    archived = "archived"
+
+
+class Condition(StrEnum):
+    new = "new"
+    used = "used"
+    refurbished = "refurbished"
+
+
+class MatchStatus(StrEnum):
+    auto = "auto"
+    pending = "pending"
+    confirmed = "confirmed"
+    rejected = "rejected"
+
+
+VALID_MATCH = (MatchStatus.auto, MatchStatus.confirmed)
+
+
+class Store(SQLModel, table=True):
+    __tablename__ = "stores"
+
+    id: int | None = Field(default=None, primary_key=True)
+    slug: str = Field(unique=True, index=True)
+    name: str
+    domain: str
+    enabled: bool = True
+    adapter: str = "generic_jsonld"
+
+
+class Product(SQLModel, table=True):
+    __tablename__ = "products"
+
+    id: int | None = Field(default=None, primary_key=True)
+    title: str
+    brand: str | None = None
+    model: str | None = None
+    gtin: str | None = None
+    image_url: str | None = None
+    source_url: str
+    status: ProductStatus = ProductStatus.monitoring
+    reference_price: Decimal | None = Field(default=None, sa_type=DecimalText)
+    reference_updated_at: datetime | None = None
+    alert_threshold_pct: Decimal = Field(
+        default_factory=lambda: settings.default_alert_threshold_pct, sa_type=DecimalText
+    )
+    created_at: datetime = Field(default_factory=utcnow)
+    purchased_at: datetime | None = None
+
+
+class Offer(SQLModel, table=True):
+    __tablename__ = "offers"
+    __table_args__ = (UniqueConstraint("product_id", "url", name="uq_offers_product_url"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    product_id: int = Field(foreign_key="products.id", index=True)
+    store_id: int = Field(foreign_key="stores.id")
+    url: str
+    title: str
+    seller_name: str | None = None
+    condition: Condition = Condition.new
+    match_status: MatchStatus = MatchStatus.pending
+    match_score: float = 0.0
+    is_active: bool = True
+    last_price: Decimal | None = Field(default=None, sa_type=DecimalText)
+    last_checked_at: datetime | None = None
+    last_error: str | None = None
+    # Falhas seguidas; com 5 a oferta é desativada.
+    consecutive_failures: int = 0
+
+
+class PriceSnapshot(SQLModel, table=True):
+    __tablename__ = "price_snapshots"
+    __table_args__ = (Index("ix_price_snapshots_offer_captured", "offer_id", "captured_at"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    offer_id: int = Field(foreign_key="offers.id")
+    price_cash: Decimal = Field(sa_type=DecimalText)
+    price_card: Decimal | None = Field(default=None, sa_type=DecimalText)
+    in_stock: bool = True
+    captured_at: datetime = Field(default_factory=utcnow)
+
+
+class Alert(SQLModel, table=True):
+    __tablename__ = "alerts"
+
+    id: int | None = Field(default=None, primary_key=True)
+    product_id: int = Field(foreign_key="products.id", index=True)
+    offer_id: int = Field(foreign_key="offers.id")
+    price: Decimal = Field(sa_type=DecimalText)
+    reference_price: Decimal = Field(sa_type=DecimalText)
+    sent_at: datetime = Field(default_factory=utcnow)
+
+
+class ApiUsage(SQLModel, table=True):
+    __tablename__ = "api_usage"
+    __table_args__ = (
+        UniqueConstraint("provider", "year_month", name="uq_api_usage_provider_month"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    provider: str
+    year_month: str  # "2026-11"
+    count: int = 0

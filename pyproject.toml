@@ -1,0 +1,48 @@
+[project]
+name = "price-monitor"
+version = "0.1.0"
+description = "Monitor de preços local para uso pessoal"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.9",
+    "sqlmodel>=0.0.22",
+    "alembic>=1.13",
+    "httpx>=0.27",
+    "extruct>=0.17",
+    "selectolax>=1.0",
+    "playwright>=1.45",
+    "apscheduler>=3.10,<4",
+    "win11toast>=0.35; sys_platform == 'win32'",
+    "pydantic-settings>=2.4",
+    "rapidfuzz>=3.9",
+]
+
+[project.scripts]
+price-monitor = "app.main:run"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "helpers"]

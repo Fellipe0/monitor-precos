@@ -1,0 +1,22 @@
+{% import "partials/ui.html" as ui with context %}
+{% set p = card.product %}
+<a class="card" href="/products/{{ p.id }}">
+  {% if p.image_url %}
+    <img src="{{ p.image_url }}" alt="" loading="lazy" referrerpolicy="no-referrer">
+  {% else %}
+    <div class="noimg" aria-hidden="true">📦</div>
+  {% endif %}
+  <div class="card-body">
+    <h3>{{ p.title }}</h3>
+    <div class="prices">
+      <span>Menor preço: <strong>{{ card.best|brl }}</strong></span>
+      <span>Referência: {{ p.reference_price|brl }}</span>
+      {% if card.discount is not none %}
+        <span class="{{ 'down' if card.discount > 0 else 'up' }}">
+          {{ ui.pct(card.discount|abs) }} {{ "abaixo" if card.discount > 0 else "acima" }}
+        </span>
+      {% endif %}
+    </div>
+    {{ ui.badge(p.status) }}
+  </div>
+</a>

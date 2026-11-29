@@ -1,0 +1,13 @@
+{
+  "product_results": {
+    "title": "Gigabyte GeForce RTX 4060 Eagle OC 8GB",
+    "stores": [
+      {"name": "KaBuM!", "link": "https://www.kabum.com.br/produto/475647/placa-de-video-rtx-4060",
+       "title": "Placa de Vídeo RTX 4060 Eagle OC Gigabyte 8GB", "price": "R$ 1.899,99", "extracted_price": 1899.99},
+      {"name": "Magazine Luiza", "link": "https://www.magazineluiza.com.br/placa-de-video-rtx-4060/p/237/",
+       "price": "R$ 1.999,00", "extracted_price": 1999.0},
+      {"name": "Shopee", "link": "https://shopee.com.br/rtx-4060-i.1.2", "price": "R$ 1.300,00",
+       "extracted_price": 1300.0}
+    ]
+  }
+}

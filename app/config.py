@@ -1,0 +1,86 @@
+"""Configurações lidas do .env (pydantic-settings) e configuração de logging."""
+
+import logging
+import sys
+from decimal import Decimal
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+LOCAL_HOSTS = ("127.0.0.1", "localhost")
+
+
+def _in_container() -> bool:
+    # Arquivo criado pelo Docker em todo container; não dá para forjar pelo .env.
+    return Path("/.dockerenv").exists()
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_host: str = "127.0.0.1"
+    app_port: int = 8765
+    database_url: str = "sqlite:///data/monitor.db"
+    data_dir: Path = Path("data")
+    check_interval_hours: int = 6
+    default_alert_threshold_pct: Decimal = Decimal("5")
+
+    serpapi_key: str = ""
+    serpapi_monthly_limit: int = 240
+
+    ml_client_id: str = ""
+    ml_client_secret: str = ""
+    ml_refresh_token: str = ""
+    # Nível mínimo de reputação do vendedor no ML (1 a 5; 5 = "5_green"). Lojas oficiais
+    # sempre passam.
+    ml_min_reputation_level: int = 4
+
+    request_min_delay_seconds: float = 4.0
+    match_auto_threshold: float = 0.85
+    match_pending_threshold: float = 0.6
+    debug: bool = False
+
+    @field_validator("app_host")
+    @classmethod
+    def _local_only(cls, value: str) -> str:
+        if value in LOCAL_HOSTS:
+            return value
+        # No container o uvicorn precisa ouvir em 0.0.0.0; o docker-compose publica a porta
+        # só em 127.0.0.1 do host, então continua inacessível pela rede.
+        if value == "0.0.0.0" and _in_container():
+            return value
+        raise ValueError(
+            f"APP_HOST={value!r} não é permitido: o app só aceita conexões do próprio PC. "
+            "Use APP_HOST=127.0.0.1 no .env."
+        )
+
+
+settings = Settings()
+
+_logging_ready = False
+
+
+def setup_logging() -> None:
+    """Log em data/logs/app.log (rotativo) e no console, quando houver console."""
+    global _logging_ready
+    if _logging_ready:
+        return
+    log_dir = settings.data_dir / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+    handlers: list[logging.Handler] = [
+        RotatingFileHandler(
+            log_dir / "app.log", maxBytes=2_000_000, backupCount=5, encoding="utf-8"
+        )
+    ]
+    if sys.stderr is not None:  # pythonw (tarefa agendada) não tem console
+        handlers.append(logging.StreamHandler())
+    root = logging.getLogger()
+    root.setLevel(logging.DEBUG if settings.debug else logging.INFO)
+    for handler in handlers:
+        handler.setFormatter(fmt)
+        root.addHandler(handler)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    _logging_ready = True

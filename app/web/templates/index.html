@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% import "partials/ui.html" as ui with context %}
+{% block content %}
+<section class="add">
+  <h1>Monitorar um produto</h1>
+  <form class="row" hx-post="/preview" hx-target="#preview" hx-indicator="#preview-loading"
+        hx-disabled-elt="find button">
+    <label for="url" class="sr-only">Link do produto</label>
+    <input id="url" name="url" type="url" required placeholder="Cole o link do produto"
+           autocomplete="off">
+    <button type="submit">Pré-visualizar</button>
+    {{ ui.spinner("preview-loading", "Lendo a página…") }}
+  </form>
+  <div id="preview"></div>
+</section>
+
+<nav class="tabs" aria-label="Filtrar produtos">
+  {% for s, label in status_labels.items() %}
+    <a href="/?status={{ s.value }}" {% if s == status %}aria-current="page"{% endif %}>
+      {{ label }} ({{ counts.get(s, 0) }})
+    </a>
+  {% endfor %}
+</nav>
+
+{% if cards %}
+  <div class="grid">
+    {% for card in cards %}{% include "partials/product_card.html" %}{% endfor %}
+  </div>
+{% elif status.value == "monitoring" %}
+  {{ ui.empty("Nenhum produto monitorado ainda. Cole o link de um produto acima.") }}
+{% else %}
+  {{ ui.empty("Nada nesta lista.") }}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,24 @@
+# Ambiente de desenvolvimento: código montado, auto-reload, banco próprio (volume pm-data).
+services:
+  app:
+    build: .
+    image: price-monitor-dev
+    # Publicado só no loopback do host: ninguém na rede alcança o app.
+    ports:
+      - "127.0.0.1:${DEV_PORT:-8765}:8765"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      APP_HOST: 0.0.0.0
+      WATCHFILES_FORCE_POLLING: "true"
+      TZ: ${TZ:-America/Sao_Paulo}  # horários na tela no fuso local, não em UTC
+    volumes:
+      - .:/app
+      - pm-data:/app/data
+    command: >
+      sh -c "alembic upgrade head &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8765 --reload --reload-dir app"
+
+volumes:
+  pm-data:

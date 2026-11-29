@@ -1,0 +1,25 @@
+{# Componentes compartilhados. Use: {% import "partials/ui.html" as ui with context %} #}
+
+{% macro badge(status) -%}
+  <span class="badge badge-{{ status.value }}">{{ status_labels[status] }}</span>
+{%- endmacro %}
+
+{% macro empty(message) -%}
+  <div class="empty">{{ message }}</div>
+{%- endmacro %}
+
+{% macro error_box(message) -%}
+  <div class="error" role="alert">{{ message }}</div>
+{%- endmacro %}
+
+{% macro spinner(id, label="Carregando…") -%}
+  <span id="{{ id }}" class="htmx-indicator spinner" aria-live="polite">{{ label }}</span>
+{%- endmacro %}
+
+{% macro pct(value) -%}
+  {{ "%.1f"|format(value)|replace(".", ",") }}%
+{%- endmacro %}
+
+{% macro store_link(url) -%}
+  <a class="button" href="{{ url }}" target="_blank" rel="noopener noreferrer">Abrir loja</a>
+{%- endmacro %}

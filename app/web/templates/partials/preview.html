@@ -1,0 +1,39 @@
+{% import "partials/ui.html" as ui with context %}
+{% if error %}{{ ui.error_box(error) }}{% endif %}
+{% if result %}
+{% set d = result.data %}
+<div class="card preview">
+  {% if d.image_url %}
+    <img src="{{ d.image_url }}" alt="" referrerpolicy="no-referrer">
+  {% else %}
+    <div class="noimg" aria-hidden="true">📦</div>
+  {% endif %}
+  <div class="card-body">
+    <h3>{{ d.title }}</h3>
+    <p>Preço à vista: <strong>{{ d.price_cash|brl }}</strong>
+      {% if d.price_card %}· outro preço na página: {{ d.price_card|brl }}{% endif %}</p>
+    <p>Loja:
+      {% if result.store %}{{ result.store.name }}
+      {% else %}{{ d.store_domain }} <span class="warn">— não está na lista de lojas aprovadas</span>
+      {% endif %}</p>
+    {% if not d.in_stock %}<p class="warn">Sem estoque agora.</p>{% endif %}
+    {% if d.condition != "new" %}<p class="warn">Não é produto novo ({{ d.condition }}).</p>{% endif %}
+    <form method="post" action="/products" class="row">
+      <input type="hidden" name="url" value="{{ d.url }}">
+      <input type="hidden" name="title" value="{{ d.title }}">
+      <input type="hidden" name="brand" value="{{ d.brand or '' }}">
+      <input type="hidden" name="model" value="{{ d.model or '' }}">
+      <input type="hidden" name="gtin" value="{{ d.gtin or '' }}">
+      <input type="hidden" name="image_url" value="{{ d.image_url or '' }}">
+      <input type="hidden" name="price_cash" value="{{ d.price_cash or '' }}">
+      <input type="hidden" name="price_card" value="{{ d.price_card or '' }}">
+      <input type="hidden" name="in_stock" value="{{ 'true' if d.in_stock else 'false' }}">
+      <input type="hidden" name="condition" value="{{ d.condition }}">
+      <input type="hidden" name="seller_name" value="{{ d.seller_name or '' }}">
+      <button type="submit">Monitorar</button>
+      <button type="button" class="secondary"
+              onclick="document.getElementById('preview').innerHTML = ''">Cancelar</button>
+    </form>
+  </div>
+</div>
+{% endif %}

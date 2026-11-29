@@ -1,0 +1,143 @@
+"""Verificação periódica dos preços e a regra do alerta."""
+
+import logging
+from datetime import timedelta
+from decimal import Decimal
+
+from sqlmodel import Session, col, select
+
+from app import db
+from app.models import (
+    VALID_MATCH,
+    Alert,
+    Offer,
+    PriceSnapshot,
+    Product,
+    ProductStatus,
+    Store,
+)
+from app.services import discovery, notifier, pricing
+from app.sources import load_product
+from app.sources.base import ParseError
+
+log = logging.getLogger(__name__)
+
+MAX_FAILURES = 5
+REPEAT_AFTER = timedelta(hours=24)
+
+
+def _check_offer(session: Session, offer: Offer, store: Store) -> PriceSnapshot | None:
+    try:
+        data = load_product(offer.url, store.adapter)
+        if data.price_cash is None:
+            raise ParseError("a página não mostra o preço")
+    except Exception as exc:  # qualquer falha de uma oferta fica nela, sem parar as outras
+        offer.consecutive_failures += 1
+        offer.last_error = str(exc)[:500] or exc.__class__.__name__
+        if offer.consecutive_failures >= MAX_FAILURES:
+            offer.is_active = False
+            log.warning("Oferta %s desativada após %d falhas: %s", offer.url, MAX_FAILURES, exc)
+        session.add(offer)
+        return None
+    snapshot = PriceSnapshot(
+        offer_id=offer.id,
+        price_cash=data.price_cash,
+        price_card=data.price_card,
+        in_stock=data.in_stock,
+    )
+    offer.last_price = data.price_cash
+    offer.last_checked_at = snapshot.captured_at
+    offer.last_error = None
+    offer.consecutive_failures = 0
+    session.add_all([offer, snapshot])
+    return snapshot
+
+
+def should_alert(
+    product: Product, offer: Offer, snapshot: PriceSnapshot, last_alert: Alert | None
+) -> bool:
+    if product.status != ProductStatus.monitoring or product.reference_price is None:
+        return False
+    if offer.match_status not in VALID_MATCH or not snapshot.in_stock:
+        return False
+    limit = product.reference_price * (1 - product.alert_threshold_pct / Decimal(100))
+    if snapshot.price_cash > limit:
+        return False
+    if last_alert is not None and last_alert.sent_at > snapshot.captured_at - REPEAT_AFTER:
+        return snapshot.price_cash < last_alert.price  # só repete em 24h se caiu mais
+    return True
+
+
+def _last_alert(session: Session, offer_id: int) -> Alert | None:
+    return session.exec(
+        select(Alert).where(Alert.offer_id == offer_id).order_by(col(Alert.sent_at).desc())
+    ).first()
+
+
+def check_product(session: Session, product_id: int, notify=None) -> int:
+    """Verifica as ofertas válidas do produto. Devolve quantos alertas disparou."""
+    notify = notify or notifier.notify
+    product = session.get(Product, product_id)
+    if product is None or product.status != ProductStatus.monitoring:
+        return 0
+    offers = session.exec(
+        select(Offer).where(
+            Offer.product_id == product_id,
+            Offer.is_active,
+            col(Offer.match_status).in_(VALID_MATCH),
+        )
+    ).all()
+    checked = []
+    for offer in offers:
+        store = session.get(Store, offer.store_id)
+        snapshot = _check_offer(session, offer, store)
+        if snapshot is not None:
+            checked.append((offer, store, snapshot))
+    session.commit()
+
+    sent = 0
+    for offer, store, snapshot in checked:
+        if not should_alert(product, offer, snapshot, _last_alert(session, offer.id)):
+            continue
+        reference = product.reference_price
+        alert = Alert(
+            product_id=product.id,
+            offer_id=offer.id,
+            price=snapshot.price_cash,
+            reference_price=reference,
+        )
+        session.add(alert)
+        session.commit()
+        pct_below = ((reference - snapshot.price_cash) / reference * 100).quantize(Decimal("0.1"))
+        try:
+            notify(product.title, store.name, snapshot.price_cash, reference, pct_below, offer.url)
+        except Exception:
+            log.exception("Falha ao avisar do alerta %s", alert.id)
+        sent += 1
+    return sent
+
+
+def _each_monitoring(job) -> None:
+    with db.new_session() as session:
+        ids = session.exec(
+            select(Product.id).where(Product.status == ProductStatus.monitoring)
+        ).all()
+    for product_id in ids:
+        with db.new_session() as session:
+            try:
+                job(session, product_id)
+            except Exception:  # um produto com problema não para os outros
+                log.exception("Falha ao processar o produto %s", product_id)
+
+
+def check_all() -> None:
+    _each_monitoring(check_product)
+
+
+def rediscover(session: Session, product_id: int) -> None:
+    discovery.discover(session, product_id)
+    pricing.update_reference(session, product_id)
+
+
+def weekly_rediscovery() -> None:
+    _each_monitoring(rediscover)

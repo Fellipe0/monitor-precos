@@ -1,0 +1,67 @@
+{% import "partials/ui.html" as ui with context %}
+{# Enquanto a descoberta roda, este bloco se recarrega a cada 2s; quando termina, para. #}
+<div id="offers"
+     {% if searching %}hx-get="/products/{{ product.id }}/offers" hx-trigger="load delay:2s"
+     hx-swap="outerHTML"{% endif %}>
+  {% if searching %}
+    <p class="searching"><span class="spinner-dot" aria-hidden="true"></span>
+      Buscando ofertas nas lojas… isso pode levar um minuto.</p>
+  {% endif %}
+
+  {% if pending %}
+  <section class="pending">
+    <h2>Confirme estas ofertas</h2>
+    <p class="hint">Achei produtos parecidos, mas não tenho certeza de que são o mesmo.</p>
+    {% for item in pending %}
+    <div class="pending-item">
+      <div>
+        <strong>{{ item.store.name }}</strong> — {{ item.offer.title }}<br>
+        <span>{{ item.offer.last_price|brl }}</span> ·
+        <small>{{ item.reasons|join(", ") }}</small> ·
+        <a href="{{ item.offer.url }}" target="_blank" rel="noopener noreferrer">ver na loja</a>
+      </div>
+      <div class="row">
+        <button hx-post="/offers/{{ item.offer.id }}/match" hx-vals='{"decision": "confirmed"}'
+                hx-target="#offers" hx-swap="outerHTML">É o mesmo</button>
+        <button class="secondary" hx-post="/offers/{{ item.offer.id }}/match"
+                hx-vals='{"decision": "rejected"}' hx-target="#offers"
+                hx-swap="outerHTML">Não é</button>
+      </div>
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  <section>
+    <h2>Ofertas</h2>
+    {% if rows %}
+    <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Loja</th><th>Preço à vista</th><th>Em estoque</th><th>Última verificação</th>
+            <th>Situação</th><th></th></tr>
+      </thead>
+      <tbody>
+      {% for r in rows %}
+        <tr class="{{ '' if r.offer.is_active else 'inactive' }}">
+          <td>{{ r.store.name }}</td>
+          <td>{{ r.offer.last_price|brl }}</td>
+          <td>{% if not r.snapshot %}—{% elif r.snapshot.in_stock %}sim{% else %}não{% endif %}</td>
+          <td>{{ r.offer.last_checked_at|localtime }}</td>
+          <td>
+            {% if not r.offer.is_active %}desativada (falhou 5 vezes)
+            {% elif r.offer.last_error %}<span class="warn" title="{{ r.offer.last_error }}">erro: {{ r.offer.last_error|truncate(60) }}</span>
+            {% elif r.offer.match_status.value == "confirmed" %}confirmada
+            {% else %}automática{% endif %}
+          </td>
+          <td>{{ ui.store_link(r.offer.url) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% elif not searching %}
+      {{ ui.empty("Nenhuma oferta válida ainda. Sem SerpApi/Mercado Livre configurados, só o link de origem é monitorado.") }}
+    {% endif %}
+  </section>
+</div>

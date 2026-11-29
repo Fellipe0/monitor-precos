@@ -1,0 +1,88 @@
+"""Agendador (APScheduler em threads): verificação a cada N horas e redescoberta semanal.
+
+A última execução fica em data/scheduler_state.json para recuperar o atraso quando o PC
+passou um tempo desligado.
+"""
+
+import json
+import logging
+from datetime import datetime, timedelta
+
+from apscheduler.schedulers.background import BackgroundScheduler
+
+from app.config import settings
+from app.models import utcnow
+from app.services import monitor
+
+log = logging.getLogger(__name__)
+
+WEEK = timedelta(days=7)
+
+scheduler = BackgroundScheduler(
+    job_defaults={"max_instances": 1, "coalesce": True, "misfire_grace_time": 3600}
+)
+
+
+def _state_file():
+    return settings.data_dir / "scheduler_state.json"
+
+
+def read_state() -> dict[str, datetime]:
+    try:
+        raw = json.loads(_state_file().read_text(encoding="utf-8"))
+        return {key: datetime.fromisoformat(value) for key, value in raw.items()}
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def _save(key: str) -> None:
+    state = read_state()
+    state[key] = utcnow()
+    _state_file().parent.mkdir(parents=True, exist_ok=True)
+    _state_file().write_text(
+        json.dumps({k: v.isoformat() for k, v in state.items()}), encoding="utf-8"
+    )
+
+
+def run_check_all() -> None:
+    log.info("Verificação geral iniciada")
+    monitor.check_all()
+    _save("check_all")
+    log.info("Verificação geral concluída")
+
+
+def run_weekly_rediscovery() -> None:
+    log.info("Redescoberta semanal iniciada")
+    monitor.weekly_rediscovery()
+    _save("weekly_rediscovery")
+    log.info("Redescoberta semanal concluída")
+
+
+def last_check() -> datetime | None:
+    return read_state().get("check_all")
+
+
+def start() -> None:
+    interval = timedelta(hours=settings.check_interval_hours)
+    scheduler.add_job(run_check_all, "interval", hours=settings.check_interval_hours,
+                      id="check_all", replace_existing=True)  # fmt: skip
+    scheduler.add_job(run_weekly_rediscovery, "interval", weeks=1,
+                      id="weekly_rediscovery", replace_existing=True)  # fmt: skip
+
+    # Recuperação: PC estava desligado e passou da hora.
+    now, state = utcnow(), read_state()
+    if now - state.get("check_all", datetime.min.replace(tzinfo=now.tzinfo)) > interval:
+        scheduler.add_job(run_check_all, "date", run_date=now + timedelta(minutes=1),
+                          id="check_all_catchup", replace_existing=True)  # fmt: skip
+    if "weekly_rediscovery" not in state:
+        _save("weekly_rediscovery")  # 1ª subida: começa a contar a semana (o cadastro já buscou)
+    elif now - state["weekly_rediscovery"] > WEEK:
+        scheduler.add_job(run_weekly_rediscovery, "date", run_date=now + timedelta(minutes=5),
+                          id="weekly_catchup", replace_existing=True)  # fmt: skip
+    scheduler.start()
+    log.info("Agendador ativo: verificação a cada %sh", settings.check_interval_hours)
+
+
+def shutdown() -> None:
+    if scheduler.running:
+        scheduler.shutdown(wait=False)

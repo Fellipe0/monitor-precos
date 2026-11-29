@@ -1,0 +1,5 @@
+# Links reais de produto (um por linha). Rode: uv run python scripts/refresh_fixtures.py
+https://www.kabum.com.br/produto/112948/mouse-gamer-logitech-g203-lightsync-rgb-efeito-de-ondas-de-cores-6-botoes-programaveis-e-ate-8-000-dpi-preto-910-005793
+https://www.kabum.com.br/produto/464445/echo-dot-5-geracao-amazon-com-alexa-smart-speaker-preto
+# bloqueada (HTTP 403 até no navegador): https://www.casasbahia.com.br/fritadeira-eletrica-sem-oleo-air-fryer-mondial-af-30-family-inox-iv-35l-preta-110v/p/55010765
+https://www.amazon.com.br/dp/B09B8QFYZ2

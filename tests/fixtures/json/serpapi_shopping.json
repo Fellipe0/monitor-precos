@@ -1,0 +1,14 @@
+{
+  "search_metadata": {"status": "Success"},
+  "shopping_results": [
+    {"position": 1, "title": "Placa de Vídeo Gigabyte RTX 4060 Eagle OC 8GB",
+     "product_link": "https://www.google.com/search?ibp=oshop&q=rtx+4060",
+     "immersive_product_page_token": "TOKEN-RTX", "source": "KaBuM!", "multiple_sources": true,
+     "price": "R$ 1.899,99", "extracted_price": 1899.99, "thumbnail": "https://img.example/t.jpg"},
+    {"position": 2, "title": "RTX 4060 Gigabyte Eagle", "source": "Loja Desconhecida",
+     "link": "https://www.lojadesconhecida.com.br/rtx4060", "price": "R$ 1.500,00",
+     "extracted_price": 1500.0},
+    {"position": 3, "title": "Placa de Vídeo Gigabyte RTX 4060 Eagle OC 8GB", "source": "Amazon.com.br",
+     "link": "https://www.amazon.com.br/dp/B0C8ZQTRD7", "price": "R$ 1.949,00", "extracted_price": 1949.0}
+  ]
+}
