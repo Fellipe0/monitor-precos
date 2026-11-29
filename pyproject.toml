@@ -1,7 +1,7 @@
 [project]
 name = "price-monitor"
 version = "0.1.0"
-description = "Monitor de preços local para uso pessoal"
+description = "Monitor de preÃ§os local para uso pessoal"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -17,6 +17,7 @@ dependencies = [
     "playwright>=1.45",
     "apscheduler>=3.10,<4",
     "win11toast>=0.35; sys_platform == 'win32'",
+    "pywebview>=5.0; sys_platform == 'win32'",
     "pydantic-settings>=2.4",
     "rapidfuzz>=3.9",
 ]

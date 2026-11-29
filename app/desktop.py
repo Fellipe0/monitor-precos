@@ -1,0 +1,121 @@
+"""Price Monitor, o app do Windows: janela própria (WebView2) com o monitor dentro dela.
+
+O monitor (servidor + agendador) vive enquanto a janela estiver aberta e para quando ela fecha.
+Ao abrir de novo, o agendador faz a verificação atrasada (ver app/scheduler.py).
+
+    pythonw -m app.desktop   (é o que o atalho "Price Monitor" do menu Iniciar chama)
+"""
+
+import logging
+import sys
+import threading
+import time
+from pathlib import Path
+
+import uvicorn
+from alembic import command
+
+from app import db
+from app import main as server
+from app.config import settings, setup_logging
+
+log = logging.getLogger(__name__)
+
+ROOT = Path(__file__).resolve().parent.parent
+ICON = Path(__file__).parent / "web" / "static" / "icon.ico"
+LOG_FILE = ROOT / "data" / "logs" / "app.log"
+MUTEX_NAME = "Local\\PriceMonitorApp"
+ERROR_ALREADY_EXISTS = 183
+
+_mutex = []  # mantém o handle vivo enquanto o app roda
+
+
+def first_instance() -> bool:
+    """Uma janela só: abrir de novo com o app aberto não sobe um segundo monitor."""
+    if sys.platform != "win32":
+        return True
+    import ctypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _mutex.append(kernel32.CreateMutexW(None, False, MUTEX_NAME))
+    return ctypes.get_last_error() != ERROR_ALREADY_EXISTS
+
+
+def migrate() -> None:
+    """Cria ou atualiza o banco ao abrir: o app não depende de rodar o Alembic à mão."""
+    config = db.alembic_config()
+    config.attributes["configure_logger"] = False
+    command.upgrade(config, "head")
+
+
+def start_monitor(timeout: float = 30) -> tuple[uvicorn.Server, threading.Thread] | None:
+    """Sobe servidor + agendador numa thread deste processo. None se não subir."""
+    monitor = uvicorn.Server(
+        uvicorn.Config(server.app, host=settings.app_host, port=settings.app_port, log_config=None)
+    )
+    thread = threading.Thread(target=monitor.run, name="monitor", daemon=True)
+    thread.start()
+    deadline = time.monotonic() + timeout
+    while not monitor.started and thread.is_alive() and time.monotonic() < deadline:
+        time.sleep(0.1)
+    return (monitor, thread) if monitor.started else None
+
+
+def stop_monitor(monitor: uvicorn.Server, thread: threading.Thread) -> None:
+    monitor.should_exit = True  # o lifespan desliga o agendador
+    thread.join(timeout=15)
+    log.info("Monitor parado junto com a janela")
+
+
+def _message(text: str, error: bool = False) -> None:
+    import ctypes
+
+    ctypes.windll.user32.MessageBoxW(None, text, "Price Monitor", 0x10 if error else 0x40)
+
+
+def main() -> None:
+    setup_logging()
+    if not first_instance():
+        _message("O Price Monitor já está aberto.")
+        return
+
+    owned = None
+    if server.already_running():  # servidor de fora (scripts\run.bat): a janela só mostra
+        log.info("Servidor já no ar; abrindo só a janela")
+    else:
+        try:
+            migrate()
+        except Exception:
+            log.exception("Falha ao preparar o banco")
+            _message(f"Não foi possível preparar o banco de dados.\nVeja {LOG_FILE}", error=True)
+            return
+        owned = start_monitor()
+        if owned is None:
+            _message(
+                f"Não foi possível iniciar o monitor (porta {settings.app_port} em uso?).\n"
+                f"Veja {LOG_FILE}",
+                error=True,
+            )
+            return
+
+    import webview
+
+    webview.settings["ALLOW_FILE_URLS"] = False
+    # Links "Abrir loja" (target=_blank) vão para o navegador padrão, onde a compra acontece.
+    webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
+    webview.create_window(
+        "Price Monitor",
+        f"http://127.0.0.1:{settings.app_port}/",
+        width=1200,
+        height=820,
+        min_size=(420, 520),
+    )
+    try:
+        webview.start(icon=str(ICON))  # bloqueia até a janela fechar
+    finally:
+        if owned:
+            stop_monitor(*owned)
+
+
+if __name__ == "__main__":
+    main()

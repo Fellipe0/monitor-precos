@@ -1,6 +1,7 @@
 """Configurações lidas do .env (pydantic-settings) e configuração de logging."""
 
 import logging
+import os
 import sys
 from decimal import Decimal
 from logging.handlers import RotatingFileHandler
@@ -10,6 +11,10 @@ from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
+
+# Nativo: o Chromium do Playwright fica dentro do .venv, não no AppData (que o Windows desvia
+# para apps empacotados). O Dockerfile define o caminho dele, então lá nada muda.
+os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "0")
 
 
 def _in_container() -> bool:
@@ -75,7 +80,7 @@ def setup_logging() -> None:
             log_dir / "app.log", maxBytes=2_000_000, backupCount=5, encoding="utf-8"
         )
     ]
-    if sys.stderr is not None:  # pythonw (tarefa agendada) não tem console
+    if sys.stderr is not None:  # pythonw (app com janela) não tem console
         handlers.append(logging.StreamHandler())
     root = logging.getLogger()
     root.setLevel(logging.DEBUG if settings.debug else logging.INFO)

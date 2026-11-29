@@ -1,7 +1,7 @@
 # Arquitetura do Price Monitor
 
-Monitor de preços pessoal. Roda só no PC, em `http://127.0.0.1:8765`, sobe junto com o Windows e
-custa R$ 0. Não tem login: aceita conexões apenas do próprio PC.
+Monitor de preços pessoal. É um app do Windows com janela própria e custa R$ 0. O monitor roda
+só enquanto o app está aberto. Não tem login: aceita conexões apenas do próprio PC.
 
 ## Fluxo do produto
 
@@ -10,7 +10,7 @@ custa R$ 0. Não tem login: aceita conexões apenas do próprio PC.
 3. Em segundo plano, o app busca o mesmo produto nas lojas aprovadas (Amazon, Mercado Livre,
    Magalu, Kabum, Casas Bahia) e calcula o preço de referência.
 4. Ofertas duvidosas aparecem para o usuário aprovar ou rejeitar.
-5. A cada 6h o app relê o preço de cada oferta e guarda o histórico.
+5. A cada 6h, com o app aberto, ele relê o preço de cada oferta e guarda o histórico.
 6. Se alguma loja ficar X% abaixo da referência (padrão 5%), chega uma notificação do Windows
    com o botão "Abrir loja".
 7. O usuário compra por conta própria e marca o produto como **comprado**: o monitoramento
@@ -20,11 +20,23 @@ custa R$ 0. Não tem login: aceita conexões apenas do próprio PC.
 
 | Uso | Como | Notificação |
 |---|---|---|
-| Real (dia a dia) | Nativo no Windows: `uv`, `.venv`, tarefa "PriceMonitor" no Agendador ao fazer logon (`pythonw -m app`, sem janela) | Toast do Windows (`win11toast`) |
+| Real (dia a dia) | Nativo no Windows: atalho "Price Monitor" → `pythonw -m app.desktop` no `.venv` | Toast do Windows (`win11toast`) |
 | Desenvolvimento | `docker compose up`: Python 3.12 + uv + Chromium, código montado com auto-reload, banco próprio no volume `pm-data` | Só log e tabela `alerts` (container Linux não mostra toast) |
+
+**App do Windows** (`app/desktop.py`): ao abrir, roda as migrations, sobe o servidor FastAPI e o
+agendador numa thread do próprio processo e mostra as telas numa janela pywebview (WebView2 do
+Windows). Quando a janela fecha, o servidor e o agendador param: o monitor só funciona com o app
+aberto. Um mutex do Windows impede dois apps abertos ao mesmo tempo. Se já houver um servidor no
+ar (ex.: `scripts\run.bat`), a janela só mostra esse servidor. Links `target=_blank` ("Abrir
+loja") abrem no navegador padrão; `file://` é bloqueado na janela.
 
 No container o uvicorn ouve em `0.0.0.0` (exigência do Docker), mas a porta é publicada só em
 `127.0.0.1` do host. A config só aceita `0.0.0.0` quando existe `/.dockerenv`.
+
+**Python e Chromium fora do `AppData`:** o app Claude (de onde o ambiente foi criado) é
+empacotado, e o Windows desvia as gravações dele em `AppData`. Por isso o Python 3.12 do uv
+ficou em `%USERPROFILE%\.uv\python` (`UV_PYTHON_INSTALL_DIR`) e o Chromium do Playwright
+dentro do `.venv` (`PLAYWRIGHT_BROWSERS_PATH=0`, padrão do app fora do Docker).
 
 ## Stack
 
@@ -143,11 +155,12 @@ Teste com páginas reais (2026-11-29, `scripts/refresh_fixtures.py`):
 
 ## Agendador
 
-APScheduler em threads (`BackgroundScheduler`), `max_instances=1`, `coalesce=True`.
+APScheduler em threads (`BackgroundScheduler`), `max_instances=1`, `coalesce=True`. Roda só com
+o app aberto (sobe e para com o servidor).
 
 - `check_all` a cada `CHECK_INTERVAL_HOURS`.
 - Redescoberta semanal (descoberta + referência de cada produto em `monitoring`).
-- Recuperação: ao subir, se a última verificação tem mais de `CHECK_INTERVAL_HOURS`, roda
+- Recuperação: ao abrir o app, se a última verificação tem mais de `CHECK_INTERVAL_HOURS`, roda
   `check_all` em 1 minuto; se a última redescoberta tem mais de 7 dias, roda em 5 minutos. Na
   primeira subida a semana só começa a contar (o cadastro já buscou ofertas).
 

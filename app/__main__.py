@@ -1,4 +1,4 @@
-"""`python -m app` (ou `pythonw -m app` pela tarefa agendada, sem console)."""
+"""`python -m app`: só o servidor, sem janela (o app com janela é `python -m app.desktop`)."""
 
 from app.main import run
 

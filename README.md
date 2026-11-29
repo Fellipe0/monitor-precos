@@ -5,13 +5,15 @@ mesmo item em lojas confiáveis (Amazon, Mercado Livre, Magalu, Kabum, Casas Bah
 preço de referência e avisa com uma notificação do Windows quando alguma loja fica abaixo dele.
 Você compra por conta própria e marca o produto como **comprado**.
 
-Fica em `http://127.0.0.1:8765`, aceita conexões só do próprio PC e custa R$ 0.
+É um app do Windows com janela própria (atalho "Price Monitor" no menu Iniciar). O monitor roda
+**só enquanto o app está aberto**: fechar a janela para as verificações e os alertas. Aceita
+conexões só do próprio PC e custa R$ 0.
 Detalhes de funcionamento: [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
 
 ## Duas formas de rodar
 
-- **Uso real: nativo no Windows.** É assim que a notificação com o botão "Abrir loja" funciona e
-  que o app sobe junto com o Windows.
+- **Uso real: nativo no Windows.** É assim que a janela do app e a notificação com o botão
+  "Abrir loja" funcionam.
 - **Desenvolvimento: Docker.** Ambiente pronto (Python 3.12, uv, Chromium), código com
   auto-reload e banco próprio, separado do banco real. Dentro do Docker o alerta só aparece no
   log e na página do produto.
@@ -56,8 +58,10 @@ Outras coisas úteis:
    uv sync
    ```
 
+   O Chromium vai para dentro do `.venv` (o app procura lá), não para o `AppData`:
+
    ```powershell
-   uv run playwright install chromium
+   $env:PLAYWRIGHT_BROWSERS_PATH="0"; uv run playwright install chromium
    ```
 
 2. Copie `.env.example` para `.env` e preencha as chaves da SerpApi e do Mercado Livre (as duas
@@ -67,23 +71,27 @@ Outras coisas úteis:
    Copy-Item .env.example .env
    ```
 
-3. Crie o banco:
+3. Crie o atalho **Price Monitor** no menu Iniciar e na área de trabalho:
 
    ```powershell
-   uv run alembic upgrade head
+   powershell -ExecutionPolicy Bypass -File scripts\install.ps1
    ```
 
-4. Registre o app para subir ao fazer logon (tarefa "PriceMonitor", oculta, reinicia se cair,
-   cria o atalho "Abrir Price Monitor" na área de trabalho):
+4. Abra o **Price Monitor** pelo menu Iniciar. Para deixar na barra de tarefas: clique com o
+   botão direito no atalho do menu Iniciar → **Fixar na barra de tarefas**.
 
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\install_startup.ps1
-   ```
+Como funciona:
 
-5. Abra `http://127.0.0.1:8765`.
+- O app (`pythonw -m app.desktop`) abre uma janela com o WebView2 do Windows e roda o monitor
+  dentro dela. Ao abrir, cria/atualiza o banco sozinho.
+- Fechar a janela para o monitor. Ao abrir de novo, se passou da hora da verificação (6h), ela
+  roda 1 minuto depois.
+- Abrir o atalho com o app já aberto só avisa: há um monitor por vez.
+- Os links "Abrir loja" abrem no seu navegador, onde você compra.
 
-Para rodar na mão, com console e logs na tela: `scripts\run.bat` (ou `uv run price-monitor`). Se
-o app já estiver no ar, a segunda instância sai sem erro.
+Para rodar só o servidor, sem janela e com logs no console (útil para desenvolver):
+`scripts\run.bat` (ou `uv run price-monitor`, depois de `uv run alembic upgrade head`). Aí as
+telas ficam em `http://127.0.0.1:8765`, e o app, se aberto, só mostra esse servidor.
 
 Logs: `data\logs\app.log`. Banco: `data\monitor.db`.
 
@@ -96,10 +104,10 @@ Invoke-RestMethod -Method Post http://127.0.0.1:8765/debug/test-notification
 ### Desinstalar
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\uninstall_startup.ps1
+powershell -ExecutionPolicy Bypass -File scripts\uninstall.ps1
 ```
 
-Remove a tarefa e o atalho. A pasta `data\` (banco e logs) fica; apague à mão se quiser.
+Remove os atalhos. A pasta `data\` (banco e logs) fica; apague à mão se quiser.
 
 ## Chaves de API
 
@@ -158,12 +166,12 @@ uv run python scripts/refresh_fixtures.py
 
 ```text
 app/
-  main.py, config.py, db.py, models.py, money.py, scheduler.py
+  main.py, desktop.py (janela), config.py, db.py, models.py, money.py, scheduler.py
   services/   preview, discovery, matching, pricing, monitor, notifier
   sources/    fetcher, generic_jsonld, serpapi_shopping, mercadolivre, stores/amazon
   web/        routes.py, templates/, static/ (app.css, htmx.min.js)
 migrations/   Alembic
-scripts/      run.bat, install_startup.ps1, uninstall_startup.ps1, seed_stores.py,
+scripts/      run.bat, install.ps1, uninstall.ps1, seed_stores.py,
               refresh_fixtures.py
 tests/        pytest + fixtures
 docs/         ARQUITETURA.md

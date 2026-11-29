@@ -100,7 +100,7 @@ def health():
     }
 
 
-def _already_running() -> bool:
+def already_running() -> bool:
     try:
         response = httpx.get(f"http://127.0.0.1:{settings.app_port}/health", timeout=2)
         return response.json().get("app") == "price-monitor"
@@ -111,7 +111,7 @@ def _already_running() -> bool:
 def run() -> None:
     """Entrypoint `uv run price-monitor`. Uma instância só: se já estiver no ar, sai em paz."""
     setup_logging()
-    if _already_running():
+    if already_running():
         log.info("Price Monitor já está rodando na porta %s", settings.app_port)
         return
     import uvicorn
