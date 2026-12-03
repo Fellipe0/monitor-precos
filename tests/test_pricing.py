@@ -1,16 +1,72 @@
-from datetime import timedelta
+"""Valor médio: média dos dias (cada dia = média das lojas), com a faixa do Google de partida."""
+
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from app.models import MatchStatus, utcnow
+from app.models import MatchStatus
 from app.services.pricing import compute_reference, remove_outliers, update_reference
 from helpers import make_offer, make_product, snapshot
 
+DAY0 = datetime(2026, 11, 1, 12, tzinfo=UTC)
 
-def test_median_of_current_prices(session):
+
+def day(n: int, hour: int = 12) -> datetime:
+    return DAY0 + timedelta(days=n, hours=hour - 12)
+
+
+def offer(session, product, slug, status=MatchStatus.auto):
+    return make_offer(session, product, slug, price=None, status=status)
+
+
+def test_starts_from_google_range(session):
+    product = make_product(
+        session, typical_price_low=Decimal("2564"), typical_price_high=Decimal("2799")
+    )
+    assert compute_reference(session, product.id) == Decimal("2681.50")
+
+
+def test_google_range_counts_as_one_day(session):
+    product = make_product(
+        session, typical_price_low=Decimal("1000"), typical_price_high=Decimal("1200")
+    )
+    snapshot(session, offer(session, product, "kabum"), "900", at=day(0))
+    snapshot(session, offer(session, product, "magalu"), "1100", at=day(0))
+    # dia 0: (900 + 1100) / 2 = 1000; com o Google (1100): (1100 + 1000) / 2
+    assert compute_reference(session, product.id, today=day(0).date()) == Decimal("1050.00")
+
+
+def test_store_read_often_does_not_weigh_more(session):
     product = make_product(session)
-    for slug, price in [("kabum", "1000"), ("magalu", "1100"), ("amazon", "1300")]:
-        make_offer(session, product, slug, price)
-    assert compute_reference(session, product.id) == Decimal("1100.00")
+    often = offer(session, product, "kabum")
+    for n in range(3):
+        for hour in (0, 6, 12, 18):
+            snapshot(session, often, "1000", at=day(n, hour))
+    snapshot(session, offer(session, product, "magalu"), "2000", at=day(0))  # vale até mudar
+    assert compute_reference(session, product.id, today=day(2).date()) == Decimal("1500.00")
+
+
+def test_last_price_of_the_day_counts(session):
+    product = make_product(session)
+    kabum = offer(session, product, "kabum")
+    snapshot(session, kabum, "1000", at=day(0, 8))
+    snapshot(session, kabum, "800", at=day(0, 20))
+    snapshot(session, kabum, "1200", at=day(1))
+    assert compute_reference(session, product.id, today=day(1).date()) == Decimal("1000.00")
+
+
+def test_installment_price_counts_not_cash_discount(session):
+    product = make_product(session)
+    snapshot(session, offer(session, product, "kabum"), "900", card="1000", at=day(0))
+    assert compute_reference(session, product.id, today=day(0).date()) == Decimal("1000.00")
+
+
+def test_out_of_stock_leaves_the_average(session):
+    product = make_product(session)
+    kabum, magalu = offer(session, product, "kabum"), offer(session, product, "magalu")
+    snapshot(session, kabum, "1000", at=day(0))
+    snapshot(session, magalu, "2000", at=day(0))
+    snapshot(session, kabum, "1000", in_stock=False, at=day(1))
+    assert compute_reference(session, product.id, today=day(1).date()) == Decimal("1750.00")
 
 
 def test_extreme_outlier_is_ignored():
@@ -18,34 +74,29 @@ def test_extreme_outlier_is_ignored():
     assert remove_outliers(prices) == [Decimal("990"), Decimal("1000"), Decimal("1020")]
 
 
-def test_outlier_does_not_pull_reference(session):
+def test_real_deal_is_not_an_outlier():
+    prices = [Decimal(p) for p in ("1999", "2319", "2319", "2599")]
+    assert remove_outliers(prices) == prices
+
+
+def test_outlier_does_not_pull_the_day(session):
     product = make_product(session)
     for slug, price in [
-        ("kabum", "990"), ("magalu", "1000"), ("amazon", "1020"), ("casasbahia", "9.90"),
-    ]:  # fmt: skip
-        make_offer(session, product, slug, price)
-    assert compute_reference(session, product.id) == Decimal("1000.00")
+        ("kabum", "990"),
+        ("magalu", "1000"),
+        ("amazon", "1010"),
+        ("casasbahia", "9.90"),
+    ]:
+        snapshot(session, offer(session, product, slug), price, at=day(0))
+    assert compute_reference(session, product.id, today=day(0).date()) == Decimal("1000.00")
 
 
-def test_ignores_out_of_stock_rejected_pending_and_stale(session):
+def test_ignores_rejected_and_pending_offers(session):
     product = make_product(session)
-    make_offer(session, product, "kabum", "1000")
-    make_offer(session, product, "magalu", "1100")
-    make_offer(session, product, "amazon", "1200")
-    make_offer(session, product, "casasbahia", "10", in_stock=False)
-    make_offer(session, product, "kabum", "20", status=MatchStatus.rejected)
-    make_offer(session, product, "magalu", "30", status=MatchStatus.pending)
-    old = utcnow() - timedelta(days=40)
-    make_offer(session, product, "amazon", "40", checked_at=old)
-    assert compute_reference(session, product.id) == Decimal("1100.00")
-
-
-def test_falls_back_to_30_day_history_with_few_offers(session):
-    product = make_product(session)
-    offer = make_offer(session, product, "kabum", "1000")
-    for days, price in [(3, "1200"), (10, "1100"), (45, "5000")]:  # 45 dias fica de fora
-        snapshot(session, offer, price, at=utcnow() - timedelta(days=days))
-    assert compute_reference(session, product.id) == Decimal("1100.00")
+    snapshot(session, offer(session, product, "kabum"), "1000", at=day(0))
+    snapshot(session, offer(session, product, "magalu", MatchStatus.rejected), "20", at=day(0))
+    snapshot(session, offer(session, product, "amazon", MatchStatus.pending), "30", at=day(0))
+    assert compute_reference(session, product.id, today=day(0).date()) == Decimal("1000.00")
 
 
 def test_no_data_means_no_reference(session):

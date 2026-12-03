@@ -15,9 +15,10 @@ from app.models import (
     Product,
     ProductStatus,
     Store,
+    utcnow,
 )
 from app.services import discovery, notifier, pricing
-from app.sources import load_product
+from app.sources import load_product, page_readable
 from app.sources.base import ParseError
 
 log = logging.getLogger(__name__)
@@ -45,10 +46,11 @@ def _check_offer(session: Session, offer: Offer, store: Store) -> PriceSnapshot 
         price_card=data.price_card,
         in_stock=data.in_stock,
     )
-    offer.last_price = data.price_cash
+    offer.last_price = snapshot.price
     offer.last_checked_at = snapshot.captured_at
     offer.last_error = None
     offer.consecutive_failures = 0
+    offer.price_source = "page"
     session.add_all([offer, snapshot])
     return snapshot
 
@@ -61,10 +63,10 @@ def should_alert(
     if offer.match_status not in VALID_MATCH or not snapshot.in_stock:
         return False
     limit = product.reference_price * (1 - product.alert_threshold_pct / Decimal(100))
-    if snapshot.price_cash > limit:
+    if snapshot.price > limit:
         return False
     if last_alert is not None and last_alert.sent_at > snapshot.captured_at - REPEAT_AFTER:
-        return snapshot.price_cash < last_alert.price  # só repete em 24h se caiu mais
+        return snapshot.price < last_alert.price  # só repete em 24h se caiu mais
     return True
 
 
@@ -90,11 +92,22 @@ def check_product(session: Session, product_id: int, notify=None) -> int:
     checked = []
     for offer in offers:
         store = session.get(Store, offer.store_id)
+        if not store.enabled or not page_readable(store.adapter):
+            continue  # lista negra; ou loja que bloqueia: o preço vem da redescoberta semanal
         snapshot = _check_offer(session, offer, store)
         if snapshot is not None:
             checked.append((offer, store, snapshot))
     session.commit()
+    sent = _send_alerts(session, product, checked, notify)
+    pricing.update_reference(session, product_id)
+    return sent
 
+
+def _send_alerts(session: Session, product: Product, checked: list, notify) -> int:
+    """Avalia o alerta para cada (oferta, loja, snapshot) recém-lido. Devolve quantos enviou.
+
+    Compara com o valor médio de ANTES destas leituras (quem chama o atualiza depois): senão o
+    próprio preço baixo puxaria a média para baixo e esconderia o alerta."""
     sent = 0
     for offer, store, snapshot in checked:
         if not should_alert(product, offer, snapshot, _last_alert(session, offer.id)):
@@ -103,14 +116,14 @@ def check_product(session: Session, product_id: int, notify=None) -> int:
         alert = Alert(
             product_id=product.id,
             offer_id=offer.id,
-            price=snapshot.price_cash,
+            price=snapshot.price,
             reference_price=reference,
         )
         session.add(alert)
         session.commit()
-        pct_below = ((reference - snapshot.price_cash) / reference * 100).quantize(Decimal("0.1"))
+        pct_below = ((reference - snapshot.price) / reference * 100).quantize(Decimal("0.1"))
         try:
-            notify(product.title, store.name, snapshot.price_cash, reference, pct_below, offer.url)
+            notify(product.title, store.name, snapshot.price, reference, pct_below, offer.url)
         except Exception:
             log.exception("Falha ao avisar do alerta %s", alert.id)
         sent += 1
@@ -134,9 +147,30 @@ def check_all() -> None:
     _each_monitoring(check_product)
 
 
-def rediscover(session: Session, product_id: int) -> None:
+def rediscover(session: Session, product_id: int, notify=None) -> int:
+    """Busca semanal: novas ofertas, preços das lojas que bloqueiam e valor médio; depois alerta
+    sobre esses preços vindos da busca (os lidos da página já passam pelo check de 6h)."""
+    started = utcnow()
     discovery.discover(session, product_id)
+    product = session.get(Product, product_id)
+    if product is None or product.status != ProductStatus.monitoring:
+        return 0
+    checked = []
+    for offer in session.exec(
+        select(Offer).where(
+            Offer.product_id == product_id,
+            Offer.is_active,
+            Offer.price_source != "page",
+            col(Offer.match_status).in_(VALID_MATCH),
+        )
+    ):
+        snapshot = pricing.latest_snapshot(session, offer.id)
+        store = session.get(Store, offer.store_id)
+        if store.enabled and snapshot is not None and snapshot.captured_at >= started:
+            checked.append((offer, store, snapshot))
+    sent = _send_alerts(session, product, checked, notify or notifier.notify)
     pricing.update_reference(session, product_id)
+    return sent
 
 
 def weekly_rediscovery() -> None:

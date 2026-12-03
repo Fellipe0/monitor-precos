@@ -1,6 +1,7 @@
 """App FastAPI: ciclo de vida (banco, lojas, agendador), erros, /health e o entrypoint."""
 
 import logging
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -15,12 +16,18 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import __version__, db, scheduler
 from app.config import LOCAL_HOSTS, settings, setup_logging
+from app.sources import serpapi_shopping
 from app.web.routes import router, templates
 
 log = logging.getLogger(__name__)
 
 WEB = Path(__file__).parent / "web"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+def _sync_serpapi_usage() -> None:
+    with db.new_session() as session:
+        serpapi_shopping.sync_usage(session)
 
 
 @asynccontextmanager
@@ -33,6 +40,8 @@ async def lifespan(_app: FastAPI):
     with db.new_session() as session:
         db.seed_stores(session)
     scheduler.start()
+    # Contador da SerpApi com o uso real já ao abrir (em segundo plano: sem rede não atrasa).
+    threading.Thread(target=_sync_serpapi_usage, daemon=True).start()
     yield
     scheduler.shutdown()
 

@@ -1,0 +1,35 @@
+{% import "partials/ui.html" as ui with context %}
+{# Recarregada no lugar pelos botões dos cards (switch e lixeira). #}
+<div id="product-list" class="product-list"
+     {% if active|selectattr("searching")|list %}hx-get="/" hx-select="#product-list"
+     hx-trigger="load delay:3s" hx-swap="outerHTML"{% endif %}>
+  {% if list_flash %}
+    <div class="flash {{ 'flash-warn' if list_msg == 'full' }}" role="status">
+      {{ list_flash }}{% if list_msg == "trashed" %} <a href="/trash">Ver lixeira</a>{% endif %}
+    </div>
+  {% endif %}
+
+  <div class="list-head">
+    <h2>Monitorando</h2>
+    <span class="slots {{ 'slots-full' if monitoring_full }}"
+          title="Cada produto monitorado gasta buscas da SerpApi; o limite cabe no plano grátis">
+      {{ monitoring_count }} de {{ max_monitoring }} vagas</span>
+  </div>
+  {% if active %}
+    <ul class="rows">
+      {% for card in active %}<li>{% include "partials/product_row.html" %}</li>{% endfor %}
+    </ul>
+  {% else %}
+    {{ ui.empty("Nenhum produto sendo monitorado. Cole um link acima ou ligue o monitoramento de um produto abaixo.") }}
+  {% endif %}
+
+  {% if inactive %}
+    <div class="list-head">
+      <h2>Sem monitorar</h2>
+      <span class="slots">{{ inactive|length }}</span>
+    </div>
+    <ul class="rows">
+      {% for card in inactive %}<li>{% include "partials/product_row.html" %}</li>{% endfor %}
+    </ul>
+  {% endif %}
+</div>

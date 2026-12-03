@@ -31,8 +31,9 @@ class DecimalText(TypeDecorator):
 
 class ProductStatus(StrEnum):
     monitoring = "monitoring"
+    paused = "paused"  # fora do monitoramento, mas na lista
     purchased = "purchased"
-    archived = "archived"
+    trashed = "trashed"  # na lixeira: apagado de vez depois de 30 dias
 
 
 class Condition(StrEnum):
@@ -73,13 +74,35 @@ class Product(SQLModel, table=True):
     image_url: str | None = None
     source_url: str
     status: ProductStatus = ProductStatus.monitoring
+    # Valor médio de todos os preços achados (app/services/pricing.py); o alerta compara com ele.
     reference_price: Decimal | None = Field(default=None, sa_type=DecimalText)
     reference_updated_at: datetime | None = None
+    # Faixa "O preço normalmente é de X–Y" do Google: é o ponto de partida do valor médio.
+    typical_price_low: Decimal | None = Field(default=None, sa_type=DecimalText)
+    typical_price_high: Decimal | None = Field(default=None, sa_type=DecimalText)
     alert_threshold_pct: Decimal = Field(
         default_factory=lambda: settings.default_alert_threshold_pct, sa_type=DecimalText
     )
     created_at: datetime = Field(default_factory=utcnow)
     purchased_at: datetime | None = None
+    trashed_at: datetime | None = None
+
+
+class ProductLink(SQLModel, table=True):
+    """Outro link do mesmo produto (outra loja, site do fabricante). O nome que a página dele
+    mostra vira mais uma busca e mais um nome para comparar as ofertas."""
+
+    __tablename__ = "product_links"
+    __table_args__ = (UniqueConstraint("product_id", "url", name="uq_product_links_product_url"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    product_id: int = Field(foreign_key="products.id", index=True)
+    url: str
+    title: str
+    brand: str | None = None
+    model: str | None = None
+    gtin: str | None = None
+    created_at: datetime = Field(default_factory=utcnow)
 
 
 class Offer(SQLModel, table=True):
@@ -101,6 +124,10 @@ class Offer(SQLModel, table=True):
     last_error: str | None = None
     # Falhas seguidas; com 5 a oferta é desativada.
     consecutive_failures: int = 0
+    # last_price é o preço que conta (PriceSnapshot.price). De onde ele veio: "page" (página
+    # da loja) ou a fonte da busca ("serpapi" = Google Shopping, "mercadolivre"), usada quando
+    # a loja bloqueia leitura automática.
+    price_source: str = Field(default="page", sa_column_kwargs={"server_default": "page"})
 
 
 class PriceSnapshot(SQLModel, table=True):
@@ -113,6 +140,12 @@ class PriceSnapshot(SQLModel, table=True):
     price_card: Decimal | None = Field(default=None, sa_type=DecimalText)
     in_stock: bool = True
     captured_at: datetime = Field(default_factory=utcnow)
+
+    @property
+    def price(self) -> Decimal:
+        """O preço que conta: pagando parcelado, sem o desconto à vista (Pix/boleto). Loja que
+        mostra um preço só: esse preço."""
+        return self.price_card if self.price_card is not None else self.price_cash
 
 
 class Alert(SQLModel, table=True):

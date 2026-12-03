@@ -53,9 +53,20 @@ def make_offer(
     return offer
 
 
-def snapshot(session, offer, price: str, in_stock: bool = True, at: datetime | None = None):
+def snapshot(
+    session,
+    offer,
+    price: str,
+    in_stock: bool = True,
+    at: datetime | None = None,
+    card: str | None = None,
+):
     snap = PriceSnapshot(
-        offer_id=offer.id, price_cash=Decimal(price), in_stock=in_stock, captured_at=at or utcnow()
+        offer_id=offer.id,
+        price_cash=Decimal(price),
+        price_card=Decimal(card) if card else None,
+        in_stock=in_stock,
+        captured_at=at or utcnow(),
     )
     session.add(snap)
     session.commit()

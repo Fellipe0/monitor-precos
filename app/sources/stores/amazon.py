@@ -25,6 +25,12 @@ def _text(tree: HTMLParser, selector: str) -> str:
     return node.text(strip=True) if node else ""
 
 
+def brand_from_byline(byline: str) -> str | None:
+    """ "Marca: X", "Visite a loja X" ou "Visite a loja da X" → "X"."""
+    brand = re.sub(r"^(Marca:\s*|Visite a loja\s+(d[aeo]s?\s+)?)", "", byline, flags=re.I)
+    return brand.strip() or None
+
+
 def parse(html: str, url: str) -> ProductData:
     tree = HTMLParser(html)
     title = _text(tree, "#productTitle")
@@ -44,8 +50,7 @@ def parse(html: str, url: str) -> ProductData:
 
     availability = _text(tree, "#availability").lower()
     in_stock = price is not None and not any(word in availability for word in OUT_OF_STOCK)
-    byline = _text(tree, "#bylineInfo")
-    brand = re.sub(r"^(Marca:\s*|Visite a loja d[aeo]s?\s+)", "", byline).strip() or None
+    brand = brand_from_byline(_text(tree, "#bylineInfo"))
     image = tree.css_first("#landingImage")
     seller = _text(tree, "#sellerProfileTriggerId") or None
     return ProductData(

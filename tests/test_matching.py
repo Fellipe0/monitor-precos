@@ -48,3 +48,12 @@ def test_same_gtin_wins_over_title():
 def test_different_gtin_rejects():
     product = P(title="Fone JBL Tune 520BT", brand="JBL", model=None, gtin="6925281974571")
     assert match(product, c("Fone JBL Tune 520BT", gtin="6925281999999")).status == "rejected"
+
+
+def test_different_liters_is_not_the_same_oven():
+    product = P(title="Forno Elétrico de Embutir 80L Touch Smart Midea", brand="Midea",
+                model=None, gtin=None)  # fmt: skip
+    result = match(product, P(title="Forno Elétrico de Embutir 68L Midea, 220V"))
+    assert result.status == "rejected" and "80L × 68L" in result.reasons[0]
+    same = P(title="Forno Elétrico Embutir Midea 80 Litros Touch Smart")
+    assert match(product, same).status != "rejected"

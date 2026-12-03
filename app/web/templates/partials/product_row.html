@@ -1,0 +1,46 @@
+{% set p = card.product %}
+{% set on = p.status.value == "monitoring" %}
+<article class="row-card {{ '' if on else 'is-off' }}">
+  <div class="thumb">
+    {% if p.image_url %}
+      <img src="{{ p.image_url }}" alt="" loading="lazy" referrerpolicy="no-referrer">
+    {% else %}<span aria-hidden="true">📦</span>{% endif %}
+  </div>
+
+  <div class="row-info">
+    <h3><a class="stretched" href="/products/{{ p.id }}">{{ p.title }}</a></h3>
+    <p class="sub">
+      {% if card.searching %}
+        <span class="spinner-dot" aria-hidden="true"></span>Buscando ofertas nas lojas…
+      {% else %}
+        {{ card.stores }} {{ "loja" if card.stores == 1 else "lojas" }}
+        · verificado {{ card.last_checked|localtime }}
+      {% endif %}
+      {% if p.status.value == "purchased" %}<span class="tag tag-purchased">Comprado</span>{% endif %}
+    </p>
+  </div>
+
+  <div class="row-stats">
+  <div class="stat stat-best">
+    <span class="stat-label">Menor preço</span>
+    <span class="stat-value">{{ card.best.last_price|brl if card.best else "—" }}</span>
+    <span class="stat-hint">{{ card.best_store or "sem oferta ainda" }} {{ ui.deviation(card.deviation) }}</span>
+  </div>
+
+  <div class="stat">
+    <span class="stat-label">Valor médio</span>
+    <span class="stat-value">{{ p.reference_price|brl }}</span>
+    <span class="stat-hint">
+      {% if p.reference_price %}alerta em {{ (p.reference_price * (1 - p.alert_threshold_pct / 100))|brl }}{% else %}&nbsp;{% endif %}
+    </span>
+  </div>
+  </div>
+
+  <div class="row-actions">
+    {{ ui.monitor_switch(p, back="list") }}
+    <button type="button" class="icon-btn" title="Mover para a lixeira"
+            aria-label="Mover {{ p.title }} para a lixeira"
+            hx-post="/products/{{ p.id }}/trash" hx-vals='{"back": "list"}'
+            hx-target="#product-list" hx-swap="outerHTML">{{ ui.trash_icon() }}</button>
+  </div>
+</article>

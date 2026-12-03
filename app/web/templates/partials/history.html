@@ -1,0 +1,208 @@
+{% import "partials/ui.html" as ui with context %}
+{# Recarregada no lugar pelos filtros (GET /products/{id}/history). #}
+<section class="panel history" id="history">
+  <div class="history-head">
+    <h2>Histórico de preços</h2>
+    <form class="filters" hx-get="/products/{{ product.id }}/history" hx-trigger="change"
+          hx-target="#history" hx-swap="outerHTML">
+      <label>Período
+        <select name="period">
+          {% for key, label in hist.periods.items() %}
+            <option value="{{ key }}" {% if key == hist.period %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Loja na tabela por site
+        <select name="store">
+          <option value="">Todas</option>
+          {% for s in hist.store_options %}
+            <option value="{{ s.id }}" {% if s.id == hist.store_id %}selected{% endif %}>{{ s.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </form>
+  </div>
+
+  <dl class="stats stats-3">
+    <div class="stat">
+      <dt class="stat-label">Menor preço já visto</dt>
+      <dd class="stat-value">{{ hist.lowest.price|brl if hist.lowest else "—" }}</dd>
+      <dd class="stat-hint">{% if hist.lowest %}{{ hist.lowest.store }} · {{ hist.lowest.when|localtime }}{% else %}&nbsp;{% endif %}</dd>
+    </div>
+    <div class="stat">
+      <dt class="stat-label">Maior preço já visto</dt>
+      <dd class="stat-value">{{ hist.highest.price|brl if hist.highest else "—" }}</dd>
+      <dd class="stat-hint">{% if hist.highest %}{{ hist.highest.store }} · {{ hist.highest.when|localtime }}{% else %}&nbsp;{% endif %}</dd>
+    </div>
+    <div class="stat">
+      <dt class="stat-label">Loja mais barata hoje</dt>
+      <dd class="stat-value">{{ hist.best_store or "—" }}</dd>
+      <dd class="stat-hint">é a linha azul do gráfico</dd>
+    </div>
+  </dl>
+
+  {% if hist.chart %}
+  {# Dois desenhos do mesmo gráfico: o CSS mostra o estreito no celular e o largo no resto. #}
+  {% for c in [hist.chart, hist.chart_narrow] %}
+  <figure class="chart chart-{{ c.size }}" data-chart>
+    <figcaption class="legend">
+      {% for s in c.series %}
+        <span class="legend-item"><span class="key key-{{ s.key }}" aria-hidden="true"></span>
+          {{ s.name }}{% if s.key == "best" %} <span class="muted">(mais barata hoje)</span>{% endif %}</span>
+      {% endfor %}
+      <span class="muted small">Um ponto por dia, pagando parcelado.</span>
+    </figcaption>
+    <div class="chart-wrap">
+      <svg viewBox="0 0 {{ c.width }} {{ c.height }}" role="img" tabindex="0"
+           aria-label="Gráfico do valor médio e do preço da {{ hist.best_store or 'loja mais barata' }} por dia; use as setas para ver cada dia">
+        {% for t in c.ticks %}
+          <line class="grid" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ t.y }}" y2="{{ t.y }}"/>
+          <text class="tick" x="{{ c.left - 8 }}" y="{{ t.y + 4 }}" text-anchor="end">{{ t.label }}</text>
+        {% endfor %}
+        {% for l in c.x_labels %}
+          <text class="tick" x="{{ l.x }}" y="{{ c.bottom + 20 }}" text-anchor="middle">{{ l.label }}</text>
+        {% endfor %}
+        <line class="crosshair" x1="0" x2="0" y1="{{ c.top }}" y2="{{ c.bottom }}" hidden/>
+        {% for s in c.series %}
+          <path class="line line-{{ s.key }}" d="{{ s.path }}"/>
+          {% if s.end %}
+            <circle class="dot dot-{{ s.key }}" cx="{{ s.end.x }}" cy="{{ s.end.y }}" r="4"/>
+            <text class="end-label" x="{{ s.end.x + 10 }}" y="{{ s.end.label_y + 4 }}">{{ s.end.label }}</text>
+          {% endif %}
+        {% endfor %}
+        {% for s in c.series %}<circle class="dot dot-{{ s.key }} hover-{{ s.key }}" r="4" hidden/>{% endfor %}
+        <rect class="hit" x="{{ c.left }}" y="{{ c.top }}" width="{{ c.right - c.left }}"
+              height="{{ c.bottom - c.top }}"/>
+      </svg>
+      <div class="chart-tip" role="status" hidden></div>
+    </div>
+    <script type="application/json" class="chart-data">{{ c.points|tojson }}</script>
+    <script>
+      (function () {
+        const fig = document.currentScript.closest("[data-chart]");
+        const svg = fig.querySelector("svg");
+        const tip = fig.querySelector(".chart-tip");
+        const hair = svg.querySelector(".crosshair");
+        const points = JSON.parse(fig.querySelector(".chart-data").textContent);
+        const width = svg.viewBox.baseVal.width;
+        let index = -1;
+
+        function show(i) {
+          index = i;
+          const p = points[i];
+          hair.setAttribute("x1", p.x);
+          hair.setAttribute("x2", p.x);
+          hair.removeAttribute("hidden");
+          const date = document.createElement("div");
+          date.className = "tip-date";
+          date.textContent = p.date;
+          tip.replaceChildren(date);
+          for (const r of p.rows) {
+            const row = document.createElement("div");
+            row.className = "tip-row";
+            const key = document.createElement("span");
+            key.className = "key key-" + r.key;
+            const value = document.createElement("strong");
+            value.textContent = r.value;
+            const name = document.createElement("span");
+            name.textContent = r.name;
+            row.append(key, value, name);
+            tip.append(row);
+            const dot = svg.querySelector(".hover-" + r.key);
+            if (r.y === null) {
+              dot.setAttribute("hidden", "");
+            } else {
+              dot.setAttribute("cx", p.x);
+              dot.setAttribute("cy", r.y);
+              dot.removeAttribute("hidden");
+            }
+          }
+          tip.hidden = false;
+          const box = svg.getBoundingClientRect();
+          const x = p.x * box.width / width;
+          const right = x + 14 + tip.offsetWidth <= box.width;
+          tip.style.left = Math.max(0, right ? x + 14 : x - 14 - tip.offsetWidth) + "px";
+        }
+
+        function hide() {
+          hair.setAttribute("hidden", "");
+          tip.hidden = true;
+          svg.querySelectorAll("[class*='hover-']").forEach((d) => d.setAttribute("hidden", ""));
+        }
+
+        function nearest(event) {
+          const box = svg.getBoundingClientRect();
+          const x = (event.clientX - box.left) * width / box.width;
+          let best = 0;
+          points.forEach((p, i) => {
+            if (Math.abs(p.x - x) < Math.abs(points[best].x - x)) best = i;
+          });
+          return best;
+        }
+
+        svg.addEventListener("pointermove", (e) => show(nearest(e)));
+        svg.addEventListener("pointerdown", (e) => show(nearest(e)));  // toque no celular
+        svg.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") hide(); });
+        svg.addEventListener("focus", () => show(index < 0 ? points.length - 1 : index));
+        svg.addEventListener("blur", hide);
+        svg.addEventListener("keydown", (e) => {
+          if (e.key === "ArrowLeft") show(Math.max(0, index - 1));
+          else if (e.key === "ArrowRight") show(Math.min(points.length - 1, index + 1));
+          else return;
+          e.preventDefault();
+        });
+      })();
+    </script>
+  </figure>
+  {% endfor %}
+  {% else %}
+    {{ ui.empty("Ainda sem preços neste período.") }}
+  {% endif %}
+
+  <div class="history-tables">
+    <div>
+      <h3>Por média <span class="muted small">um dia por linha</span></h3>
+      {% if hist.days %}
+      <div class="table-wrap">
+      <table class="table-stack">
+        <thead><tr><th>Dia</th><th class="num">Média das lojas</th><th class="num">Valor médio</th><th class="num">Lojas</th></tr></thead>
+        <tbody>
+        {% for d in hist.days %}
+          <tr>
+            <td class="cell-head">{{ d.day.strftime("%d/%m/%Y") }}</td>
+            <td class="num" data-label="Média das lojas">{{ d.stores_mean|brl }}</td>
+            <td class="num price" data-label="Valor médio">{{ d.reference|brl }}</td>
+            <td class="num muted" data-label="Lojas">{{ d.prices|length }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}{{ ui.empty("Sem dias neste período.") }}{% endif %}
+    </div>
+
+    <div>
+      <h3>Por site <span class="muted small">só quando o preço ou o estoque mudou</span></h3>
+      {% if hist.changes %}
+      <div class="table-wrap">
+      <table class="table-stack">
+        <thead><tr><th>Quando</th><th>Loja</th><th class="num">Parcelado</th><th class="num">À vista</th><th>Variação</th><th>Estoque</th></tr></thead>
+        <tbody>
+        {% for r in hist.changes %}
+          {% set s = r.snapshot %}
+          <tr>
+            <td data-label="Quando">{{ s.captured_at|localtime }}</td>
+            <td class="cell-head">{{ r.store.name }}</td>
+            <td class="num price" data-label="Parcelado">{{ s.price|brl }}</td>
+            <td class="num muted" data-label="À vista">{{ s.price_cash|brl if s.price_card is not none else "—" }}</td>
+            <td data-label="Variação">{{ ui.deviation(r.delta) if r.delta is not none else "—" }}</td>
+            <td data-label="Estoque">{{ "sim" if s.in_stock else "não" }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}{{ ui.empty("Sem leituras neste período.") }}{% endif %}
+    </div>
+  </div>
+</section>

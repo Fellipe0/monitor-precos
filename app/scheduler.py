@@ -1,4 +1,5 @@
-"""Agendador (APScheduler em threads): verificação a cada N horas e redescoberta semanal.
+"""Agendador (APScheduler em threads): verificação a cada N horas, redescoberta semanal e
+limpeza diária da lixeira.
 
 A última execução fica em data/scheduler_state.json para recuperar o atraso quando o PC
 passou um tempo desligado.
@@ -10,9 +11,10 @@ from datetime import datetime, timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
+from app import db
 from app.config import settings
 from app.models import utcnow
-from app.services import monitor
+from app.services import monitor, products
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +60,11 @@ def run_weekly_rediscovery() -> None:
     log.info("Redescoberta semanal concluída")
 
 
+def run_purge_trash() -> None:
+    with db.new_session() as session:
+        products.purge_expired(session)
+
+
 def last_check() -> datetime | None:
     return read_state().get("check_all")
 
@@ -68,6 +75,9 @@ def start() -> None:
                       id="check_all", replace_existing=True)  # fmt: skip
     scheduler.add_job(run_weekly_rediscovery, "interval", weeks=1,
                       id="weekly_rediscovery", replace_existing=True)  # fmt: skip
+    # Lixeira: apaga o que passou de 30 dias, ao abrir o app e depois uma vez por dia.
+    scheduler.add_job(run_purge_trash, "interval", days=1, next_run_time=utcnow(),
+                      id="purge_trash", replace_existing=True)  # fmt: skip
 
     # Recuperação: PC estava desligado e passou da hora.
     now, state = utcnow(), read_state()

@@ -1,34 +1,25 @@
 {% extends "base.html" %}
 {% import "partials/ui.html" as ui with context %}
 {% block content %}
-<section class="add">
-  <h1>Monitorar um produto</h1>
-  <form class="row" hx-post="/preview" hx-target="#preview" hx-indicator="#preview-loading"
+<header class="page-head">
+  <div>
+    <h1>Produtos</h1>
+    <p>Cole o link de um produto: o app acha o mesmo produto em outras lojas e avisa quando o preço fica bem abaixo do valor médio.</p>
+  </div>
+</header>
+
+<section class="panel add">
+  <h2>Monitorar um produto</h2>
+  <form class="add-form" hx-post="/preview" hx-target="#preview" hx-indicator="#preview-loading"
         hx-disabled-elt="find button">
     <label for="url" class="sr-only">Link do produto</label>
-    <input id="url" name="url" type="url" required placeholder="Cole o link do produto"
-           autocomplete="off">
-    <button type="submit">Pré-visualizar</button>
-    {{ ui.spinner("preview-loading", "Lendo a página…") }}
+    <input id="url" name="url" type="url" required autocomplete="off"
+           placeholder="Cole o link do produto: Amazon, Mercado Livre, Magalu, Kabum ou Casas Bahia">
+    <button type="submit" class="btn btn-primary">Pré-visualizar</button>
   </form>
+  {{ ui.spinner("preview-loading", "Lendo a página…") }}
   <div id="preview"></div>
 </section>
 
-<nav class="tabs" aria-label="Filtrar produtos">
-  {% for s, label in status_labels.items() %}
-    <a href="/?status={{ s.value }}" {% if s == status %}aria-current="page"{% endif %}>
-      {{ label }} ({{ counts.get(s, 0) }})
-    </a>
-  {% endfor %}
-</nav>
-
-{% if cards %}
-  <div class="grid">
-    {% for card in cards %}{% include "partials/product_card.html" %}{% endfor %}
-  </div>
-{% elif status.value == "monitoring" %}
-  {{ ui.empty("Nenhum produto monitorado ainda. Cole o link de um produto acima.") }}
-{% else %}
-  {{ ui.empty("Nada nesta lista.") }}
-{% endif %}
+{% include "partials/product_list.html" %}
 {% endblock %}

@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 from sqlmodel import select
 
-from app.models import Alert, MatchStatus, ProductStatus, utcnow
+from app.models import Alert, MatchStatus, ProductStatus, Store, utcnow
 from app.services import monitor
 from app.sources.base import ProductData
 from app.sources.fetcher import BlockedError
@@ -14,8 +14,9 @@ from helpers import make_offer, make_product
 class Page:
     """Substitui load_product: devolve o preço configurado, ou levanta erro."""
 
-    def __init__(self, price="1000.00", in_stock=True, error=None):
+    def __init__(self, price="1000.00", in_stock=True, error=None, card=None):
         self.price, self.in_stock, self.error, self.calls = price, in_stock, error, 0
+        self.card = card
 
     def __call__(self, url, adapter="generic_jsonld"):
         self.calls += 1
@@ -24,6 +25,7 @@ class Page:
         return ProductData(
             title="x", url=url, store_domain="kabum.com.br",
             price_cash=Decimal(self.price), in_stock=self.in_stock,
+            price_card=Decimal(self.card) if self.card else None,
         )  # fmt: skip
 
 
@@ -53,6 +55,13 @@ def test_alert_fires_at_threshold(session, product, notified, monkeypatch):
     assert offer.last_price == Decimal("950.00")
 
 
+def test_cash_discount_alone_does_not_alert(session, product, notified, monkeypatch):
+    offer = make_offer(session, product, "kabum", "1000.00")
+    monkeypatch.setattr(monitor, "load_product", Page("900.00", card="1000.00"))  # só no Pix
+    assert run(session, product, notified) == 0
+    assert offer.last_price == Decimal("1000.00")
+
+
 def test_no_alert_above_threshold(session, product, notified, monkeypatch):
     make_offer(session, product, "kabum", "1000.00")
     monkeypatch.setattr(monitor, "load_product", Page("951.00"))
@@ -66,7 +75,8 @@ def test_no_alert_when_out_of_stock(session, product, notified, monkeypatch):
 
 
 def test_no_repeat_within_24h_unless_price_drops(session, product, notified, monkeypatch):
-    make_offer(session, product, "kabum", "1000.00")
+    # 10 dias a R$ 1.000: o valor médio continua perto disso depois das leituras de hoje
+    make_offer(session, product, "kabum", "1000.00", checked_at=utcnow() - timedelta(days=10))
     monkeypatch.setattr(monitor, "load_product", Page("900.00"))
     assert run(session, product, notified) == 1
     assert run(session, product, notified) == 0  # mesmo preço, menos de 24h
@@ -138,3 +148,44 @@ def test_check_all_isolates_errors(session, monkeypatch):
     monkeypatch.setattr(monitor, "check_product", flaky)
     monitor.check_all()
     assert seen == [first.id, second.id]
+
+
+def test_blocked_store_is_skipped_without_counting_failures(
+    session, product, notified, monkeypatch
+):
+    offer = make_offer(session, product, "magalu", "1000.00", status=MatchStatus.confirmed)
+    page = Page("100.00")
+    monkeypatch.setattr(monitor, "load_product", page)
+    assert run(session, product, notified) == 0
+    assert page.calls == 0  # a página da Magalu nem é aberta
+    assert offer.consecutive_failures == 0 and offer.is_active
+
+
+def test_weekly_search_price_can_alert(session, product, notified, monkeypatch):
+    from app.services import discovery
+    from app.sources.base import Candidate
+
+    for slug in ("kabum", "amazon"):
+        make_offer(session, product, slug, "1000.00", status=MatchStatus.confirmed)
+    magalu = make_offer(
+        session, product, "magalu", "1000.00", status=MatchStatus.confirmed,
+        price_source="serpapi", url="https://www.magazineluiza.com.br/cooktop/p/1/",
+    )  # fmt: skip
+    found = Candidate(
+        title=product.title, price=Decimal("900.00"), store_domain="magazineluiza.com.br",
+        url=magalu.url, source="serpapi",
+    )  # fmt: skip
+    monkeypatch.setattr(discovery, "SOURCES", {"serpapi": lambda s, q: [found]})
+    sent = monitor.rediscover(session, product.id, notify=lambda *a: notified.append(a))
+    assert sent == 1
+    assert notified[0][1] == "Magalu" and notified[0][2] == Decimal("900.00")
+
+
+def test_blocked_store_is_not_checked(session, product, notified, monkeypatch):
+    offer = make_offer(session, product, "kabum", "1000.00")
+    store_row = session.get(Store, offer.store_id)
+    store_row.enabled = False
+    session.commit()
+    page = Page("100.00")
+    monkeypatch.setattr(monitor, "load_product", page)
+    assert run(session, product, notified) == 0 and page.calls == 0

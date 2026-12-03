@@ -44,6 +44,11 @@ def enabled() -> bool:
     return bool(settings.ml_client_id and settings.ml_client_secret and _stored_refresh_token())
 
 
+def readable() -> bool:
+    """Sem API o ML manda para verificação de conta (bloqueio): o preço vem da busca."""
+    return enabled()
+
+
 def _client() -> httpx.Client:
     return httpx.Client(timeout=20, headers={"Accept": "application/json"})
 

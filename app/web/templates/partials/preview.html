@@ -2,19 +2,24 @@
 {% if error %}{{ ui.error_box(error) }}{% endif %}
 {% if result %}
 {% set d = result.data %}
-<div class="card preview">
-  {% if d.image_url %}
-    <img src="{{ d.image_url }}" alt="" referrerpolicy="no-referrer">
-  {% else %}
-    <div class="noimg" aria-hidden="true">📦</div>
-  {% endif %}
-  <div class="card-body">
+<div class="preview">
+  <div class="thumb thumb-lg">
+    {% if d.image_url %}<img src="{{ d.image_url }}" alt="" referrerpolicy="no-referrer">
+    {% else %}<span aria-hidden="true">📦</span>{% endif %}
+  </div>
+  <div class="preview-body">
     <h3>{{ d.title }}</h3>
-    <p>Preço à vista: <strong>{{ d.price_cash|brl }}</strong>
-      {% if d.price_card %}· outro preço na página: {{ d.price_card|brl }}{% endif %}</p>
+    {% if result.price_from_search %}
+      <p class="muted">Esta loja não deixa ler a página: o nome veio do link e o preço vem da
+        busca do Google depois de salvar.</p>
+    {% else %}
+      <p>Preço parcelado: <strong>{{ (d.price_card or d.price_cash)|brl }}</strong>
+        {% if d.price_card %}· à vista: {{ d.price_cash|brl }}{% endif %}</p>
+    {% endif %}
     <p>Loja:
       {% if result.store %}{{ result.store.name }}
-      {% else %}{{ d.store_domain }} <span class="warn">— não está na lista de lojas aprovadas</span>
+        {% if not result.store.enabled %}<span class="warn">— está na lista negra: o link não será monitorado</span>{% endif %}
+      {% else %}{{ d.store_domain }} <span class="muted">(loja nova: entra na lista)</span>
       {% endif %}</p>
     {% if not d.in_stock %}<p class="warn">Sem estoque agora.</p>{% endif %}
     {% if d.condition != "new" %}<p class="warn">Não é produto novo ({{ d.condition }}).</p>{% endif %}
@@ -30,8 +35,14 @@
       <input type="hidden" name="in_stock" value="{{ 'true' if d.in_stock else 'false' }}">
       <input type="hidden" name="condition" value="{{ d.condition }}">
       <input type="hidden" name="seller_name" value="{{ d.seller_name or '' }}">
-      <button type="submit">Monitorar</button>
-      <button type="button" class="secondary"
+      <input type="hidden" name="price_from_search" value="{{ 'true' if result.price_from_search else 'false' }}">
+      {% if monitoring_full %}
+        <p class="warn">Você já monitora {{ max_monitoring }} produtos, o máximo. Pause um para
+          abrir vaga.</p>
+      {% else %}
+        <button type="submit" class="btn btn-primary">Monitorar</button>
+      {% endif %}
+      <button type="button" class="btn btn-ghost"
               onclick="document.getElementById('preview').innerHTML = ''">Cancelar</button>
     </form>
   </div>

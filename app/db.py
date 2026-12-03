@@ -21,9 +21,10 @@ ROOT = Path(__file__).resolve().parent.parent
 STORES = [
     ("amazon", "Amazon", "amazon.com.br", "amazon"),  # sem schema.org: app/sources/stores
     ("mercadolivre", "Mercado Livre", "mercadolivre.com.br", "mercadolivre"),
-    ("magalu", "Magalu", "magazineluiza.com.br", "generic_jsonld"),
+    # Magalu e Casas Bahia bloqueiam leitura automática (HTTP 403, 2026-11): preço do Google.
+    ("magalu", "Magalu", "magazineluiza.com.br", "google_shopping"),
     ("kabum", "Kabum", "kabum.com.br", "generic_jsonld"),
-    ("casasbahia", "Casas Bahia", "casasbahia.com.br", "generic_jsonld"),
+    ("casasbahia", "Casas Bahia", "casasbahia.com.br", "google_shopping"),
 ]
 
 

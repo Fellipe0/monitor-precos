@@ -65,3 +65,18 @@ def test_real_store_pages(page):
     data = get_adapter(adapter).parse(page.read_text(encoding="utf-8"), f"https://{domain}/")
     assert data.title
     assert data.price_cash is not None and data.price_cash > 0
+
+
+@pytest.mark.parametrize(
+    ("byline", "brand"),
+    [
+        ("Visite a loja Electrolux", "Electrolux"),
+        ("Visite a loja da Samsung", "Samsung"),
+        ("Marca: Logitech G", "Logitech G"),
+        ("", None),
+    ],
+)
+def test_amazon_brand_from_byline(byline, brand):
+    from app.sources.stores.amazon import brand_from_byline
+
+    assert brand_from_byline(byline) == brand

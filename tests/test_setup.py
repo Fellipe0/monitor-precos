@@ -86,4 +86,4 @@ def test_notification_text():
         "Mouse G203", "Kabum", Decimal("1299.9"), Decimal("1499.9"), Decimal("13.3")
     )
     assert title == "📉 Mouse G203"
-    assert body == "R$ 1.299,90 na Kabum — 13,3% abaixo da referência (R$ 1.499,90)"
+    assert body == "R$ 1.299,90 na Kabum — 13,3% abaixo do valor médio (R$ 1.499,90)"

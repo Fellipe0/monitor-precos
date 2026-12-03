@@ -25,6 +25,7 @@ COLOR_ALIASES = {
 VARIANTS = {"pro", "max", "plus", "mini", "ultra", "lite", "slim", "air"}
 USED = re.compile(r"\b(usad[oa]s?|seminov[oa]|recondicionad[oa]|vitrine|refurbished|outlet)\b")
 CAPACITY = re.compile(r"\b(\d+(?:[.,]\d+)?)\s*(gb|tb)\b")
+LITERS = re.compile(r"\b(\d+(?:[.,]\d+)?)\s*(?:l|lt|lts|litros?)\b")  # forno, geladeira…
 VOLTAGE = re.compile(r"\b(110|127|220)\s*v\b|\bbivolt\b")
 KIT = re.compile(r"\bkit\s*(?:com\s*)?(\d+)\b|\b(\d+)\s*(?:unidades?|unid|un|pecas|pcs)\b|\bkit\b")
 
@@ -66,6 +67,7 @@ def attributes(title: str) -> dict:
         break
     return {
         "capacity": max((_gb(n, u) for n, u in CAPACITY.findall(norm)), default=None),
+        "liters": max((float(n.replace(",", ".")) for n in LITERS.findall(norm)), default=None),
         "voltage": voltages,
         "colors": words & COLORS,
         "variants": words & VARIANTS,
@@ -78,6 +80,8 @@ def _conflicts(a: dict, b: dict) -> list[str]:
     reasons = []
     if a["capacity"] and b["capacity"] and a["capacity"] != b["capacity"]:
         reasons.append(f"capacidade diferente ({a['capacity']:g}GB × {b['capacity']:g}GB)")
+    if a["liters"] and b["liters"] and a["liters"] != b["liters"]:
+        reasons.append(f"capacidade diferente ({a['liters']:g}L × {b['liters']:g}L)")
     if a["voltage"] and b["voltage"] and not a["voltage"] & b["voltage"]:
         reasons.append("voltagem diferente")
     if a["colors"] and b["colors"] and not a["colors"] & b["colors"]:

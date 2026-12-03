@@ -2,63 +2,150 @@
 {% import "partials/ui.html" as ui with context %}
 {% block title %}{{ product.title }} · Price Monitor{% endblock %}
 {% block content %}
-<a href="/" class="back">← Produtos</a>
+{% set trashed = product.status.value == "trashed" %}
+<a href="{{ '/trash' if trashed else '/' }}" class="back">← {{ "Lixeira" if trashed else "Produtos" }}</a>
 
-<section class="product-head">
-  {% if product.image_url %}
-    <img src="{{ product.image_url }}" alt="" referrerpolicy="no-referrer">
-  {% endif %}
-  <div>
-    <h1>{{ product.title }}</h1>
-    {{ ui.badge(product.status) }}
-    <p>Preço de referência: <strong>{{ product.reference_price|brl }}</strong>
-      <small>(calculado em {{ product.reference_updated_at|localtime }})</small></p>
-    <p>Alerta quando alguma loja ficar {{ ui.pct(product.alert_threshold_pct) }} abaixo da
-      referência{% if product.reference_price %}: {{ (product.reference_price * (1 - product.alert_threshold_pct / 100))|brl }} ou menos{% endif %}.</p>
-
-    <form method="post" action="/products/{{ product.id }}/threshold" class="row">
-      <label for="pct">Limiar do alerta (%)</label>
-      <input id="pct" name="pct" type="number" step="0.5" min="0.5" max="89"
-             value="{{ product.alert_threshold_pct }}">
-      <button type="submit" class="secondary">Salvar</button>
-    </form>
-
-    <div class="row actions">
-      {% if product.status.value == "monitoring" %}
-        <button hx-post="/products/{{ product.id }}/check" hx-target="#notice"
-                hx-indicator="#check-loading">Verificar agora</button>
-        {{ ui.spinner("check-loading", "Verificando…") }}
-        <button hx-post="/products/{{ product.id }}/status" hx-vals='{"status": "purchased"}'
-                hx-confirm="Marcar como comprado? O monitoramento deste produto termina.">
-          Marcar como comprado</button>
-        <button class="secondary" hx-post="/products/{{ product.id }}/status"
-                hx-vals='{"status": "archived"}'>Arquivar</button>
-      {% else %}
-        <button hx-post="/products/{{ product.id }}/status"
-                hx-vals='{"status": "monitoring"}'>Reativar monitoramento</button>
-      {% endif %}
-    </div>
-    <div id="notice"></div>
+{% if trashed %}
+  <div class="flash flash-warn trash-banner" role="status">
+    <span>Na lixeira: este produto é apagado de vez em {{ days_left }}
+      {{ "dia" if days_left == 1 else "dias" }} e não é monitorado.</span>
+    <span class="row">
+      <button type="button" class="btn btn-ghost" hx-post="/products/{{ product.id }}/restore">Restaurar</button>
+      {{ ui.delete_button(product) }}
+    </span>
   </div>
+{% endif %}
+
+<section class="panel hero">
+  <div class="thumb thumb-lg">
+    {% if product.image_url %}
+      <img src="{{ product.image_url }}" alt="" referrerpolicy="no-referrer">
+    {% else %}<span aria-hidden="true">📦</span>{% endif %}
+  </div>
+
+  <div class="hero-body">
+    <div class="hero-title">
+      <h1>{{ product.title }}</h1>
+      {% if not trashed %}{{ ui.monitor_switch(product) }}{% endif %}
+    </div>
+    <p class="sub">
+      {{ ui.badge(product.status) }}
+      {% if product.brand %}<span>{{ product.brand }}{% if product.model %} · {{ product.model }}{% endif %}</span>{% endif %}
+      <a href="{{ product.source_url }}" target="_blank" rel="noopener noreferrer">link de origem ↗</a>
+    </p>
+
+    <dl class="stats">
+      <div class="stat stat-best">
+        <dt class="stat-label">Menor preço</dt>
+        <dd class="stat-value">{{ best.offer.last_price|brl if best else "—" }}</dd>
+        <dd class="stat-hint">{{ best.store.name if best else "sem oferta ainda" }}
+          {% if best %}{{ ui.deviation(best.deviation) }}{% endif %}</dd>
+      </div>
+      <div class="stat">
+        <dt class="stat-label">Valor médio</dt>
+        <dd class="stat-value">{{ product.reference_price|brl }}</dd>
+        <dd class="stat-hint">atualizado em {{ product.reference_updated_at|localtime }}</dd>
+      </div>
+      <div class="stat">
+        <dt class="stat-label">Google: normalmente</dt>
+        <dd class="stat-value">
+          {% if product.typical_price_low is not none %}{{ product.typical_price_low|brl }}–{{ product.typical_price_high|brl }}{% else %}—{% endif %}
+        </dd>
+        <dd class="stat-hint">ponto de partida do valor médio</dd>
+      </div>
+      <div class="stat">
+        <dt class="stat-label">Alerta</dt>
+        <dd class="stat-value">
+          {% if product.reference_price %}{{ (product.reference_price * (1 - product.alert_threshold_pct / 100))|brl }}{% else %}—{% endif %}
+        </dd>
+        <dd class="stat-hint">{{ ui.pct(product.alert_threshold_pct) }} abaixo do valor médio</dd>
+      </div>
+    </dl>
+    <p class="note">Valor médio é a média de todos os preços achados, pagando parcelado e sem
+      desconto à vista. Cada dia conta uma vez; a faixa do Google entra como o primeiro dia.</p>
+
+    {% if not trashed %}
+    <div class="hero-actions">
+      <button type="button" class="btn btn-primary" hx-post="/products/{{ product.id }}/discover"
+              {% if searching %}disabled{% endif %}
+              hx-confirm="Buscar ofertas agora? Gasta pelo menos 2 buscas da SerpApi ({{ serpapi_used }} de {{ serpapi_limit }} usadas neste mês).">
+        Buscar ofertas de novo</button>
+      {% if product.status.value != "purchased" %}
+        <button type="button" class="btn btn-ghost" hx-post="/products/{{ product.id }}/status"
+                hx-vals='{"status": "purchased"}'
+                hx-confirm="Marcar como comprado? O monitoramento deste produto termina.">Comprei</button>
+      {% endif %}
+      <form method="post" action="/products/{{ product.id }}/threshold" class="threshold">
+        <label for="pct">Alertar com</label>
+        <input id="pct" name="pct" type="number" step="0.5" min="0.5" max="89"
+               value="{{ product.alert_threshold_pct }}">
+        <span>% abaixo</span>
+        <button type="submit" class="btn btn-ghost btn-sm">Salvar</button>
+      </form>
+      <button type="button" class="btn btn-ghost btn-danger-text push-right"
+              hx-post="/products/{{ product.id }}/trash">{{ ui.trash_icon() }} Lixeira</button>
+    </div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="panel">
+  <h2>Links deste produto</h2>
+  <p class="note links-note">O mesmo produto em outro site (outra loja, site do fabricante)? Adicione o
+    link: o app busca pelo que os nomes têm em comum (o que todo vendedor escreve) e compara as
+    ofertas com todos os nomes. Continua sendo uma busca só por produto; só quando os nomes têm
+    quase nada em comum ele busca cada nome separado, o que gasta mais buscas da SerpApi.</p>
+  <ul class="links">
+    <li>
+      <span class="link-kind">Origem</span>
+      <a href="{{ product.source_url }}" target="_blank" rel="noopener noreferrer"
+         class="link-title">{{ product.title }}</a>
+      <span class="link-domain">{{ product.source_url.split("/")[2] }}</span>
+    </li>
+    {% for link in links %}
+    <li>
+      <span class="link-kind">Link {{ loop.index + 1 }}</span>
+      <a href="{{ link.url }}" target="_blank" rel="noopener noreferrer"
+         class="link-title">{{ link.title }}</a>
+      <span class="link-domain">{{ link.url.split("/")[2] }}</span>
+      {% if not trashed %}
+      <button type="button" class="icon-btn" title="Remover este link"
+              aria-label="Remover o link {{ link.title }}"
+              hx-post="/products/{{ product.id }}/links/{{ link.id }}/delete">✕</button>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% if not trashed %}
+  <form class="add-form link-form" hx-post="/products/{{ product.id }}/links" hx-target="#link-error"
+        hx-indicator="#link-loading" hx-disabled-elt="find button">
+    <label for="link-url" class="sr-only">Outro link do mesmo produto</label>
+    <input id="link-url" name="url" type="url" required autocomplete="off"
+           placeholder="Cole outro link do mesmo produto">
+    <button type="submit" class="btn btn-ghost">Adicionar link</button>
+  </form>
+  {{ ui.spinner("link-loading", "Lendo a página…") }}
+  <div id="link-error"></div>
+  {% endif %}
 </section>
 
 {% include "partials/offers.html" %}
 
-<section>
+<section class="panel">
   <h2>Últimos alertas</h2>
   {% if alerts %}
   <div class="table-wrap">
-  <table>
-    <thead><tr><th>Quando</th><th>Loja</th><th>Preço</th><th>Referência</th><th></th></tr></thead>
+  <table class="table-stack">
+    <thead><tr><th>Quando</th><th>Loja</th><th class="num">Preço</th><th class="num">Valor médio</th><th></th></tr></thead>
     <tbody>
     {% for a in alerts %}
       {% set offer = offers_by_id.get(a.offer_id) %}
       <tr>
-        <td>{{ a.sent_at|localtime }}</td>
-        <td>{{ stores[offer.store_id].name if offer else "—" }}</td>
-        <td>{{ a.price|brl }}</td>
-        <td>{{ a.reference_price|brl }}</td>
-        <td>{% if offer %}{{ ui.store_link(offer.url) }}{% endif %}</td>
+        <td class="cell-head" data-label="Quando">{{ a.sent_at|localtime }}</td>
+        <td data-label="Loja">{{ stores[offer.store_id].name if offer else "—" }}</td>
+        <td class="num" data-label="Preço">{{ a.price|brl }}</td>
+        <td class="num" data-label="Valor médio">{{ a.reference_price|brl }}</td>
+        <td class="end">{% if offer %}{{ ui.store_link(offer.url) }}{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
@@ -67,26 +154,5 @@
   {% else %}{{ ui.empty("Nenhum alerta ainda.") }}{% endif %}
 </section>
 
-<section>
-  <h2>Histórico de preços</h2>
-  {% if history %}
-  <div class="table-wrap">
-  <table>
-    <thead><tr><th>Quando</th><th>Loja</th><th>À vista</th><th>Outro preço</th><th>Estoque</th></tr></thead>
-    <tbody>
-    {% for s in history %}
-      {% set offer = offers_by_id.get(s.offer_id) %}
-      <tr>
-        <td>{{ s.captured_at|localtime }}</td>
-        <td>{{ stores[offer.store_id].name if offer else "—" }}</td>
-        <td>{{ s.price_cash|brl }}</td>
-        <td>{{ s.price_card|brl }}</td>
-        <td>{{ "sim" if s.in_stock else "não" }}</td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  </div>
-  {% else %}{{ ui.empty("Ainda sem histórico.") }}{% endif %}
-</section>
+{% include "partials/history.html" %}
 {% endblock %}

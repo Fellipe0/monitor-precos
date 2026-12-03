@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% import "partials/ui.html" as ui with context %}
+{% block title %}Lojas · Price Monitor{% endblock %}
+
+{% macro store_tile(store, blocked) -%}
+  <li>
+    <article class="store {{ 'store-blocked' if blocked }}">
+      <span class="avatar" style="--hue: {{ (store.id * 47) % 360 }}" aria-hidden="true">{{ store.name[:1]|upper }}</span>
+      <div class="store-info">
+        <h3 title="{{ store.name }}">{{ store.name }}</h3>
+        <p title="{{ store.domain }}">{{ store.domain }}</p>
+      </div>
+      {% if blocked %}
+        <button type="button" class="btn btn-ghost btn-sm" hx-post="/stores/{{ store.id }}/unblock">Desbloquear</button>
+      {% else %}
+        <button type="button" class="btn btn-ghost btn-sm" hx-post="/stores/{{ store.id }}/block"
+                hx-confirm="Bloquear {{ store.name }}? Ela some de todos os produtos, deixa de ser consultada e sai do valor médio.">Bloquear</button>
+      {% endif %}
+    </article>
+  </li>
+{%- endmacro %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Lojas</h1>
+    <p>Lojas bloqueadas não são consultadas, não aparecem nos produtos e não entram no valor médio.
+      O bloqueio vale para todos os produtos.</p>
+  </div>
+</header>
+
+<div class="list-head" id="bloqueadas">
+  <h2>Bloqueadas</h2>
+  <span class="count">{{ blocked|length }}</span>
+</div>
+{% if blocked %}
+  <ul class="store-grid">{% for store in blocked %}{{ store_tile(store, true) }}{% endfor %}</ul>
+{% else %}
+  {{ ui.empty("Nenhuma loja bloqueada.") }}
+{% endif %}
+
+<div class="list-head">
+  <h2>Liberadas</h2>
+  <span class="count">{{ allowed|length }}</span>
+</div>
+{% if allowed %}
+  <ul class="store-grid">{% for store in allowed %}{{ store_tile(store, false) }}{% endfor %}</ul>
+{% else %}
+  {{ ui.empty("Nenhuma loja liberada.") }}
+{% endif %}
+{% endblock %}

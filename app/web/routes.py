@@ -1,5 +1,6 @@
-"""Telas: lista de produtos, cadastro com preview, detalhe, confirmação de ofertas e ações."""
+"""Telas: lista de produtos, lixeira, cadastro com preview, detalhe, ofertas e ações."""
 
+import logging
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -21,31 +22,46 @@ from app.models import (
     Offer,
     PriceSnapshot,
     Product,
+    ProductLink,
     ProductStatus,
     Store,
     utcnow,
 )
 from app.money import brl, parse_price
-from app.services import discovery, monitor, notifier, pricing
-from app.services.preview import preview
-from app.sources import find_store, serpapi_shopping
-from app.sources.base import ParseError
+from app.services import discovery, history, notifier, pricing, products
+from app.services.preview import PreviewResult, preview
+from app.services.products import MAX_MONITORING, LimitReachedError
+from app.sources import canonical_url, ensure_store, serpapi_shopping
+from app.sources.base import PageReadingBlocked, ParseError
 from app.sources.fetcher import BlockedError, FetchError, InvalidUrlError, validate_url
 
 TEMPLATES = Path(__file__).parent / "templates"
+log = logging.getLogger(__name__)
 
 MESSAGES = {
     "created": "Produto salvo. Buscando o mesmo item nas outras lojas…",
+    "monitoring": "Monitoramento ligado.",
+    "paused": "Monitoramento pausado.",
     "purchased": "Marcado como comprado: o monitoramento deste produto terminou.",
-    "archived": "Produto arquivado.",
-    "monitoring": "Monitoramento reativado.",
+    "trashed": "Produto movido para a lixeira. Ele é apagado de vez em 30 dias.",
+    "restored": "Produto restaurado, com o monitoramento pausado.",
     "threshold": "Limiar de alerta atualizado.",
-    "no_store": "Loja fora da lista: o produto foi salvo, mas o link de origem não é monitorado.",
+    "deleted": "Produto apagado para sempre.",
+    "full": f"Você já monitora {MAX_MONITORING} produtos, o máximo. Pause um para abrir vaga.",
+    "no_store": "A loja deste link está na lista negra: o produto foi salvo, mas o link não é "
+    "monitorado.",
+    "blocked": "Loja bloqueada: ela sumiu de todos os produtos e não é mais consultada.",
+    "unblocked": "Loja desbloqueada.",
+    "link_added": "Link adicionado. Buscando ofertas também com o nome dele…",
+    "link_removed": "Link removido.",
+    "searching": "Buscando ofertas nas lojas… pode levar um minuto.",
+    "already_searching": "A busca de ofertas deste produto já está rodando.",
 }
 STATUS_LABELS = {
     ProductStatus.monitoring: "Monitorando",
+    ProductStatus.paused: "Pausado",
     ProductStatus.purchased: "Comprado",
-    ProductStatus.archived: "Arquivado",
+    ProductStatus.trashed: "Na lixeira",
 }
 
 
@@ -53,10 +69,26 @@ def _localtime(value: datetime | None) -> str:
     return value.astimezone().strftime("%d/%m/%Y %H:%M") if value else "—"
 
 
+def _count(session: Session, status: ProductStatus) -> int:
+    return session.exec(
+        select(func.count()).select_from(Product).where(Product.status == status)
+    ).one()
+
+
 def _header(request: Request) -> dict:
     with db.new_session() as session:
         used = serpapi_shopping.usage_this_month(session)
+        monitoring = _count(session, ProductStatus.monitoring)
+        trash = _count(session, ProductStatus.trashed)
+        blocked = session.exec(
+            select(func.count()).select_from(Store).where(col(Store.enabled).is_(False))
+        ).one()
     return {
+        "max_monitoring": MAX_MONITORING,
+        "monitoring_count": monitoring,
+        "monitoring_full": monitoring >= MAX_MONITORING,
+        "trash_count": trash,
+        "blocked_count": blocked,
         "serpapi_on": serpapi_shopping.enabled(),
         "serpapi_used": used,
         "serpapi_limit": settings.serpapi_monthly_limit,
@@ -69,6 +101,10 @@ def _header(request: Request) -> dict:
 templates = Jinja2Templates(directory=TEMPLATES, context_processors=[_header])
 templates.env.filters["brl"] = brl
 templates.env.filters["localtime"] = _localtime
+# Muda a URL do CSS quando o arquivo muda: o WebView não usa a versão velha do cache.
+templates.env.globals["css_version"] = int(
+    (TEMPLATES.parent / "static" / "app.css").stat().st_mtime
+)
 
 router = APIRouter()
 
@@ -80,57 +116,144 @@ def _product_or_404(session: Session, product_id: int) -> Product:
     return product
 
 
-def _card(session: Session, product: Product) -> dict:
-    prices = session.exec(
-        select(Offer.last_price).where(
+def _redirect(request: Request, target: str) -> Response:
+    if request.headers.get("hx-request"):  # botão HTMX: o navegador recarrega a página toda
+        return Response(status_code=204, headers={"HX-Redirect": target})
+    return RedirectResponse(target, status_code=303)
+
+
+def _deviation(price: Decimal | None, reference: Decimal | None) -> Decimal | None:
+    """% acima (+) ou abaixo (−) do valor médio."""
+    if price is None or not reference:
+        return None
+    return ((price / reference - 1) * 100).quantize(Decimal("0.1"))
+
+
+def _card(session: Session, product: Product, stores: dict[int, Store]) -> dict:
+    offers = session.exec(
+        select(Offer)
+        .join(Store, col(Store.id) == Offer.store_id)
+        .where(
             Offer.product_id == product.id,
             Offer.is_active,
             col(Offer.match_status).in_(VALID_MATCH),
             col(Offer.last_price).is_not(None),
+            Store.enabled,
         )
     ).all()
-    best = min(prices) if prices else None
-    discount = None
-    if best is not None and product.reference_price:
-        discount = (product.reference_price - best) / product.reference_price * 100
-    return {"product": product, "best": best, "discount": discount}
+    best = min(offers, key=lambda o: o.last_price, default=None)
+    return {
+        "product": product,
+        "best": best,
+        "best_store": stores[best.store_id].name if best else None,
+        "deviation": _deviation(best.last_price if best else None, product.reference_price),
+        "stores": len({o.store_id for o in offers}),
+        "last_checked": max((o.last_checked_at for o in offers if o.last_checked_at), default=None),
+        "searching": discovery.is_running(product.id),
+        "days_left": products.days_left(product),
+    }
+
+
+def _list_context(session: Session) -> dict:
+    stores = {s.id: s for s in session.exec(select(Store)).all()}
+    rows = session.exec(
+        select(Product)
+        .where(Product.status != ProductStatus.trashed)
+        .order_by(col(Product.id).desc())
+    ).all()
+    cards = [_card(session, p, stores) for p in rows]
+    # Dentro de cada grupo, o maior desconto sobre o valor médio primeiro.
+    cards.sort(key=lambda c: c["deviation"] if c["deviation"] is not None else Decimal("1e9"))
+    monitoring = [c for c in cards if c["product"].status == ProductStatus.monitoring]
+    others = [c for c in cards if c["product"].status != ProductStatus.monitoring]
+    return {"active": monitoring, "inactive": others}
+
+
+def _list_response(request: Request, session: Session, msg: str) -> Response:
+    """A lista recarregada no lugar (botões dos cards), com o aviso da ação."""
+    context = {**_list_context(session), "list_flash": MESSAGES.get(msg), "list_msg": msg}
+    return templates.TemplateResponse(request, "partials/product_list.html", context)
 
 
 @router.get("/")
-def index(
-    request: Request,
-    status: ProductStatus = ProductStatus.monitoring,
-    session: Session = Depends(get_session),
-):
-    products = session.exec(
-        select(Product).where(Product.status == status).order_by(col(Product.id).desc())
+def index(request: Request, session: Session = Depends(get_session)):
+    return templates.TemplateResponse(request, "index.html", _list_context(session))
+
+
+@router.get("/trash")
+def trash_page(request: Request, session: Session = Depends(get_session)):
+    stores = {s.id: s for s in session.exec(select(Store)).all()}
+    rows = session.exec(
+        select(Product)
+        .where(Product.status == ProductStatus.trashed)
+        .order_by(col(Product.trashed_at).desc())
     ).all()
-    cards = [_card(session, p) for p in products]
-    if status == ProductStatus.monitoring:  # maior desconto primeiro
-        cards.sort(key=lambda c: c["discount"] if c["discount"] is not None else -1e9, reverse=True)
-    counts = dict(session.exec(select(Product.status, func.count()).group_by(Product.status)).all())
-    return templates.TemplateResponse(
-        request, "index.html", {"cards": cards, "status": status, "counts": counts}
+    cards = [_card(session, p, stores) for p in rows]
+    return templates.TemplateResponse(request, "trash.html", {"cards": cards})
+
+
+def _read_link(session: Session, url: str) -> tuple[PreviewResult | None, str | None]:
+    """Lê a página do link colado. Devolve (resultado, None) ou (None, mensagem de erro)."""
+    try:
+        return preview(session, url), None
+    except InvalidUrlError as exc:
+        return None, f"Link inválido: {exc}"
+    except BlockedError:
+        return None, "A loja bloqueou a leitura desta página. Tente de novo em alguns minutos."
+    except (FetchError, httpx.HTTPError) as exc:
+        return None, f"Não deu para abrir a página: {exc}"
+    except (ParseError, PageReadingBlocked) as exc:
+        return None, str(exc)
+    except Exception as exc:  # link fora do esperado: mensagem na tela, não erro 500
+        log.exception("Falha ao ler o link %s", url)
+        return None, f"Não deu para ler este link: {exc}"
+
+
+def _add_confirmed_offer(
+    session: Session,
+    product: Product,
+    store: Store,
+    url: str,
+    title: str,
+    price_cash: Decimal | None,
+    price_card: Decimal | None = None,
+    in_stock: bool = True,
+    condition: str = "new",
+    seller_name: str | None = None,
+) -> None:
+    """Oferta do link que o próprio usuário colou: é o mesmo produto, sem comparar."""
+    snapshot = (
+        PriceSnapshot(price_cash=price_cash, price_card=price_card, in_stock=in_stock)
+        if price_cash
+        else None
     )
+    offer = Offer(
+        product_id=product.id,
+        store_id=store.id,
+        url=url,
+        title=title[:500],
+        seller_name=seller_name or None,
+        condition=condition if condition in Condition.__members__ else Condition.new,
+        match_status=MatchStatus.confirmed,
+        match_score=1.0,
+        last_price=snapshot.price if snapshot else None,
+        last_checked_at=utcnow() if snapshot else None,
+    )
+    session.add(offer)
+    session.flush()
+    if snapshot:
+        snapshot.offer_id = offer.id
+        session.add(snapshot)
 
 
 @router.post("/preview")
 def preview_product(
     request: Request, url: str = Form(...), session: Session = Depends(get_session)
 ):
-    url, result, error = url.strip(), None, None
-    try:
-        result = preview(session, url)
-        if result.data.price_cash is None:
-            error = "Achei o produto, mas a página não mostra o preço à vista."
-    except InvalidUrlError as exc:
-        error = f"Link inválido: {exc}"
-    except BlockedError:
-        error = "A loja bloqueou a leitura desta página. Tente de novo em alguns minutos."
-    except (FetchError, httpx.HTTPError) as exc:
-        error = f"Não deu para abrir a página: {exc}"
-    except ParseError as exc:
-        error = str(exc)
+    url = url.strip()
+    result, error = _read_link(session, url)
+    if result and result.data.price_cash is None and not result.price_from_search:
+        error = "Achei o produto, mas a página não mostra o preço."
     return templates.TemplateResponse(
         request, "partials/preview.html", {"result": result, "error": error, "url": url}
     )
@@ -151,11 +274,15 @@ def create_product(
     in_stock: bool = Form(True),
     condition: str = Form("new"),
     seller_name: str = Form(""),
+    price_from_search: bool = Form(False),
 ):
     try:
         validate_url(url)
     except InvalidUrlError as exc:
         raise HTTPException(400, str(exc)) from exc
+    if _count(session, ProductStatus.monitoring) >= MAX_MONITORING:
+        return RedirectResponse("/?msg=full", status_code=303)
+    url = canonical_url(url)  # sem rastreio: a descoberta não duplica a oferta de origem
     product = Product(
         title=title.strip()[:500],
         brand=brand.strip() or None,
@@ -166,78 +293,73 @@ def create_product(
     )
     session.add(product)
     session.flush()
-    store = find_store(session, url)
-    if store is not None:
-        price = parse_price(price_cash)
-        offer = Offer(
-            product_id=product.id,
-            store_id=store.id,
-            url=url,
-            title=product.title,
-            seller_name=seller_name.strip() or None,
-            condition=condition if condition in Condition.__members__ else Condition.new,
-            match_status=MatchStatus.confirmed,  # é o próprio produto escolhido
-            match_score=1.0,
-            last_price=price,
-            last_checked_at=utcnow() if price else None,
-        )
-        session.add(offer)
-        session.flush()
-        if price:
-            session.add(
-                PriceSnapshot(
-                    offer_id=offer.id,
-                    price_cash=price,
-                    price_card=parse_price(price_card),
-                    in_stock=in_stock,
-                )
-            )
+    # Site que bloqueia leitura: preço pela busca do Google; senão a página é lida.
+    adapter = "google_shopping" if price_from_search else "generic_jsonld"
+    store = ensure_store(session, url, adapter=adapter)
+    if store.enabled:
+        _add_confirmed_offer(
+            session, product, store, url, product.title, parse_price(price_cash),
+            parse_price(price_card), in_stock, condition, seller_name.strip(),
+        )  # fmt: skip
     session.commit()
     discovery.reserve(product.id)
     background.add_task(discovery.run_reserved, product.id)
-    msg = "created" if store else "no_store"
+    msg = "created" if store.enabled else "no_store"
     return RedirectResponse(f"/products/{product.id}?msg={msg}", status_code=303)
 
 
 def _product_context(session: Session, product: Product) -> dict:
     stores = {s.id: s for s in session.exec(select(Store)).all()}
-    offers = session.exec(select(Offer).where(Offer.product_id == product.id)).all()
+    variants = discovery.names(session, product)
+    offers = [  # loja na lista negra não aparece
+        o
+        for o in session.exec(select(Offer).where(Offer.product_id == product.id)).all()
+        if stores[o.store_id].enabled
+    ]
     rows = []
     for offer in offers:
         if offer.match_status in (MatchStatus.rejected, MatchStatus.pending):
             continue
         snapshot = pricing.latest_snapshot(session, offer.id)
-        rows.append({"offer": offer, "store": stores[offer.store_id], "snapshot": snapshot})
+        deviation = _deviation(offer.last_price, product.reference_price)
+        rows.append(
+            {
+                "offer": offer,
+                "store": stores[offer.store_id],
+                "snapshot": snapshot,
+                "deviation": deviation,
+            }
+        )
+    # Ativas primeiro, do menor preço para o maior.
     rows.sort(key=lambda r: (not r["offer"].is_active, r["offer"].last_price or Decimal("1e12")))
     pending = [
         {
             "offer": o,
             "store": stores[o.store_id],
-            "reasons": discovery.match_reasons(product, o),
+            "reasons": discovery.match_reasons(variants, o),
         }
         for o in offers
         if o.match_status == MatchStatus.pending
     ]
     offer_ids = [o.id for o in offers]
     alerts = session.exec(
-        select(Alert).where(Alert.product_id == product.id).order_by(col(Alert.sent_at).desc())
+        select(Alert)
+        .where(Alert.product_id == product.id, col(Alert.offer_id).in_(offer_ids))
+        .order_by(col(Alert.sent_at).desc())
     ).all()[:10]
-    history = session.exec(
-        select(PriceSnapshot)
-        .where(col(PriceSnapshot.offer_id).in_(offer_ids))
-        .order_by(col(PriceSnapshot.captured_at).desc())
-        .limit(20)
-    ).all()
     offers_by_id = {o.id: o for o in offers}
     return {
         "product": product,
         "rows": rows,
         "pending": pending,
         "alerts": alerts,
-        "history": history,
+        "hist": history.build(session, product, None, "all"),
         "offers_by_id": offers_by_id,
         "stores": stores,
         "searching": discovery.is_running(product.id),
+        "best": next((r for r in rows if r["offer"].is_active and r["offer"].last_price), None),
+        "days_left": products.days_left(product),
+        "links": variants[1:],
     }
 
 
@@ -245,6 +367,21 @@ def _product_context(session: Session, product: Product) -> dict:
 def product_page(request: Request, product_id: int, session: Session = Depends(get_session)):
     product = _product_or_404(session, product_id)
     return templates.TemplateResponse(request, "product.html", _product_context(session, product))
+
+
+@router.get("/products/{product_id}/history")
+def product_history(
+    request: Request,
+    product_id: int,
+    store: str = "",
+    period: str = "all",
+    session: Session = Depends(get_session),
+):
+    """Seção de histórico filtrada (período no gráfico e nas tabelas; loja na tabela por site)."""
+    product = _product_or_404(session, product_id)
+    store_id = int(store) if store.isdigit() else None
+    context = {"product": product, "hist": history.build(session, product, store_id, period)}
+    return templates.TemplateResponse(request, "partials/history.html", context)
 
 
 @router.get("/products/{product_id}/offers")
@@ -277,6 +414,134 @@ def decide_offer(
     )
 
 
+@router.post("/products/{product_id}/links")
+def add_link(
+    request: Request,
+    product_id: int,
+    background: BackgroundTasks,
+    url: str = Form(...),
+    session: Session = Depends(get_session),
+):
+    """Outro link do mesmo produto: o nome dele vira mais uma busca e mais um nome para
+    comparar as ofertas. Se for de loja aprovada, entra também como oferta confirmada."""
+    product = _product_or_404(session, product_id)
+    result, error = _read_link(session, url.strip())
+    if result is None:
+        return templates.TemplateResponse(request, "partials/error.html", {"message": error})
+    data = result.data
+    link_url = canonical_url(data.url or url.strip())
+    known = {
+        canonical_url(product.source_url),
+        *(link.url for link in discovery.names(session, product)[1:]),
+    }
+    if link_url in known:
+        message = "Esse link já está neste produto."
+        return templates.TemplateResponse(request, "partials/error.html", {"message": message})
+    session.add(
+        ProductLink(
+            product_id=product.id,
+            url=link_url,
+            title=data.title[:500],
+            brand=data.brand or product.brand,  # a marca é a mesma; o site pode não informar
+            model=data.model,
+            gtin=data.gtin,
+        )
+    )
+    offers = session.exec(select(Offer.url).where(Offer.product_id == product.id)).all()
+    adapter = "google_shopping" if result.price_from_search else "generic_jsonld"
+    store = result.store or ensure_store(session, link_url, adapter=adapter)
+    if store.enabled and link_url not in {canonical_url(u) for u in offers}:
+        _add_confirmed_offer(
+            session, product, store, link_url, data.title, data.price_cash,
+            data.price_card, data.in_stock, data.condition, data.seller_name,
+        )  # fmt: skip
+    session.commit()
+    if discovery.reserve(product.id):
+        background.add_task(discovery.run_reserved, product.id)
+    return _redirect(request, f"/products/{product_id}?msg=link_added")
+
+
+@router.post("/products/{product_id}/links/{link_id}/delete")
+def remove_link(
+    request: Request, product_id: int, link_id: int, session: Session = Depends(get_session)
+):
+    link = session.get(ProductLink, link_id)
+    if link is None or link.product_id != product_id:
+        raise HTTPException(404, "Link não encontrado")
+    session.delete(link)
+    session.commit()
+    return _redirect(request, f"/products/{product_id}?msg=link_removed")
+
+
+@router.post("/products/{product_id}/discover")
+def discover_now(
+    request: Request,
+    product_id: int,
+    background: BackgroundTasks,
+    session: Session = Depends(get_session),
+):
+    """Busca as ofertas agora, sem esperar a busca semanal (gasta buscas da SerpApi)."""
+    product = _product_or_404(session, product_id)
+    if product.status == ProductStatus.trashed:
+        raise HTTPException(400, "Produto na lixeira não é buscado.")
+    msg = "already_searching"
+    if discovery.reserve(product.id):  # já marca "buscando" antes de a página recarregar
+        background.add_task(discovery.run_reserved, product.id)
+        msg = "searching"
+    return _redirect(request, f"/products/{product_id}?msg={msg}")
+
+
+def _recompute_with_store(session: Session, store_id: int) -> None:
+    """Valor médio dos produtos que têm oferta nesta loja (ela entrou ou saiu da conta)."""
+    ids = session.exec(select(Offer.product_id).where(Offer.store_id == store_id).distinct())
+    for product_id in ids.all():
+        pricing.update_reference(session, product_id)
+
+
+@router.post("/stores/{store_id}/block")
+def block_store(
+    request: Request,
+    store_id: int,
+    back: str = Form(""),
+    session: Session = Depends(get_session),
+):
+    """Lista negra: a loja some de todos os produtos, não é consultada e sai do valor médio."""
+    store = session.get(Store, store_id)
+    if store is None:
+        raise HTTPException(404, "Loja não encontrada")
+    store.enabled = False
+    session.add(store)
+    session.commit()
+    _recompute_with_store(session, store_id)
+    target = back if back.startswith("/products/") else "/stores"
+    return _redirect(request, f"{target}?msg=blocked")
+
+
+@router.post("/stores/{store_id}/unblock")
+def unblock_store(request: Request, store_id: int, session: Session = Depends(get_session)):
+    store = session.get(Store, store_id)
+    if store is None:
+        raise HTTPException(404, "Loja não encontrada")
+    store.enabled = True
+    session.add(store)
+    session.commit()
+    _recompute_with_store(session, store_id)
+    return _redirect(request, "/stores?msg=unblocked")
+
+
+@router.get("/stores")
+def stores_page(request: Request, session: Session = Depends(get_session)):
+    stores = session.exec(select(Store).order_by(Store.name)).all()
+    return templates.TemplateResponse(
+        request,
+        "stores.html",
+        {
+            "allowed": [s for s in stores if s.enabled],
+            "blocked": [s for s in stores if not s.enabled],
+        },
+    )
+
+
 @router.post("/products/{product_id}/threshold")
 def set_threshold(product_id: int, pct: str = Form(...), session: Session = Depends(get_session)):
     product = _product_or_404(session, product_id)
@@ -292,43 +557,58 @@ def set_threshold(product_id: int, pct: str = Form(...), session: Session = Depe
     return RedirectResponse(f"/products/{product_id}?msg=threshold", status_code=303)
 
 
-def _check_in_background(product_id: int) -> None:
-    with db.new_session() as session:
-        monitor.check_product(session, product_id)
-
-
-@router.post("/products/{product_id}/check")
-def check_now(
-    request: Request,
-    product_id: int,
-    background: BackgroundTasks,
-    session: Session = Depends(get_session),
-):
-    product = _product_or_404(session, product_id)
-    if product.status != ProductStatus.monitoring:
-        message = "Só produtos em monitoramento são verificados."
-    else:
-        background.add_task(_check_in_background, product_id)
-        message = "Verificação iniciada. Recarregue a página em alguns segundos."
-    return templates.TemplateResponse(request, "partials/notice.html", {"message": message})
-
-
 @router.post("/products/{product_id}/status")
 def set_status(
     request: Request,
     product_id: int,
     status: ProductStatus = Form(...),
+    back: str = Form(""),
     session: Session = Depends(get_session),
 ):
+    """Monitorar, pausar ou comprado. back=list: devolve a lista (switch do card)."""
     product = _product_or_404(session, product_id)
-    product.status = status
-    product.purchased_at = utcnow() if status == ProductStatus.purchased else None
-    session.add(product)
-    session.commit()
-    target = f"/products/{product_id}?msg={status.value}"
-    if request.headers.get("hx-request"):  # botão HTMX: o navegador recarrega a página toda
-        return Response(status_code=204, headers={"HX-Redirect": target})
-    return RedirectResponse(target, status_code=303)
+    if status == ProductStatus.trashed:
+        raise HTTPException(400, "Para a lixeira, use o botão da lixeira.")
+    try:
+        products.set_status(session, product, status)
+        msg = status.value
+    except LimitReachedError:
+        msg = "full"
+    if back == "list":
+        return _list_response(request, session, msg)
+    return _redirect(request, f"/products/{product_id}?msg={msg}")
+
+
+@router.post("/products/{product_id}/trash")
+def move_to_trash(
+    request: Request,
+    product_id: int,
+    back: str = Form(""),
+    session: Session = Depends(get_session),
+):
+    """Tira do monitoramento; apagado de vez em 30 dias, se não for restaurado."""
+    products.trash(session, _product_or_404(session, product_id))
+    if back == "list":
+        return _list_response(request, session, "trashed")
+    return _redirect(request, "/?msg=trashed")
+
+
+@router.post("/products/{product_id}/restore")
+def restore(request: Request, product_id: int, session: Session = Depends(get_session)):
+    products.set_status(session, _product_or_404(session, product_id), ProductStatus.paused)
+    return _redirect(request, "/trash?msg=restored")
+
+
+@router.post("/products/{product_id}/delete")
+def delete_product(request: Request, product_id: int, session: Session = Depends(get_session)):
+    """Apaga agora o produto da lixeira, com ofertas, histórico e alertas. Não tem volta."""
+    product = _product_or_404(session, product_id)
+    if product.status != ProductStatus.trashed:
+        raise HTTPException(400, "Mova o produto para a lixeira antes de apagar.")
+    if discovery.is_running(product_id):
+        raise HTTPException(409, "A busca de ofertas deste produto ainda está rodando.")
+    products.purge(session, product_id)
+    return _redirect(request, "/trash?msg=deleted")
 
 
 @router.post("/debug/test-notification")

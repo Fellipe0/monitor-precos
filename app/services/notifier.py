@@ -19,7 +19,7 @@ def format_message(
 ) -> tuple[str, str]:
     pct = f"{Decimal(str(pct_below)):.1f}".replace(".", ",")
     title = f"📉 {product_title}"
-    body = f"{brl(price)} na {store_name} — {pct}% abaixo da referência ({brl(reference_price)})"
+    body = f"{brl(price)} na {store_name} — {pct}% abaixo do valor médio ({brl(reference_price)})"
     return title, body
 
 

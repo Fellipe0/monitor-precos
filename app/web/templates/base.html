@@ -1,27 +1,70 @@
 <!doctype html>
+{% import "partials/ui.html" as nav_ui %}
+{% set path = request.url.path %}
+{# Seção do menu: a página de um produto conta como Produtos, ou Lixeira se ele estiver lá. #}
+{% if path.startswith("/stores") %}{% set section = "stores" %}
+{% elif path == "/trash" or (product is defined and product.status.value == "trashed") %}{% set section = "trash" %}
+{% else %}{% set section = "products" %}{% endif %}
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{% block title %}Price Monitor{% endblock %}</title>
   <link rel="icon" href="{{ url_for('static', path='icon.png') }}">
-  <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}?v={{ css_version }}">
   <script src="{{ url_for('static', path='htmx.min.js') }}" defer></script>
 </head>
 <body>
-  <header class="top">
-    <a class="brand" href="/">📉 Price Monitor</a>
-    <nav><a href="/">Produtos</a></nav>
-    <div class="meta">
-      <span title="Buscas do Google Shopping (SerpApi) usadas neste mês">
-        SerpApi: {% if serpapi_on %}{{ serpapi_used }}/{{ serpapi_limit }}{% else %}desligada{% endif %}
-      </span>
-      <span>Última verificação: {{ last_check|localtime }}</span>
-    </div>
-  </header>
-  <main class="container">
+<div class="shell">
+  {# Celular: barra no topo + menu embaixo. Tablet: trilho de ícones. Desktop: menu lateral. #}
+  <aside class="sidebar">
+    <a class="brand" href="/" aria-label="Price Monitor: produtos">
+      <img src="{{ url_for('static', path='icon.png') }}" alt="" width="32" height="32">
+      <span class="brand-name">Price Monitor</span>
+    </a>
+
+    <nav class="sidenav" aria-label="Principal">
+      <a href="/" {% if path == "/" %}aria-current="page"{% elif section == "products" %}aria-current="true"{% endif %}
+         title="Monitorando {{ monitoring_count }} de {{ max_monitoring }} produtos">
+        <span class="nav-icon">{{ nav_ui.icon("tag") }}</span><span class="nav-label">Produtos</span>
+        <span class="count">{{ monitoring_count }}/{{ max_monitoring }}</span></a>
+      <a href="/stores" {% if path == "/stores" %}aria-current="page"{% elif section == "stores" %}aria-current="true"{% endif %}
+         {% if blocked_count %}title="{{ blocked_count }} {{ 'loja bloqueada' if blocked_count == 1 else 'lojas bloqueadas' }}"{% endif %}>
+        <span class="nav-icon">{{ nav_ui.icon("store") }}</span><span class="nav-label">Lojas</span>
+        {% if blocked_count %}<span class="count count-warn">{{ blocked_count }}<span class="count-word"> {{ "bloqueada" if blocked_count == 1 else "bloqueadas" }}</span></span>{% endif %}</a>
+      <a href="/trash" {% if path == "/trash" %}aria-current="page"{% elif section == "trash" %}aria-current="true"{% endif %}
+         {% if trash_count %}title="{{ trash_count }} na lixeira"{% endif %}>
+        <span class="nav-icon">{{ nav_ui.icon("trash") }}</span><span class="nav-label">Lixeira</span>
+        {% if trash_count %}<span class="count">{{ trash_count }}</span>{% endif %}</a>
+    </nav>
+
+    <dl class="side-meta">
+      {% if serpapi_on %}
+        <div class="api-meta" title="Buscas do Google Shopping (SerpApi) usadas neste mês">
+          <dt>SerpApi</dt>
+          <dd><span class="tag tag-on">API ligada</span></dd>
+          {% set used_pct = [(serpapi_used * 100 // serpapi_limit) if serpapi_limit else 100, 100]|min %}
+          <dd class="num">{{ serpapi_used }} de {{ serpapi_limit }} no mês</dd>
+          <dd class="usage {{ 'usage-high' if used_pct >= 80 }}" aria-hidden="true">
+            <span style="width: {{ used_pct }}%"></span></dd>
+        </div>
+      {% else %}
+        <div class="api-meta" title="Sem a chave da SerpApi, o app acompanha só o link que você colou. Para comparar com outras lojas, coloque a SERPAPI_KEY no arquivo .env e abra o app de novo.">
+          <dt>SerpApi</dt>
+          <dd><span class="tag tag-off">API desligada</span></dd>
+        </div>
+      {% endif %}
+      <div>
+        <dt>Última verificação</dt>
+        <dd class="num">{{ last_check|localtime }}</dd>
+      </div>
+    </dl>
+  </aside>
+
+  <main class="content">
     {% if flash %}<div class="flash" role="status">{{ flash }}</div>{% endif %}
     {% block content %}{% endblock %}
   </main>
+</div>
 </body>
 </html>

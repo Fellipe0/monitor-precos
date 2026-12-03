@@ -1,9 +1,22 @@
+from datetime import timedelta
 from decimal import Decimal
 
 from sqlmodel import select
 
-from app.models import MatchStatus, Offer, Product, ProductStatus
+from app.models import (
+    Alert,
+    MatchStatus,
+    Offer,
+    PriceSnapshot,
+    Product,
+    ProductLink,
+    ProductStatus,
+    Store,
+    utcnow,
+)
+from app.services import products
 from app.services.preview import PreviewResult
+from app.services.products import MAX_MONITORING
 from app.sources.base import ProductData
 from app.sources.fetcher import BlockedError
 from app.web import routes
@@ -19,7 +32,7 @@ def test_health(client):
 def test_index_empty(client):
     response = client.get("/")
     assert response.status_code == 200
-    assert "Nenhum produto monitorado ainda" in response.text
+    assert "Nenhum produto sendo monitorado" in response.text
 
 
 def test_preview_shows_product(client, session, monkeypatch):
@@ -110,7 +123,7 @@ def test_cross_site_post_is_refused(client, session):
     product = make_product(session)
     response = client.post(
         f"/products/{product.id}/status",
-        data={"status": "archived"},
+        data={"status": "paused"},
         headers={"Origin": "https://site-malicioso.example"},
     )
     assert response.status_code == 403
@@ -127,3 +140,305 @@ def test_unknown_product_404_page(client):
 
 def test_debug_route_off_by_default(client):
     assert client.post("/debug/test-notification").status_code == 404
+
+
+def test_offers_cheapest_first_with_deviation_badge(client, session):
+    product = make_product(session, reference_price=Decimal("1000.00"))
+    for slug, price in [("magalu", "1200"), ("kabum", "800"), ("amazon", "1005")]:
+        make_offer(session, product, slug, price)
+    html = client.get(f"/products/{product.id}/offers").text
+    rows = [html.index(name) for name in ("Kabum", "Amazon", "Magalu")]
+    assert rows == sorted(rows)  # do menor preço para o maior
+    assert 'dev-below"' in html and "−20,0%" in html
+    assert 'dev-avg"' in html and "+0,5%" in html
+    assert 'dev-above"' in html and "+20,0%" in html
+
+
+def test_switch_on_card_pauses_and_returns_the_list(client, session):
+    product = make_product(session, title="Cooktop")
+    response = client.post(
+        f"/products/{product.id}/status", data={"status": "paused", "back": "list"}
+    )
+    assert response.status_code == 200 and 'id="product-list"' in response.text
+    assert "Sem monitorar" in response.text
+    session.refresh(product)
+    assert product.status == ProductStatus.paused
+
+
+def test_monitoring_comes_first_on_one_screen(client, session):
+    make_product(session, title="Pausado A", status=ProductStatus.paused)
+    make_product(session, title="Monitorado B")
+    make_product(session, title="Na lixeira C", status=ProductStatus.trashed)
+    html = client.get("/").text
+    assert html.index("Monitorado B") < html.index("Sem monitorar") < html.index("Pausado A")
+    assert "Na lixeira C" not in html
+
+
+def test_trash_stops_monitoring_and_restore_pauses(client, session):
+    product = make_product(session, title="Cooktop")
+    response = client.post(f"/products/{product.id}/trash", data={"back": "list"})
+    assert "Ver lixeira" in response.text and "Cooktop" not in response.text
+    session.refresh(product)
+    assert product.status == ProductStatus.trashed and product.trashed_at is not None
+    trash = client.get("/trash").text
+    assert "Cooktop" in trash and "30 dias" in trash
+
+    client.post(f"/products/{product.id}/restore")
+    session.refresh(product)
+    assert product.status == ProductStatus.paused and product.trashed_at is None
+
+
+def test_delete_from_trash_removes_everything(client, session):
+    product = make_product(session, status=ProductStatus.trashed, trashed_at=utcnow())
+    offer = make_offer(session, product, "kabum", "100")
+    session.add(Alert(product_id=product.id, offer_id=offer.id, price=1, reference_price=2))
+    session.commit()
+    response = client.post(f"/products/{product.id}/delete", headers={"HX-Request": "true"})
+    assert response.status_code == 204 and response.headers["HX-Redirect"].startswith("/trash")
+    session.expire_all()
+    for model in (Product, Offer, PriceSnapshot, Alert):
+        assert session.exec(select(model)).all() == []
+
+
+def test_only_trashed_product_can_be_deleted(client, session):
+    product = make_product(session)
+    assert client.post(f"/products/{product.id}/delete").status_code == 400
+    assert session.get(Product, product.id) is not None
+
+
+def test_trash_empties_itself_after_30_days(session):
+    old = make_product(
+        session, status=ProductStatus.trashed, trashed_at=utcnow() - timedelta(days=30)
+    )
+    make_offer(session, old, "kabum", "100")
+    recent = make_product(
+        session, status=ProductStatus.trashed, trashed_at=utcnow() - timedelta(days=29)
+    )
+    old_id, recent_id = old.id, recent.id
+    assert products.purge_expired(session) == 1
+    session.expire_all()
+    assert session.get(Product, old_id) is None
+    assert products.days_left(session.get(Product, recent_id)) == 1
+    assert session.exec(select(Offer)).all() == []
+
+
+def fill_slots(session, n=MAX_MONITORING):
+    return [make_product(session, title=f"Produto {i}") for i in range(n)]
+
+
+def create(client, monkeypatch):
+    monkeypatch.setattr(routes, "validate_url", lambda url: None)
+    return client.post(
+        "/products",
+        data={"url": "https://www.kabum.com.br/produto/9", "title": "Novo", "price_cash": "10"},
+        follow_redirects=False,
+    )
+
+
+def test_limit_of_monitored_products(client, session, monkeypatch):
+    items = fill_slots(session)
+    response = create(client, monkeypatch)
+    assert response.headers["location"] == "/?msg=full"
+    assert len(session.exec(select(Product)).all()) == MAX_MONITORING
+    assert "25 de 25 vagas" in client.get("/").text
+
+    client.post(f"/products/{items[0].id}/status", data={"status": "paused"})
+    assert create(client, monkeypatch).headers["location"].endswith("msg=created")
+
+
+def test_turning_monitoring_on_needs_a_free_slot(client, session):
+    paused = make_product(session, status=ProductStatus.paused)
+    fill_slots(session)
+    response = client.post(
+        f"/products/{paused.id}/status", data={"status": "monitoring", "back": "list"}
+    )
+    assert "Pause um para abrir vaga" in response.text
+    session.refresh(paused)
+    assert paused.status == ProductStatus.paused
+
+
+def test_purchased_product_frees_a_slot(client, session):
+    items = fill_slots(session)
+    client.post(f"/products/{items[0].id}/status", data={"status": "purchased"})
+    assert "24 de 25 vagas" in client.get("/").text
+
+
+def test_preview_hides_monitor_button_when_full(client, session, monkeypatch):
+    fill_slots(session)
+    data = ProductData(title="Mouse", url="https://www.kabum.com.br/produto/1",
+                       store_domain="kabum.com.br", price_cash=Decimal("10"))  # fmt: skip
+    monkeypatch.setattr(routes, "preview", lambda s, url: PreviewResult(data=data, store=None))
+    html = client.post("/preview", data={"url": data.url}).text
+    assert "Pause um para" in html and ">Monitorar<" not in html
+
+
+def link_preview(monkeypatch, url, store=None, title="Forno Elétrico 80L Air fryer Midea"):
+    data = ProductData(title=title, url=url, store_domain=url.split("/")[2], gtin="7908198022503",
+                       price_cash=Decimal("3499.80"))  # fmt: skip
+    monkeypatch.setattr(routes, "preview", lambda s, u: PreviewResult(data=data, store=store))
+
+
+def test_add_link_from_another_site(client, session, monkeypatch):
+    product = make_product(session, title="Forno Midea TSI80P2", brand="Midea")
+    link_preview(monkeypatch, "https://www.midea.com.br/forno/p")
+    response = client.post(
+        f"/products/{product.id}/links", data={"url": "https://www.midea.com.br/forno/p?utm=x"},
+        headers={"HX-Request": "true"},
+    )  # fmt: skip
+    assert response.headers["HX-Redirect"].endswith("msg=link_added")
+    link = session.exec(select(ProductLink)).one()
+    assert (link.url, link.brand, link.gtin) == (
+        "https://www.midea.com.br/forno/p", "Midea", "7908198022503",
+    )  # fmt: skip
+    offer = session.exec(select(Offer)).one()  # site novo: vira loja lida direto
+    site = session.get(Store, offer.store_id)
+    assert (site.domain, site.adapter) == ("midea.com.br", "generic_jsonld")
+    page = client.get(f"/products/{product.id}").text
+    assert "Forno Elétrico 80L Air fryer Midea" in page and "Adicionar link" in page
+
+    again = client.post(
+        f"/products/{product.id}/links", data={"url": "https://www.midea.com.br/forno/p"}
+    )
+    assert "já está neste produto" in again.text
+
+    client.post(f"/products/{product.id}/links/{link.id}/delete")
+    assert session.exec(select(ProductLink)).all() == []
+
+
+def test_link_from_approved_store_is_also_an_offer(client, session, monkeypatch):
+    product = make_product(session, title="Forno Midea TSI80P2", brand="Midea")
+    url = "https://www.kabum.com.br/produto/123/forno-midea"
+    link_preview(monkeypatch, url, store=store(session, "kabum"))
+    client.post(f"/products/{product.id}/links", data={"url": url})
+    offer = session.exec(select(Offer)).one()
+    assert offer.match_status == MatchStatus.confirmed and offer.last_price == Decimal("3499.80")
+
+
+def test_unreadable_link_shows_error(client, session, monkeypatch):
+    product = make_product(session)
+
+    def blocked(s, u):
+        raise BlockedError("403")
+
+    monkeypatch.setattr(routes, "preview", blocked)
+    response = client.post(
+        f"/products/{product.id}/links", data={"url": "https://www.magazineluiza.com.br/x/p/1/"}
+    )
+    assert "bloqueou a leitura" in response.text
+    assert session.exec(select(ProductLink)).all() == []
+
+
+def test_purge_removes_links(session):
+    product = make_product(session, status=ProductStatus.trashed, trashed_at=utcnow())
+    session.add(ProductLink(product_id=product.id, url="https://x.example/p", title="x"))
+    session.commit()
+    products.purge(session, product.id)
+    assert session.exec(select(ProductLink)).all() == []
+
+
+def test_discover_now_starts_search(client, session, monkeypatch):
+    product = make_product(session)
+    started = []
+
+    def fake_run(product_id):
+        started.append(product_id)
+        routes.discovery._running.discard(product_id)
+
+    monkeypatch.setattr(routes.discovery, "run_reserved", fake_run)
+    response = client.post(f"/products/{product.id}/discover", headers={"HX-Request": "true"})
+    assert response.headers["HX-Redirect"].endswith("msg=searching")
+    assert started == [product.id]
+    assert "Buscar ofertas de novo" in client.get(f"/products/{product.id}").text
+
+
+def test_discover_now_while_running(client, session, monkeypatch):
+    product = make_product(session)
+    routes.discovery.reserve(product.id)
+    try:
+        response = client.post(f"/products/{product.id}/discover", follow_redirects=False)
+        assert response.headers["location"].endswith("msg=already_searching")
+    finally:
+        routes.discovery._running.discard(product.id)
+
+
+def test_blocked_store_disappears_and_leaves_the_average(client, session):
+    product = make_product(session, title="Forno Midea 80L")
+    make_offer(session, product, "kabum", "1000")
+    shopee = make_offer(session, product, "amazon", "500")
+    routes.pricing.update_reference(session, product.id)
+    assert product.reference_price == Decimal("750.00")
+
+    response = client.post(
+        f"/stores/{shopee.store_id}/block", data={"back": f"/products/{product.id}"},
+        follow_redirects=False,
+    )  # fmt: skip
+    assert response.headers["location"] == f"/products/{product.id}?msg=blocked"
+    session.refresh(product)
+    assert product.reference_price == Decimal("1000.00")
+    page = client.get(f"/products/{product.id}").text
+    assert "Amazon" not in page.split("Lojas bloqueadas")[0].split("Ofertas")[1]
+    stores = client.get("/stores").text
+    blocked, allowed = stores.split('id="bloqueadas"')[1].split("Liberadas")
+    assert "Amazon" in blocked and "Amazon" not in allowed and "Kabum" in allowed
+    assert f'hx-post="/stores/{shopee.store_id}/unblock"' in blocked
+    # menu Lojas mostra quantas bloqueadas
+    assert 'count-warn">1<span class="count-word"> bloqueada</span>' in stores
+
+    client.post(f"/stores/{shopee.store_id}/unblock")
+    session.refresh(product)
+    assert product.reference_price == Decimal("750.00")
+    stores = client.get("/stores").text
+    assert "Nenhuma loja bloqueada" in stores
+    assert f'hx-post="/stores/{shopee.store_id}/block"' in stores
+
+    response = client.post(f"/stores/{shopee.store_id}/block", follow_redirects=False)
+    assert response.headers["location"] == "/stores?msg=blocked"  # bloqueio pela página Lojas
+
+
+def test_add_magalu_link_without_opening_the_page(client, session, monkeypatch):
+    product = make_product(
+        session, title="Cooktop de Indução 5 Bocas Dako Select 220v", brand="Dako"
+    )
+    started = []
+
+    def fake_run(product_id):
+        started.append(product_id)
+        routes.discovery._running.discard(product_id)
+
+    monkeypatch.setattr(routes.discovery, "run_reserved", fake_run)
+    url = ("https://www.magazineluiza.com.br/cooktop-de-inducao-5-bocas-dako-select-painel-touch"
+           "/p/dk40ahc5j6/ed/ck5b/?seller_id=ebomdecomprar&ads=patrocinado")  # fmt: skip
+    response = client.post(
+        f"/products/{product.id}/links", data={"url": url}, headers={"HX-Request": "true"}
+    )
+    assert response.status_code == 204 and response.headers["HX-Redirect"].endswith("link_added")
+    link = session.exec(select(ProductLink)).one()
+    assert link.title == "Cooktop de inducao 5 bocas dako select painel touch"
+    offer = session.exec(select(Offer)).one()
+    assert offer.last_price is None and offer.match_status == MatchStatus.confirmed
+    assert started == [product.id]  # a busca já sai pelo Google
+
+
+def test_unexpected_link_error_is_a_message_not_500(client, session, monkeypatch):
+    product = make_product(session)
+
+    def broken(s, u):
+        raise RuntimeError("algo estranho")
+
+    monkeypatch.setattr(routes, "preview", broken)
+    response = client.post(f"/products/{product.id}/links", data={"url": "https://x.example/p"})
+    assert response.status_code == 200 and "Não deu para ler este link" in response.text
+
+
+def test_blocked_new_site_becomes_a_search_price_store(client, session, monkeypatch):
+    product = make_product(session, title="Cooktop Dako Select 5 Bocas", brand="Dako")
+    url = "https://www.extra.com.br/cooktop-de-inducao-5-bocas-dako-select/p/1582632342"
+    data = ProductData(title="Cooktop de inducao 5 bocas dako select", url=url,
+                       store_domain="extra.com.br")  # fmt: skip
+    monkeypatch.setattr(
+        routes, "preview", lambda s, u: PreviewResult(data=data, store=None, price_from_search=True)
+    )
+    client.post(f"/products/{product.id}/links", data={"url": url})
+    offer = session.exec(select(Offer)).one()
+    site = session.get(Store, offer.store_id)
+    assert (site.domain, site.adapter) == ("extra.com.br", "google_shopping")

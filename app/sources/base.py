@@ -13,6 +13,10 @@ class SourceDisabled(Exception):
     """Fonte sem credenciais configuradas."""
 
 
+class PageReadingBlocked(Exception):
+    """A loja bloqueia leitura automática; o app não abre a página dela."""
+
+
 @dataclass
 class ProductData:
     title: str
@@ -22,8 +26,8 @@ class ProductData:
     model: str | None = None
     gtin: str | None = None
     image_url: str | None = None
-    price_cash: Decimal | None = None
-    price_card: Decimal | None = None
+    price_cash: Decimal | None = None  # à vista (o menor preço da página)
+    price_card: Decimal | None = None  # parcelado/cartão, quando a página mostra outro preço
     in_stock: bool = True
     condition: str = "new"
     seller_name: str | None = None
@@ -34,9 +38,12 @@ class Candidate:
     """Resultado de busca numa fonte: o mesmo produto, talvez, em alguma loja."""
 
     title: str
-    price: Decimal | None
+    price: Decimal | None  # o preço anunciado (à vista)
     store_domain: str
     url: str
+    price_card: Decimal | None = None  # total pagando parcelado, quando a busca informa
+    # Faixa "O preço normalmente é de X–Y" do Google para o produto achado.
+    typical_prices: tuple[Decimal, Decimal] | None = None
     thumbnail: str | None = None
     source: str = ""
     condition: str = "new"

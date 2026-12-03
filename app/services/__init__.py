@@ -1,1 +1,1 @@
-"""Regras do produto: preview, descoberta, comparação, preço de referência, monitor e aviso."""
+"""Regras do produto: preview, descoberta, comparação, valor médio, monitor e aviso."""

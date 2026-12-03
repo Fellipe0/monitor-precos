@@ -1,0 +1,176 @@
+"""Histórico de preços do produto: valor médio dia a dia, mudanças de preço por loja e o
+gráfico (valor médio × a loja mais barata hoje)."""
+
+import math
+from datetime import date, timedelta
+from decimal import Decimal
+
+from sqlmodel import Session, col, select
+
+from app.models import Offer, PriceSnapshot, Product, Store, utcnow
+from app.money import brl
+from app.services import pricing
+
+PERIODS = {"7": ("7 dias", 7), "30": ("30 dias", 30), "all": ("Tudo", None)}
+
+# Desenho do gráfico (unidades do viewBox do SVG): largura, altura, margens esquerda e direita.
+# O estreito é para o celular: desenhado no tamanho da tela, o texto não fica minúsculo.
+SIZES = {"wide": (720, 260, 76, 92), "narrow": (320, 220, 62, 88)}
+TOP, BOTTOM = 16, 30
+
+
+def _since(period: str) -> date | None:
+    days = PERIODS.get(period, PERIODS["all"])[1]
+    return utcnow().date() - timedelta(days=days - 1) if days else None
+
+
+def _short_brl(value: Decimal) -> str:
+    return brl(value).removesuffix(",00")
+
+
+def _nice_step(span: float) -> Decimal:
+    """Passo "redondo" para ~3 linhas de grade: 1, 2, 2,5 ou 5 × 10^n."""
+    raw = max(span / 3, 0.01)
+    magnitude = 10 ** math.floor(math.log10(raw))
+    for factor in (1, 2, 2.5, 5, 10):
+        if raw <= factor * magnitude:
+            return Decimal(str(factor * magnitude))
+    return Decimal(str(10 * magnitude))
+
+
+def chart(
+    days: list[pricing.Day], best: Offer | None, best_name: str | None, size: str = "wide"
+) -> dict | None:
+    """Duas linhas no mesmo eixo de R$: o valor médio e a loja mais barata hoje (o preço que
+    valia nela em cada dia). None quando não há dias para desenhar."""
+    if not days:
+        return None
+    series = [
+        {"key": "best", "name": best_name or "Loja mais barata",
+         "values": [d.prices.get(best.id) if best else None for d in days]},
+        {"key": "avg", "name": "Valor médio", "values": [d.reference for d in days]},
+    ]  # fmt: skip
+    values = [v for s in series for v in s["values"] if v is not None]
+    low, high = min(values), max(values)
+    if low == high:
+        low, high = low * Decimal("0.95"), high * Decimal("1.05")
+    step = _nice_step(float(high - low))
+    bottom = (low / step).to_integral_value(rounding="ROUND_FLOOR") * step
+    top = (high / step).to_integral_value(rounding="ROUND_CEILING") * step
+    width, height, left, right = SIZES[size]
+    plot_w, plot_h = width - left - right, height - TOP - BOTTOM
+    n = len(days)
+    xs = [left + (i * plot_w / (n - 1) if n > 1 else plot_w / 2) for i in range(n)]
+
+    def y(value: Decimal) -> float:
+        return round(TOP + float((top - value) / (top - bottom)) * plot_h, 1)
+
+    for s in series:
+        parts, pen_down, end = [], False, None
+        for x, value in zip(xs, s["values"], strict=True):
+            if value is None:
+                pen_down = False
+                continue
+            parts.append(f"{'L' if pen_down else 'M'}{x:.1f},{y(value)}")
+            pen_down, end = True, {"x": round(x, 1), "y": y(value), "label": _short_brl(value)}
+        s["path"], s["end"] = " ".join(parts), end
+    ends = [s["end"] for s in series if s["end"]]
+    if len(ends) == 2 and abs(ends[0]["y"] - ends[1]["y"]) < 14:  # rótulos não se encostam
+        upper, lower = sorted(ends, key=lambda e: e["y"])
+        upper["label_y"], lower["label_y"] = upper["y"] - 7, lower["y"] + 7
+    for end in ends:
+        end.setdefault("label_y", end["y"])
+
+    ticks, value = [], bottom
+    while value <= top:
+        ticks.append({"y": y(value), "label": _short_brl(value)})
+        value += step
+    label_at = sorted({0, n // 2, n - 1})
+    return {
+        "size": size, "width": width, "height": height, "left": left, "right": width - right,
+        "top": TOP, "bottom": height - BOTTOM, "series": series, "ticks": ticks,
+        "x_labels": [{"x": round(xs[i], 1), "label": days[i].day.strftime("%d/%m")}
+                     for i in label_at],
+        "points": [
+            {"x": round(xs[i], 1), "date": d.day.strftime("%d/%m/%Y"),
+             "rows": [{"key": s["key"], "name": s["name"],
+                       "value": brl(s["values"][i]) if s["values"][i] is not None else "—",
+                       "y": y(s["values"][i]) if s["values"][i] is not None else None}
+                      for s in series]}
+            for i, d in enumerate(days)
+        ],
+    }  # fmt: skip
+
+
+def price_changes(
+    session: Session, offers: list[Offer], stores: dict[int, Store], since: date | None
+) -> list[dict]:
+    """Só as leituras em que o preço ou o estoque mudou, por oferta (as de 6 em 6h repetem)."""
+    rows = []
+    for offer in offers:
+        previous = None
+        for snap in session.exec(
+            select(PriceSnapshot)
+            .where(PriceSnapshot.offer_id == offer.id)
+            .order_by(col(PriceSnapshot.captured_at), col(PriceSnapshot.id))
+        ).all():
+            changed = previous is None or (snap.price, snap.in_stock) != (
+                previous.price,
+                previous.in_stock,
+            )
+            if changed and (since is None or snap.captured_at.date() >= since):
+                delta = None
+                if previous is not None and previous.price != snap.price:
+                    delta = ((snap.price / previous.price - 1) * 100).quantize(Decimal("0.1"))
+                rows.append({"snapshot": snap, "store": stores[offer.store_id], "offer": offer,
+                             "delta": delta})  # fmt: skip
+            previous = snap
+    rows.sort(key=lambda r: r["snapshot"].captured_at, reverse=True)
+    return rows
+
+
+def _extremes(session: Session, offers: list[Offer], stores: dict[int, Store]) -> dict:
+    snaps = session.exec(
+        select(PriceSnapshot).where(
+            col(PriceSnapshot.offer_id).in_([o.id for o in offers]), PriceSnapshot.in_stock
+        )
+    ).all()
+    by_offer = {o.id: o for o in offers}
+
+    def pick(snap: PriceSnapshot | None) -> dict | None:
+        if snap is None:
+            return None
+        return {"price": snap.price, "when": snap.captured_at,
+                "store": stores[by_offer[snap.offer_id].store_id].name}  # fmt: skip
+
+    return {
+        "lowest": pick(min(snaps, key=lambda s: (s.price, s.captured_at), default=None)),
+        "highest": pick(max(snaps, key=lambda s: (s.price, s.captured_at), default=None)),
+    }
+
+
+def build(session: Session, product: Product, store_id: int | None, period: str) -> dict:
+    """Tudo que a seção de histórico mostra, já filtrado pelo período (e loja, na tabela)."""
+    period = period if period in PERIODS else "all"
+    since = _since(period)
+    stores = {s.id: s for s in session.exec(select(Store)).all()}
+    offers = pricing.valid_offers(session, product.id)
+    best = min((o for o in offers if o.last_price is not None),
+               key=lambda o: o.last_price, default=None)  # fmt: skip
+    days = [d for d in pricing.daily_history(session, product.id)
+            if since is None or d.day >= since]  # fmt: skip
+    site_offers = [o for o in offers if store_id is None or o.store_id == store_id]
+    return {
+        "period": period,
+        "periods": {key: label for key, (label, _) in PERIODS.items()},
+        "store_id": store_id,
+        "store_options": sorted(
+            {o.store_id: stores[o.store_id] for o in offers}.values(), key=lambda s: s.name
+        ),
+        "best_store": stores[best.store_id].name if best else None,
+        "chart": chart(days, best, stores[best.store_id].name if best else None),
+        "chart_narrow": chart(days, best, stores[best.store_id].name if best else None, "narrow"),
+        "days": list(reversed(days)),
+        "changes": price_changes(session, site_offers, stores, since),
+        **_extremes(session, offers, stores),
+    }

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% import "partials/ui.html" as ui with context %}
+{% block title %}Lixeira · Price Monitor{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Lixeira</h1>
+    <p>Produtos aqui não são monitorados e são apagados de vez depois de 30 dias.</p>
+  </div>
+</header>
+
+{% if cards %}
+  <ul class="rows">
+  {% for card in cards %}
+    {% set p = card.product %}
+    <li>
+      <article class="row-card row-trash is-off">
+        <div class="thumb">
+          {% if p.image_url %}
+            <img src="{{ p.image_url }}" alt="" loading="lazy" referrerpolicy="no-referrer">
+          {% else %}<span aria-hidden="true">📦</span>{% endif %}
+        </div>
+        <div class="row-info">
+          <h3><a class="stretched" href="/products/{{ p.id }}">{{ p.title }}</a></h3>
+          <p class="sub">Na lixeira desde {{ p.trashed_at|localtime }}</p>
+        </div>
+        <div class="row-stats">
+          <div class="stat">
+            <span class="stat-label">Apaga em</span>
+            <span class="stat-value">{{ card.days_left }} {{ "dia" if card.days_left == 1 else "dias" }}</span>
+          </div>
+        </div>
+        <div class="row-actions">
+          <button type="button" class="btn btn-ghost" hx-post="/products/{{ p.id }}/restore">Restaurar</button>
+          {{ ui.delete_button(p) }}
+        </div>
+      </article>
+    </li>
+  {% endfor %}
+  </ul>
+{% else %}
+  {{ ui.empty("A lixeira está vazia.") }}
+{% endif %}
+{% endblock %}
