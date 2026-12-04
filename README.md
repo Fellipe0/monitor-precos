@@ -265,7 +265,8 @@ Invoke-RestMethod -Method Post http://127.0.0.1:8765/debug/test-notification
 
 O workflow `.github/workflows/release.yml` compila os três instaladores (PyInstaller, em
 `packaging/`), instala e abre cada um numa máquina limpa e publica a release com os arquivos.
-Para só testar, sem publicar: **Actions > Release > Run workflow** (os instaladores ficam nos
+O `.dmg` entra na release quando o job do Mac termina. Se o GitHub ficar sem máquina Mac e
+cancelar o job, abra a execução em **Actions** e use **Re-run failed jobs**. Para só testar, sem publicar: **Actions > Release > Run workflow** (os instaladores ficam nos
 artefatos da execução).
 
 ### Testes

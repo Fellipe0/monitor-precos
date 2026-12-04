@@ -54,4 +54,4 @@ Description: Monitor de preços local
  abaixo do valor médio. Roda só no seu computador, com janela própria.
 CONTROL
 
-dpkg-deb --build --root-owner-group -Zxz "$PKG" "$ROOT/dist/price-monitor_${VERSION}_amd64.deb"
+dpkg-deb --build --root-owner-group -Zzstd "$PKG" "$ROOT/dist/price-monitor_${VERSION}_amd64.deb"
