@@ -52,7 +52,9 @@ comparar lojas do mesmo jeito.
 
 O menu mostra quantos produtos estão sendo monitorados, as lojas bloqueadas, os itens na
 lixeira, se a SerpApi está ligada (tag verde "API ligada" ou vermelha "API desligada"), as
-buscas usadas no mês e a hora da última verificação. Clicar na tag abre as chaves da SerpApi,
+buscas usadas no mês e a hora da última verificação. Sem nenhuma chave da SerpApi, o app abre com
+uma janela (fundo desfocado, com link para serpapi.com) que só some quando uma chave é salva.
+Clicar na tag abre as chaves da SerpApi,
 onde dá para adicionar, trocar e remover chaves.
 
 As confirmações (buscar ofertas, bloquear loja, comprei, apagar para sempre) abrem uma janela
