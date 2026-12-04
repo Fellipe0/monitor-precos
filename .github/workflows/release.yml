@@ -51,7 +51,9 @@ jobs:
     runs-on: ubuntu-latest
     container: debian:12
     steps:
-      - run: apt-get update && apt-get install -y --no-install-recommends binutils ca-certificates curl git
+      # libglib2.0-0: sem ela o PySide6.QtCore não importa no build e o PyInstaller deixa de fora
+      # os plugins do Qt (o app cai com "Could not find the Qt platform plugin xcb").
+      - run: apt-get update && apt-get install -y --no-install-recommends binutils ca-certificates curl git libglib2.0-0
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
       - name: Compilar
