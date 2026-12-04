@@ -8,9 +8,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PKG="$(mktemp -d)/price-monitor"
 
 # Janela (Qt, que vai dentro do pacote), Chromium do Playwright e notify-send. Debian 13 trocou
-# alguns nomes (sufixo t64), por isso as alternativas.
+# alguns nomes (sufixo t64), por isso as alternativas. libatomic1: o node do Playwright, que
+# baixa o Chromium. libstdc++6: o spec não embute a do build.
 DEPENDS=(
-  libnotify-bin
+  libnotify-bin libatomic1 libstdc++6
   libegl1 libgl1 libfontconfig1 libdbus-1-3 "libglib2.0-0 | libglib2.0-0t64"
   libx11-xcb1 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0
   libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-randr0 libxcb-xinerama0

@@ -30,6 +30,15 @@ a = Analysis(
 # fica fora, porque o app instalado baixa o dele na 1ª vez (fetcher.install_browser).
 a.datas = [entry for entry in a.datas if ".local-browsers" not in entry[0]]
 a.binaries = [entry for entry in a.binaries if ".local-browsers" not in entry[0]]
+# Linux: libstdc++ e libgcc_s ficam com as do sistema (o .deb depende delas), sempre iguais ou
+# mais novas que as do Debian 12 do build. A cópia embutida impedia o Mesa do Debian 13 de
+# carregar, e a janela caía com "Could not initialize GLX".
+if sys.platform.startswith("linux"):
+    a.binaries = [
+        entry
+        for entry in a.binaries
+        if not Path(entry[0]).name.startswith(("libstdc++.so", "libgcc_s.so"))
+    ]
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
