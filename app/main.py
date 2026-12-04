@@ -86,7 +86,8 @@ async def unexpected_error(request: Request, exc: Exception):
     if _wants_json(request):
         return JSONResponse({"detail": "Erro interno"}, status_code=500)
     template = "partials/error.html" if request.headers.get("hx-request") else "error.html"
-    message = "Algo deu errado. Os detalhes estão em data/logs/app.log."
+    log_file = settings.data_dir.resolve() / "logs" / "app.log"
+    message = f"Algo deu errado. Os detalhes estão em {log_file}."
     return templates.TemplateResponse(
         request, template, {"message": message, "code": 500}, status_code=500
     )

@@ -1,0 +1,2 @@
+# Scripts do bash rodam também no Windows do CI, onde o checkout trocaria LF por CRLF.
+*.sh text eol=lf

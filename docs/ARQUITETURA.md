@@ -21,6 +21,7 @@ só enquanto o app está aberto. Não tem login: aceita conexões apenas do pró
 | Uso | Como | Notificação |
 |---|---|---|
 | Real (dia a dia) | Nativo no Windows: atalho "Price Monitor" → `pythonw -m app.desktop` no `.venv` | Toast do Windows (`win11toast`) |
+| Instalado (release) | PyInstaller (`packaging/`): `setup.exe` (Inno Setup), `.deb` (Debian 12+, janela Qt) e `.dmg` (Apple Silicon) | Windows: toast. Mac: `osascript`. Linux: `notify-send`. Fora do Windows, sem o botão "Abrir loja" |
 | Desenvolvimento | `docker compose up`: Python 3.12 + uv + Chromium, código montado com auto-reload, banco próprio no volume `pm-data` | Só log e tabela `alerts` (container Linux não mostra toast) |
 
 **App do Windows** (`app/desktop.py`): ao abrir, roda as migrations, sobe o servidor FastAPI e o
@@ -29,6 +30,12 @@ Windows). Quando a janela fecha, o servidor e o agendador param: o monitor só f
 aberto. Um mutex do Windows impede dois apps abertos ao mesmo tempo. Se já houver um servidor no
 ar (ex.: `scripts\run.bat`), a janela só mostra esse servidor. Links `target=_blank` ("Abrir
 loja") abrem no navegador padrão; `file://` é bloqueado na janela.
+
+**App instalado** (`sys.frozen`): banco, logs, `.env` e Chromium ficam na pasta do usuário
+(`config.DATA_DIR`), porque a pasta do programa não aceita gravação. O instalador não traz o
+Chromium: na primeira abertura, `fetcher.install_browser` baixa o `chromium-headless-shell` em
+segundo plano. No Linux a janela é Qt (PySide6, dentro do pacote): o WebKitGTK precisaria bater
+com a versão do sistema.
 
 No container o uvicorn ouve em `0.0.0.0` (exigência do Docker), mas a porta é publicada só em
 `127.0.0.1` do host. A config só aceita `0.0.0.0` quando existe `/.dockerenv`.

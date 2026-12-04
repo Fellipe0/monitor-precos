@@ -8,6 +8,8 @@ import logging
 import random
 import re
 import socket
+import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -171,6 +173,33 @@ def _fetch_browser(url: str) -> FetchResult:
         raise FetchError(f"Navegador falhou ao abrir a página: {exc}") from exc
     validate_url(final_url)
     return FetchResult(html, final_url, status, True)
+
+
+def install_browser() -> None:
+    """App instalado: baixa o Chromium do Playwright (PLAYWRIGHT_BROWSERS_PATH) se faltar.
+
+    Já instalado, o Playwright só confere e sai. Até terminar, página bloqueada dá FetchError.
+    """
+    # shortcut: API interna do Playwright (é o que `playwright install` usa); revisar ao atualizar.
+    from playwright._impl._driver import compute_driver_executable, get_driver_env
+
+    node, cli = compute_driver_executable()
+    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0  # sem console piscando
+    try:
+        result = subprocess.run(
+            [node, cli, "install", "--only-shell", "chromium"],
+            env=get_driver_env(),
+            capture_output=True,
+            text=True,
+            creationflags=flags,
+        )
+    except OSError:
+        log.exception("Não foi possível baixar o Chromium")
+        return
+    if result.returncode:
+        log.error("Download do Chromium falhou: %s", result.stderr.strip() or result.stdout.strip())
+    else:
+        log.info("Chromium pronto")
 
 
 def fetch(url: str) -> FetchResult:

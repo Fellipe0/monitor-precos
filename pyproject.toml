@@ -17,7 +17,7 @@ dependencies = [
     "playwright>=1.45",
     "apscheduler>=3.10,<4",
     "win11toast>=0.35; sys_platform == 'win32'",
-    "pywebview>=5.0; sys_platform == 'win32'",
+    "pywebview>=5.0",
     "pydantic-settings>=2.4",
     "rapidfuzz>=3.9",
 ]
@@ -27,6 +27,10 @@ price-monitor = "app.main:run"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6"]
+# Instaladores (packaging/): o PyInstaller e o Pillow, que converte o ícone para o Mac.
+build = ["pyinstaller>=6.11", "pillow>=11"]
+# Janela do app no Linux: Qt dentro do instalador (só a build do .deb instala este grupo).
+linux-app = ["pyside6>=6.8", "qtpy>=2.4"]
 
 [build-system]
 requires = ["hatchling"]

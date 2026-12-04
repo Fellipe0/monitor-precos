@@ -1,9 +1,12 @@
-"""Price Monitor, o app do Windows: janela própria (WebView2) com o monitor dentro dela.
+"""Price Monitor, o app com janela própria (WebView2 no Windows, WebKit no Mac, Qt no Linux)
+com o monitor dentro dela.
 
 O monitor (servidor + agendador) vive enquanto a janela estiver aberta e para quando ela fecha.
 Ao abrir de novo, o agendador faz a verificação atrasada (ver app/scheduler.py).
 
     pythonw -m app.desktop   (é o que o atalho "Price Monitor" do menu Iniciar chama)
+
+Nos instaladores (packaging/), o PyInstaller empacota este mesmo main().
 """
 
 import logging
@@ -17,13 +20,14 @@ from alembic import command
 
 from app import db
 from app import main as server
-from app.config import settings, setup_logging
+from app.config import FROZEN, settings, setup_logging
+from app.services import notifier
+from app.sources import fetcher
 
 log = logging.getLogger(__name__)
 
-ROOT = Path(__file__).resolve().parent.parent
 ICON = Path(__file__).parent / "web" / "static" / "icon.ico"
-LOG_FILE = ROOT / "data" / "logs" / "app.log"
+LOG_FILE = (settings.data_dir / "logs" / "app.log").resolve()
 MUTEX_NAME = "Local\\PriceMonitorApp"
 ERROR_ALREADY_EXISTS = 183
 
@@ -68,6 +72,9 @@ def stop_monitor(monitor: uvicorn.Server, thread: threading.Thread) -> None:
 
 
 def _message(text: str, error: bool = False) -> None:
+    if sys.platform != "win32":  # Mac e Linux: o aviso vai como notificação do sistema
+        notifier.show("Price Monitor", text)
+        return
     import ctypes
 
     ctypes.windll.user32.MessageBoxW(None, text, "Price Monitor", 0x10 if error else 0x40)
@@ -97,6 +104,8 @@ def main() -> None:
                 error=True,
             )
             return
+        if FROZEN:  # o instalador não traz o Chromium: baixa na 1ª vez, sem travar a janela
+            threading.Thread(target=fetcher.install_browser, daemon=True).start()
 
     import webview
 
@@ -111,7 +120,9 @@ def main() -> None:
         min_size=(420, 520),
     )
     try:
-        webview.start(icon=str(ICON))  # bloqueia até a janela fechar
+        # Linux: Qt, que vai dentro do instalador (o GTK/WebKit teria de bater com o do sistema).
+        gui = "qt" if sys.platform.startswith("linux") else None
+        webview.start(gui=gui, icon=str(ICON))  # bloqueia até a janela fechar
     finally:
         if owned:
             stop_monitor(*owned)

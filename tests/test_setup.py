@@ -14,6 +14,7 @@ from sqlmodel import Session, SQLModel, select
 
 from app import config, db, scheduler
 from app.models import Store, utcnow
+from app.services import notifier
 from app.services.notifier import format_message
 
 
@@ -111,3 +112,22 @@ def test_notification_text():
     )
     assert title == "📉 Mouse G203"
     assert body == "R$ 1.299,90 na Kabum — 13,3% abaixo do valor médio (R$ 1.499,90)"
+
+
+def test_mac_notification_passes_text_as_arguments(monkeypatch):
+    calls = []
+    monkeypatch.setattr(notifier.sys, "platform", "darwin")
+    monkeypatch.setattr(notifier.shutil, "which", lambda name: name)
+    monkeypatch.setattr(notifier.subprocess, "run", lambda command, **k: calls.append(command))
+    title = 'Mouse" & do shell script "rm -rf ~'
+    notifier.show(title, "R$ 10,00")
+    assert calls[0][0] == "osascript"
+    assert calls[0][-2:] == [title, "R$ 10,00"]  # texto da loja nunca entra no AppleScript
+    assert not any(title in part for part in calls[0][:-2])
+
+
+def test_notification_without_notify_send_only_logs(monkeypatch):
+    monkeypatch.setattr(notifier.sys, "platform", "linux")
+    monkeypatch.setattr(notifier.shutil, "which", lambda name: None)
+    monkeypatch.setattr(notifier.subprocess, "run", lambda *a, **k: pytest.fail("rodou"))
+    notifier.show("Price Monitor", "texto")
