@@ -16,7 +16,8 @@
     <div class="pending-item">
       <div>
         <strong>{{ item.store.name }}</strong> — {{ item.offer.title }}<br>
-        <span class="num">{{ item.offer.last_price|brl }}</span> ·
+        {% if item.pack is not none %}{{ ui.pack_warn(item.pack, item.offer.last_price) }}<br>{% endif %}
+        <span class="num">{{ item.price|brl }}</span> ·
         <small class="muted">{{ item.reasons|join(", ") }}</small> ·
         <a href="{{ item.offer.url }}" target="_blank" rel="noopener noreferrer">ver na loja ↗</a>
       </div>
@@ -32,7 +33,14 @@
   {% endif %}
 
   <section class="panel">
-    <h2>Ofertas <span class="muted small">do menor para o maior preço, pagando parcelado</span></h2>
+    <div class="offers-head">
+      <h2>Ofertas <span class="muted small">do menor para o maior preço, pagando parcelado{% if rows|selectattr("pack")|list %}; pack pelo preço por unidade{% endif %}</span></h2>
+      {% if product.status.value != "trashed" %}{{ ui.packs_switch(product) }}{% endif %}
+    </div>
+    {% if hidden_packs %}
+      <p class="note">{{ hidden_packs }} {{ "oferta em pack ou kit está escondida" if hidden_packs == 1 else "ofertas em pack ou kit estão escondidas" }}
+        porque este produto está em "Só unidade".</p>
+    {% endif %}
     {% if rows %}
     <div class="table-wrap">
     <table class="table-stack">
@@ -43,8 +51,8 @@
       <tbody>
       {% for r in rows %}
         <tr class="{{ '' if r.offer.is_active else 'inactive' }}">
-          <td class="cell-head"><strong>{{ r.store.name }}</strong></td>
-          <td class="num price" data-label="Preço">{{ r.offer.last_price|brl }}</td>
+          <td class="cell-head"><strong>{{ r.store.name }}</strong>{{ ui.pack_warn(r.pack, r.offer.last_price) }}</td>
+          <td class="num price" data-label="Preço">{{ r.price|brl }}</td>
           <td data-label="Diferença">{{ ui.deviation(r.deviation) or "—" }}</td>
           <td data-label="Estoque">{% if not r.snapshot %}—{% elif r.snapshot.in_stock %}sim{% else %}não{% endif %}</td>
           <td class="muted" data-label="Verificado">{{ r.offer.last_checked_at|localtime }}</td>
@@ -63,7 +71,9 @@
                       aria-label="Bloquear a loja {{ r.store.name }}"
                       hx-post="/stores/{{ r.store.id }}/block"
                       hx-vals='{"back": "/products/{{ product.id }}"}'
-                      hx-confirm="Bloquear {{ r.store.name }}? Ela some de todos os produtos, deixa de ser consultada e sai do valor médio. Dá para desbloquear no menu Lojas.">{{ ui.block_icon() }}</button>
+                      data-confirm-title="Bloquear {{ r.store.name }}?" data-confirm-ok="Bloquear loja"
+                      data-confirm-tone="danger"
+                      hx-confirm="Ela some de todos os produtos, deixa de ser consultada e sai do valor médio. Dá para desbloquear no menu Lojas.">{{ ui.block_icon() }}</button>
             </span>
           </td>
         </tr>
@@ -73,7 +83,7 @@
     </div>
     {% elif not searching %}
       {% if not serpapi_on %}
-        {{ ui.empty("Ainda não há ofertas de outras lojas. Com a API desligada, o app não procura este produto no Google Shopping. Para ligar, coloque a SERPAPI_KEY no arquivo .env e abra o app de novo.") }}
+        {{ ui.empty("Ainda não há ofertas de outras lojas. Com a API desligada, o app não procura este produto no Google Shopping. Para ligar, clique na tag da SerpApi no menu e adicione uma chave.") }}
       {% elif product.status.value == "trashed" %}
         {{ ui.empty("Ainda não achamos este produto em outras lojas.") }}
       {% else %}

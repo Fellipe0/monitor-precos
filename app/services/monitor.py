@@ -17,6 +17,7 @@ from app.models import (
     Store,
     utcnow,
 )
+from app.money import brl
 from app.services import discovery, notifier, pricing
 from app.sources import load_product, page_readable
 from app.sources.base import ParseError
@@ -62,11 +63,14 @@ def should_alert(
         return False
     if offer.match_status not in VALID_MATCH or not snapshot.in_stock:
         return False
+    if not pricing.allowed(product, offer.title):
+        return False  # pack com "Aceitar packs" desligado
+    price = pricing.unit_price(offer.title, snapshot.price)  # pack: por unidade
     limit = product.reference_price * (1 - product.alert_threshold_pct / Decimal(100))
-    if snapshot.price > limit:
+    if price > limit:
         return False
     if last_alert is not None and last_alert.sent_at > snapshot.captured_at - REPEAT_AFTER:
-        return snapshot.price < last_alert.price  # só repete em 24h se caiu mais
+        return price < last_alert.price  # só repete em 24h se caiu mais
     return True
 
 
@@ -82,6 +86,7 @@ def check_product(session: Session, product_id: int, notify=None) -> int:
     product = session.get(Product, product_id)
     if product is None or product.status != ProductStatus.monitoring:
         return 0
+    discovery.recheck(session, product)  # oferta que não bate mais sai antes de alertar
     offers = session.exec(
         select(Offer).where(
             Offer.product_id == product_id,
@@ -92,6 +97,8 @@ def check_product(session: Session, product_id: int, notify=None) -> int:
     checked = []
     for offer in offers:
         store = session.get(Store, offer.store_id)
+        if not pricing.allowed(product, offer.title):
+            continue  # pack com "Aceitar packs" desligado: não conta
         if not store.enabled or not page_readable(store.adapter):
             continue  # lista negra; ou loja que bloqueia: o preço vem da redescoberta semanal
         snapshot = _check_offer(session, offer, store)
@@ -113,17 +120,21 @@ def _send_alerts(session: Session, product: Product, checked: list, notify) -> i
         if not should_alert(product, offer, snapshot, _last_alert(session, offer.id)):
             continue
         reference = product.reference_price
+        price = pricing.unit_price(offer.title, snapshot.price)
         alert = Alert(
             product_id=product.id,
             offer_id=offer.id,
-            price=snapshot.price,
+            price=price,
             reference_price=reference,
         )
         session.add(alert)
         session.commit()
-        pct_below = ((reference - snapshot.price) / reference * 100).quantize(Decimal("0.1"))
+        pct_below = ((reference - price) / reference * 100).quantize(Decimal("0.1"))
+        where = store.name
+        if pack := pricing.pack_note(offer.title):  # o aviso diz o que tem de comprar
+            where += f" (pack com {pack}: {brl(snapshot.price)} no total)"
         try:
-            notify(product.title, store.name, snapshot.price, reference, pct_below, offer.url)
+            notify(product.title, where, price, reference, pct_below, offer.url)
         except Exception:
             log.exception("Falha ao avisar do alerta %s", alert.id)
         sent += 1

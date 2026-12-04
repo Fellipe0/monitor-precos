@@ -1,0 +1,67 @@
+{% import "partials/ui.html" as ui with context %}
+{# Conteúdo da modal de chaves da SerpApi (aberta pela tag do menu). #}
+<header class="modal-head">
+  <h2 class="modal-title" id="keys-title">Chaves da SerpApi</h2>
+  <form method="dialog">
+    <button type="submit" class="icon-btn" aria-label="Fechar">{{ ui.icon("close") }}</button>
+  </form>
+</header>
+<p class="modal-text">O app usa a primeira chave até acabar a cota do mês ({{ per_key_limit }} buscas)
+  e passa para a próxima. Cada chave também abre mais {{ per_key_products }} vagas de produtos.</p>
+
+{% if notice %}<p class="flash" role="status">{{ notice }}</p>{% endif %}
+
+{% if keys %}
+  <ul class="key-list">
+    {% for row in keys %}
+      {% set key = row.key %}
+      {% set pct = [(row.used * 100 // per_key_limit) if per_key_limit else 100, 100]|min %}
+      <li class="key-row">
+        <div class="key-head">
+          <span class="key-name">Chave {{ loop.index }} <span class="key-mask num">•••• {{ key.key[-4:] }}</span></span>
+          <span class="tag {{ {'em uso': 'tag-on', 'esgotada': 'tag-off'}.get(row.state, 'tag-paused') }}">{{ row.state }}</span>
+        </div>
+        <div class="key-usage">
+          <span class="num">{{ row.used }} de {{ per_key_limit }} no mês</span>
+          <span class="usage {{ 'usage-high' if pct >= 80 }}" aria-hidden="true"><span style="width: {{ pct }}%"></span></span>
+        </div>
+        <div class="key-actions">
+          <details class="key-edit" {% if error_for == key.id|string %}open{% endif %}>
+            <summary class="btn btn-ghost btn-sm">Trocar</summary>
+            <form class="add-form" hx-post="/serpapi/keys/{{ key.id }}" hx-target="#keys-body"
+                  hx-disabled-elt="find button" hx-indicator="#key-checking-{{ key.id }}">
+              <label for="key-{{ key.id }}" class="sr-only">Nova chave para a chave {{ loop.index }}</label>
+              <input id="key-{{ key.id }}" name="key" type="text" required autocomplete="off" spellcheck="false"
+                     placeholder="Cole a nova chave">
+              <button type="submit" class="btn btn-primary btn-sm">Salvar</button>
+            </form>
+            {{ ui.spinner("key-checking-" ~ key.id, "Conferindo a chave…") }}
+            {% if error_for == key.id|string %}{{ ui.error_box(error) }}{% endif %}
+          </details>
+          <button type="button" class="icon-btn" aria-label="Remover a chave {{ loop.index }}"
+                  title="Remover a chave {{ loop.index }}"
+                  hx-post="/serpapi/keys/{{ key.id }}/delete" hx-target="#keys-body"
+                  data-confirm-title="Remover a chave {{ loop.index }}?" data-confirm-ok="Remover chave"
+                  data-confirm-tone="danger"
+                  hx-confirm="O app deixa de usar a chave terminada em {{ key.key[-4:] }}. A conta na SerpApi continua; dá para adicionar a chave de novo depois.">{{ ui.trash_icon() }}</button>
+        </div>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  {{ ui.empty("Nenhuma chave ainda. Sem chave, o app acompanha só o link que você colou.") }}
+{% endif %}
+
+<form class="key-add" hx-post="/serpapi/keys" hx-target="#keys-body"
+      hx-disabled-elt="find button" hx-indicator="#key-checking-new">
+  <label for="key-new" class="key-add-label">Adicionar chave</label>
+  <div class="add-form">
+    <input id="key-new" name="key" type="text" required autocomplete="off" spellcheck="false"
+           placeholder="Cole a chave da sua conta na SerpApi">
+    <button type="submit" class="btn btn-primary">Adicionar</button>
+  </div>
+  {{ ui.spinner("key-checking-new", "Conferindo a chave…") }}
+  {% if error_for == "new" %}{{ ui.error_box(error) }}{% endif %}
+  <p class="hint">Crie uma conta grátis em serpapi.com (250 buscas por mês) e copie a chave no painel
+    da conta. O app confere a chave sem gastar busca.</p>
+</form>

@@ -1,15 +1,17 @@
 """Descoberta: lojas que bloqueiam leitura usam o preço da busca (Google Shopping)."""
 
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from sqlmodel import select
 
 from app.models import MatchStatus, Offer, PriceSnapshot, ProductLink, Store
-from app.services import discovery
+from app.services import discovery, pricing
 from app.sources import page_readable
 from app.sources.base import Candidate, ProductData
-from helpers import make_product, store
+from helpers import make_offer, make_product, store
 
 TITLE = "Cooktop 4 Bocas de Inducao Electrolux Experience IE60P"
 MAGALU = "https://www.magazineluiza.com.br/cooktop-electrolux-ie60p/p/eh1/"
@@ -20,7 +22,9 @@ KABUM = "https://www.kabum.com.br/produto/1/cooktop-electrolux-ie60p"
 def found(monkeypatch):
     """Fonte de busca falsa: devolve os candidatos postos nesta lista."""
     results = []
-    monkeypatch.setattr(discovery, "SOURCES", {"serpapi": lambda session, query: list(results)})
+    monkeypatch.setattr(
+        discovery, "SOURCES", {"serpapi": lambda session, query, **_: list(results)}
+    )
     return results
 
 
@@ -150,7 +154,7 @@ def test_links_make_one_search_with_the_common_name(session, monkeypatch, pages)
     )  # fmt: skip
     queries = []
 
-    def search(session, query):
+    def search(session, query, **_):
         queries.append(query)
         return [found]
 
@@ -192,9 +196,51 @@ def test_same_name_twice_is_searched_once(session, monkeypatch, pages):
     session.exec(select(ProductLink)).one().model = "IE60P"
     session.commit()
     queries = []
-    monkeypatch.setattr(discovery, "SOURCES", {"serpapi": lambda s, q: queries.append(q) or []})
+    monkeypatch.setattr(
+        discovery, "SOURCES", {"serpapi": lambda s, q, **_: queries.append(q) or []}
+    )
     discovery.discover(session, product.id)
-    assert queries == ["Electrolux IE60P"]
+    assert queries == ["electrolux ie60p"]
+
+
+def test_removed_terms_stay_out_when_a_link_redoes_the_search(session, monkeypatch, pages):
+    product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
+    discovery.remove_term(session, product, "Electrolux")
+    assert discovery.queries_for(session, product) == ["ie60p"]
+    add_link(session, product, title="Cooktop Electrolux Indução 4 Bocas IE60P Preto")
+    queries = []
+    monkeypatch.setattr(
+        discovery, "SOURCES", {"serpapi": lambda s, q, **_: queries.append(q) or []}
+    )
+    discovery.discover(session, product.id)
+    assert queries and "ie60p" in queries[0]  # refeita com o link novo
+    assert all("electrolux" not in q.lower().split() for q in queries)
+    discovery.restore_term(session, product, "electrolux")
+    assert product.search_removed is None
+
+
+def test_last_search_term_stays(session):
+    product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
+    discovery.remove_term(session, product, "IE60P")
+    discovery.remove_term(session, product, "Electrolux")
+    discovery.remove_term(session, product, "inexistente")
+    assert discovery.queries_for(session, product) == ["electrolux"]
+    assert discovery.removed_terms(product) == ["ie60p"]
+
+
+def test_brand_with_hyphen_is_not_repeated_in_the_search(session):
+    """ "TP-Link" vira "tp" e "link": já em comum nos nomes, a marca não entra de novo."""
+    title = "Roteador Tp-link Deco Be22 Mesh Wi-Fi 7"
+    product = make_product(session, title=title, brand="TP-Link")
+    add_link(session, product, title="Roteador Mesh TP-Link Deco BE22 Wi-Fi 7 Pack")
+    assert discovery.queries_for(session, product) == ["roteador tp link deco be22 mesh wi fi 7"]
+    discovery.remove_term(session, product, "link")
+    assert discovery.queries_for(session, product) == ["roteador tp deco be22 mesh wi fi 7"]
+
+
+def test_brand_and_model_search_is_normalized():
+    product = SimpleNamespace(title="", brand="TP-Link", model="Deco BE22-Link")
+    assert discovery.build_query(product) == "tp link deco be22"
 
 
 def test_saved_offer_that_no_longer_matches_is_rejected(session, found, pages):
@@ -230,3 +276,112 @@ def test_blocked_store_is_not_consulted(session, found, pages):
     found.append(cand(KABUM, "1950", "kabum.com.br"))
     discovery.discover(session, product.id)
     assert session.exec(select(Offer)).all() == [] and pages == []
+
+
+def test_pack_enters_by_unit_price_unless_locked(session, found, pages):
+    product = make_product(session, title=TITLE, brand="Electrolux", allow_packs=False)
+    found.append(Candidate(
+        title=f"{TITLE} Kit 2", price=Decimal("3000.00"), store_domain="magazineluiza.com.br",
+        url=MAGALU, source="serpapi", typical_prices=(Decimal("2800"), Decimal("3200")),
+    ))  # fmt: skip
+    discovery.discover(session, product.id)
+    assert session.exec(select(Offer)).all() == []  # trava: nem salva, nem recusa
+
+    product.allow_packs = True
+    session.commit()
+    discovery.discover(session, product.id)
+    offer = offer_at(session, MAGALU)
+    assert pricing.unit_price(offer.title, offer.last_price) == Decimal("1500.00")
+    assert (product.typical_price_low, product.typical_price_high) == (
+        Decimal("1400.00"), Decimal("1600.00"),
+    )  # fmt: skip
+
+
+def card(title, source="Loja", several=False):
+    return SimpleNamespace(title=title, source=source, several=several)
+
+
+def test_opens_google_products_by_name_kit_or_not(session):
+    product = make_product(session, title=TITLE, brand="Electrolux", allow_packs=True)
+    make_offer(session, product, "kabum")
+    variants = discovery.names(session, product)
+    cards = [
+        card("Panela de Pressão Tramontina", several=True),
+        card(TITLE, "KaBuM!", several=True),  # loja que o produto já tem: por último
+        card(f"{TITLE} Kit 2"),
+        card(f"{TITLE} Preto", several=True),
+    ]
+    choose = discovery._choose(session, product, variants, limit=3)
+    assert choose(cards) == [3, 2, 1]  # a panela não é o produto
+    assert choose(cards) == []  # o limite vale para a descoberta toda (todas as buscas)
+    assert discovery._choose(session, product, variants, limit=2)(cards) == [3, 2]
+
+    product.allow_packs = False
+    assert discovery._choose(session, product, variants, limit=3)(cards) == [3, 1]
+    # nada passa: abre o mais parecido que a trava aceita (as lojas têm nomes próprios)
+    nothing = [card(f"{TITLE} Kit 2"), card("Panela de Pressão Tramontina")]
+    assert discovery._choose(session, product, variants, limit=3)(nothing) == [1]
+
+    # semana de atualizar: o de várias lojas antes, mesmo de loja que o produto já tem
+    assert discovery._choose(session, product, variants, 3, new_first=False)(cards) == [1, 3]
+
+
+def test_names_together_keep_voltage_and_need_common_words(session):
+    product = make_product(session, title="Cooktop de Indução 5 Bocas Dako Select 220v Preto",
+                           brand="Dako")  # fmt: skip
+    add_link(session, product, title="Cooktop de inducao 5 bocas dako select painel touch")
+    variants = discovery.names(session, product)
+
+    def status(title):
+        return discovery.best_match(variants, discovery._named(title)).status
+
+    assert status("Cooktop de Indução 5 Bocas Dako Select 127V") == "rejected"  # o link sem 220v
+    assert status("Cooktop 5 Bocas Dako Select Painel Touch") == "auto"  # falta só "inducao"
+    assert status("Cooktop Dako Select Painel Touch Preto") == "pending"  # faltam 3 de 6
+    assert status("Cooktop Dako") == "rejected"  # faltam 4 de 6
+
+
+def test_recheck_reviews_saved_offers_without_a_search(session):
+    product = make_product(session, title="Lava Louças 14 Serviços Touch Plus Midea - 220v",
+                           brand="Midea")  # fmt: skip
+    wrong = make_offer(session, product, "magalu", title="Lava Louças 14 Serviços Midea 110V",
+                       price_source="serpapi")  # fmt: skip
+    vague = "Lava Louças 14 Serviços Touch Plus"  # sem a marca: pendente
+    from_search = make_offer(session, product, "magalu", title=vague, price_source="serpapi")
+    from_page = make_offer(session, product, "kabum", title=vague)  # pode ter batido pelo GTIN
+    discovery.recheck(session, product)
+    assert wrong.match_status == MatchStatus.rejected
+    assert from_search.match_status == MatchStatus.pending
+    assert from_page.match_status == MatchStatus.auto
+
+
+def test_google_list_price_updates_the_offer_of_that_store(session, found, pages):
+    product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
+    week_ago = datetime.now(UTC) - timedelta(days=7)
+    magalu = make_offer(session, product, "magalu", "2000.00", checked_at=week_ago,
+                        price_source="serpapi", url=MAGALU)  # fmt: skip
+    kabum = make_offer(session, product, "kabum", "1900.00", checked_at=week_ago, url=KABUM)
+
+    def listed(title, price, seller):
+        return Candidate(title=title, price=Decimal(price), store_domain="", url="",
+                         source="serpapi", seller_name=seller)  # fmt: skip
+
+    found += [
+        listed(f"{TITLE} Kit 2", "3000.00", "Magazine Luiza"),  # outra quantidade
+        listed(TITLE, "1850.00", "Magazine Luiza"),
+        listed(TITLE, "1700.00", "KaBuM!"),  # a Kabum lê a página: o preço vem de lá
+    ]
+    discovery.discover(session, product.id)
+    assert (magalu.last_price, magalu.price_source) == (Decimal("1850.00"), "serpapi")
+    assert kabum.last_price == Decimal("1900.00")
+
+
+def test_recheck_leaves_likely_kit_pending(session):
+    product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
+    for slug, price in [("kabum", "1900.00"), ("amazon", "1950.00"), ("magalu", "2000.00")]:
+        make_offer(session, product, slug, price)
+    kit = make_offer(session, product, "casasbahia", "5700.00", price_source="serpapi")
+    discovery.recheck(session, product)
+    assert kit.match_status == MatchStatus.pending  # 3 unidades das outras lojas
+    variants, prices = discovery.names(session, product), pricing.unit_prices(session, product.id)
+    assert discovery.match_reasons(variants, kit, prices)[-1].startswith("preço de 3 unidades")

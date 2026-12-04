@@ -39,19 +39,23 @@
     </nav>
 
     <dl class="side-meta">
+      {# A tag abre a modal das chaves. #}
       {% if serpapi_on %}
-        <div class="api-meta" title="Buscas do Google Shopping (SerpApi) usadas neste mês">
+        <div class="api-meta">
           <dt>SerpApi</dt>
-          <dd><span class="tag tag-on">API ligada</span></dd>
+          <dd><button type="button" class="tag tag-on tag-btn" hx-get="/serpapi/keys" hx-target="#keys-body"
+                      aria-haspopup="dialog" title="Chaves da SerpApi">API ligada {{ nav_ui.icon("edit", 12) }}</button></dd>
           {% set used_pct = [(serpapi_used * 100 // serpapi_limit) if serpapi_limit else 100, 100]|min %}
-          <dd class="num">{{ serpapi_used }} de {{ serpapi_limit }} no mês</dd>
+          <dd class="num" title="Buscas do Google Shopping (SerpApi) usadas neste mês, somando as chaves">
+            {{ serpapi_used }} de {{ serpapi_limit }} no mês</dd>
           <dd class="usage {{ 'usage-high' if used_pct >= 80 }}" aria-hidden="true">
             <span style="width: {{ used_pct }}%"></span></dd>
         </div>
       {% else %}
-        <div class="api-meta" title="Sem a chave da SerpApi, o app acompanha só o link que você colou. Para comparar com outras lojas, coloque a SERPAPI_KEY no arquivo .env e abra o app de novo.">
+        <div class="api-meta">
           <dt>SerpApi</dt>
-          <dd><span class="tag tag-off">API desligada</span></dd>
+          <dd><button type="button" class="tag tag-off tag-btn" hx-get="/serpapi/keys" hx-target="#keys-body"
+                      aria-haspopup="dialog" title="Adicionar uma chave da SerpApi">API desligada {{ nav_ui.icon("edit", 12) }}</button></dd>
         </div>
       {% endif %}
       <div>
@@ -66,5 +70,59 @@
     {% block content %}{% endblock %}
   </main>
 </div>
+
+{# Confirmação de todo hx-confirm: título (data-confirm-title), texto (hx-confirm) e o botão
+   (data-confirm-ok; data-confirm-tone="danger" para ação destrutiva). #}
+<dialog class="modal" id="confirm-modal" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+  <form method="dialog" class="modal-box">
+    <h2 class="modal-title" id="confirm-title"></h2>
+    <p class="modal-text" id="confirm-text"></p>
+    <div class="modal-actions">
+      <button type="submit" value="cancel" class="btn btn-ghost">Cancelar</button>
+      <button type="submit" value="ok" class="btn btn-primary" id="confirm-ok">Confirmar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="modal" id="keys-modal" aria-labelledby="keys-title">
+  <div class="modal-box" id="keys-body"></div>
+</dialog>
+
+<script>
+(() => {
+  const confirmModal = document.getElementById("confirm-modal");
+  const keysModal = document.getElementById("keys-modal");
+  let keysChanged = false;
+
+  // Clique fora da caixa fecha (a caixa ocupa a modal inteira, então o alvo é o fundo).
+  for (const modal of [confirmModal, keysModal]) {
+    modal.addEventListener("click", (e) => { if (e.target === modal) modal.close("cancel"); });
+  }
+
+  document.body.addEventListener("htmx:confirm", (e) => {
+    const question = e.detail.question;
+    if (!question) return;
+    e.preventDefault();
+    const data = e.detail.elt.dataset;
+    document.getElementById("confirm-title").textContent = data.confirmTitle || "Confirmar?";
+    document.getElementById("confirm-text").textContent = question;
+    const ok = document.getElementById("confirm-ok");
+    ok.textContent = data.confirmOk || "Confirmar";
+    ok.className = "btn " + (data.confirmTone === "danger" ? "btn-danger" : "btn-primary");
+    confirmModal.returnValue = "";
+    confirmModal.addEventListener("close", () => {
+      if (confirmModal.returnValue === "ok") e.detail.issueRequest(true);
+    }, { once: true });
+    confirmModal.showModal();
+  });
+
+  document.body.addEventListener("htmx:afterSwap", (e) => {
+    if (e.detail.target.id === "keys-body" && !keysModal.open) keysModal.showModal();
+  });
+  // Mudou chave: ao fechar a modal a página recarrega (menu, cota e vagas mudam junto).
+  document.body.addEventListener("serpapi-keys-changed", () => { keysChanged = true; });
+  keysModal.addEventListener("close", () => { if (keysChanged) location.reload(); });
+})();
+</script>
 </body>
 </html>

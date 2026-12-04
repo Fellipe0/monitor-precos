@@ -104,7 +104,8 @@ def _reputation_ok(item: dict) -> bool:
     return level[:1].isdigit() and int(level[0]) >= settings.ml_min_reputation_level
 
 
-def search(session: Session, query: str) -> list[Candidate]:
+def search(session: Session, query: str, choose=None) -> list[Candidate]:
+    """`choose` é da escolha de produto do Google Shopping; aqui não se aplica."""
     if not enabled():
         raise SourceDisabled("Credenciais do Mercado Livre não configuradas")
     with _client() as client:

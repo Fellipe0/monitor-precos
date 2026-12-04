@@ -6,16 +6,24 @@ from datetime import datetime, timedelta
 from sqlmodel import Session, col, delete, func, select
 
 from app.models import Alert, Offer, PriceSnapshot, Product, ProductLink, ProductStatus, utcnow
+from app.sources import serpapi_shopping
 
 log = logging.getLogger(__name__)
 
-# Cabe no plano grátis da SerpApi: cada produto monitorado gasta ~9 buscas por mês.
-MAX_MONITORING = 25
+# Plano grátis da SerpApi: cada chave dá 250 buscas por mês e cada produto monitorado gasta
+# 2 por semana (a lista e 1 produto do Google aberto): ~8,7 no mês, 10 no mês de 5 semanas,
+# mais até 6 por cadastro ou botão. Cada chave cadastrada abre mais 23 vagas (23 × 8,7 = ~200
+# das 240 do app; no mês de 5 semanas, 230); sem chave, vale o de uma.
+MONITORING_PER_KEY = 23
 TRASH_DAYS = 30
 
 
 class LimitReachedError(Exception):
-    """Já são MAX_MONITORING produtos monitorados."""
+    """Já está no máximo de produtos monitorados."""
+
+
+def max_monitoring(session: Session) -> int:
+    return MONITORING_PER_KEY * max(1, len(serpapi_shopping.keys(session)))
 
 
 def monitoring_count(session: Session) -> int:
@@ -29,7 +37,7 @@ def set_status(session: Session, product: Product, status: ProductStatus) -> Non
     if status == ProductStatus.trashed:
         raise ValueError("use trash()")
     starting = status == ProductStatus.monitoring and product.status != ProductStatus.monitoring
-    if starting and monitoring_count(session) >= MAX_MONITORING:
+    if starting and monitoring_count(session) >= max_monitoring(session):
         raise LimitReachedError
     product.status = status
     product.purchased_at = utcnow() if status == ProductStatus.purchased else None

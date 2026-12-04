@@ -38,7 +38,7 @@
       <input type="hidden" name="price_from_search" value="{{ 'true' if result.price_from_search else 'false' }}">
       {% if monitoring_full %}
         <p class="warn">Você já monitora {{ max_monitoring }} produtos, o máximo. Pause um para
-          abrir vaga.</p>
+          abrir vaga ou adicione outra chave da SerpApi.</p>
       {% else %}
         <button type="submit" class="btn btn-primary">Monitorar</button>
       {% endif %}

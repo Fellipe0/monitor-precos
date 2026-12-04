@@ -19,11 +19,13 @@ Detalhes de funcionamento, regras e decisões técnicas: [docs/ARQUITETURA.md](d
    imagem, preço e loja. Em **Monitorar**, o produto é salvo.
 2. **Busca em outras lojas.** Em segundo plano, o app procura o mesmo produto no Google Shopping
    (via SerpApi) e no Mercado Livre. Cada resultado passa por uma comparação de produtos (GTIN,
-   capacidade, voltagem, cor, versão, título). Os parecidos entram sozinhos; os duvidosos
-   esperam você aprovar ou rejeitar.
+   capacidade, voltagem, cor, versão, número de bocas/serviços, acessório, título). Os parecidos
+   entram sozinhos; os duvidosos esperam você aprovar ou rejeitar. A cada verificação, as
+   ofertas que você não confirmou são comparadas de novo com as regras de hoje.
 3. **Valor médio.** O app calcula quanto o produto costuma custar: a média de todos os preços
-   achados, um ponto por dia, começando pela faixa "O preço normalmente é de" do Google. Anúncio
-   com preço absurdo (menos da metade ou mais do dobro da mediana) fica de fora.
+   achados, um ponto por dia (a mediana das lojas), começando pela faixa "O preço normalmente é de" do Google. Anúncio
+   com preço absurdo (menos da metade ou mais do dobro da mediana) fica de fora, e preço sem
+   atualização há mais de 3 semanas também.
 4. **Verificação.** A cada 6 horas, com o app aberto, ele relê o preço de cada loja e guarda o
    histórico. Uma vez por semana, refaz a busca em outras lojas.
 5. **Alerta.** Se uma loja fica 5% ou mais abaixo do valor médio, chega uma notificação do
@@ -50,7 +52,11 @@ comparar lojas do mesmo jeito.
 
 O menu mostra quantos produtos estão sendo monitorados, as lojas bloqueadas, os itens na
 lixeira, se a SerpApi está ligada (tag verde "API ligada" ou vermelha "API desligada"), as
-buscas usadas no mês e a hora da última verificação.
+buscas usadas no mês e a hora da última verificação. Clicar na tag abre as chaves da SerpApi,
+onde dá para adicionar, trocar e remover chaves.
+
+As confirmações (buscar ofertas, bloquear loja, comprei, apagar para sempre) abrem uma janela
+do próprio app, com o que vai acontecer e um botão com o nome da ação.
 
 A interface se adapta de telas de 300 px até o desktop: menu embaixo em telas estreitas, uma
 coluna de ícones em telas médias e o menu lateral completo em telas largas. Segue o tema claro
@@ -58,16 +64,24 @@ ou escuro do Windows.
 
 ## Limites e escolhas
 
-- **No máximo 25 produtos monitorados ao mesmo tempo**, para caber nas 250 buscas por mês do
-  plano grátis da SerpApi. Pausar, marcar como comprado ou mandar para a lixeira libera vaga.
+- **No máximo 23 produtos monitorados por chave da SerpApi** (sem chave, 23), para caber nas
+  250 buscas por mês do plano grátis. Com 2 chaves são 46. Pausar, marcar como comprado ou
+  mandar para a lixeira libera vaga.
 - **Lojas que bloqueiam leitura automática** (Magalu, Casas Bahia e o Mercado Livre sem API)
   não são contornadas. O app não abre a página delas: o preço vem do Google Shopping e é
-  atualizado na busca semanal, então o alerta dessas lojas pode chegar com até uma semana de
-  atraso.
+  atualizado na busca semanal (as lojas já conhecidas, semana sim, semana não), então o alerta
+  dessas lojas pode chegar com até duas semanas de atraso.
 - **Sem SerpApi**, o app acompanha só o link que você colou e os links extras que adicionar.
 - **Mesmo produto com nomes diferentes:** adicione os outros links na página do produto
   ("Adicionar link"). O app busca pelo que os nomes têm em comum e compara as ofertas com cada
   um.
+- **Busca que não acha o produto:** em "Termos da busca", na página do produto, clique no × dos
+  termos que atrapalham (cor, voltagem, palavras soltas). Eles ficam fora também quando um
+  link novo refaz a busca, e dá para devolvê-los com um clique.
+- **Pack e kit:** produto novo fica em "Só unidade": só anúncio de 1 unidade conta. Para aceitar
+  pack, ligue "Aceitar packs" na lista de ofertas dele: "Pack com 3" passa a contar pelo preço
+  por unidade, com o aviso de que a compra de 3 é obrigatória. Anúncio com preço de 2 a 4
+  unidades e sem a quantidade no nome fica esperando você confirmar.
 
 ## Instalação no Windows
 
@@ -83,8 +97,8 @@ ou escuro do Windows.
    $env:PLAYWRIGHT_BROWSERS_PATH="0"; uv run playwright install chromium
    ```
 
-2. Copie `.env.example` para `.env` e preencha as chaves da SerpApi e do Mercado Livre. As duas
-   são opcionais (veja [Chaves de API](#chaves-de-api)).
+2. Copie `.env.example` para `.env`. Ele só precisa ser preenchido para usar o Mercado Livre;
+   as chaves da SerpApi são cadastradas no próprio app (veja [Chaves de API](#chaves-de-api)).
 
    ```powershell
    Copy-Item .env.example .env
@@ -121,8 +135,7 @@ Isso remove os atalhos. A pasta `data\` (banco e logs) fica; apague à mão se q
 
 | Variável | Padrão | Para que serve |
 |---|---|---|
-| `SERPAPI_KEY` | vazio | Chave da SerpApi. Sem ela, a busca em outras lojas fica desligada. |
-| `SERPAPI_MONTHLY_LIMIT` | `240` | O app para de buscar ao chegar neste número de buscas no mês. |
+| `SERPAPI_MONTHLY_LIMIT` | `240` | Buscas por mês em cada chave da SerpApi. Ao chegar nele, o app passa para a próxima chave. |
 | `ML_CLIENT_ID`, `ML_CLIENT_SECRET`, `ML_REFRESH_TOKEN` | vazio | Credenciais da API do Mercado Livre. |
 | `ML_MIN_REPUTATION_LEVEL` | `4` | Reputação mínima do vendedor do Mercado Livre (1 a 5). Lojas oficiais sempre passam. |
 | `CHECK_INTERVAL_HOURS` | `6` | Intervalo entre as verificações de preço. |
@@ -139,13 +152,28 @@ Depois de mudar o `.env`, feche e abra o app de novo.
 
 ### SerpApi (Google Shopping)
 
-Crie uma conta grátis em serpapi.com (250 buscas por mês) e coloque a chave em `SERPAPI_KEY`.
-Cada produto gasta 2 buscas no cadastro e 2 por semana, o que dá 9 a 11 por mês. As
-verificações de 6 em 6 horas leem as lojas direto e não gastam buscas. O botão **Buscar ofertas
-de novo**, na página do produto, refaz a busca na hora e gasta pelo menos 2 buscas.
+Crie uma conta grátis em serpapi.com (250 buscas por mês), copie a chave e cadastre no app:
+clique na tag **API desligada** (ou **API ligada**) no menu e cole a chave em **Adicionar
+chave**. O app confere a chave na SerpApi sem gastar busca. A tela mostra só os 4 últimos
+caracteres de cada chave.
 
-O app confere o uso real na sua conta da SerpApi (essa consulta não gasta busca) e mostra no
-menu.
+Dá para cadastrar várias chaves (uma por conta). O app usa a primeira até chegar em
+`SERPAPI_MONTHLY_LIMIT` buscas no mês e passa para a próxima; se a SerpApi avisar que a conta
+acabou as buscas antes disso, ele também passa. O limite do mês e o máximo de produtos
+monitorados somam as chaves: 2 chaves dão 480 buscas e 46 produtos.
+
+A busca do produto pega a lista do Google Shopping (1 busca), com kit e unidade juntos, e
+abre os produtos da lista que batem pelo nome para ver as lojas e os links (1 busca cada).
+No cadastro, ao adicionar link e no botão **Buscar ofertas de novo** abre até 5 (até 6
+buscas); na busca automática de toda semana, 1 (2 buscas): numa semana o de várias lojas, para
+atualizar os preços, na outra o de loja que o produto ainda não tem. Isso dá umas 9 buscas por produto por mês, mais até 6 no mês do cadastro. As
+verificações de 6 em 6 horas leem as lojas direto e não gastam buscas.
+
+O app confere o uso real de cada conta na SerpApi (essa consulta não gasta busca) e mostra no
+menu e na janela das chaves.
+
+Quem usava uma versão anterior com `SERPAPI_KEY` no `.env`: na atualização, essa chave vira a
+primeira da lista. Depois disso o app não lê mais essa linha, e ela pode ser apagada.
 
 ### Mercado Livre
 

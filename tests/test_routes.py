@@ -1,8 +1,10 @@
 from datetime import timedelta
 from decimal import Decimal
 
+import httpx
 from sqlmodel import select
 
+from app.config import settings
 from app.models import (
     Alert,
     MatchStatus,
@@ -14,9 +16,11 @@ from app.models import (
     Store,
     utcnow,
 )
+from app.money import brl
 from app.services import products
 from app.services.preview import PreviewResult
-from app.services.products import MAX_MONITORING
+from app.services.products import MONITORING_PER_KEY
+from app.sources import serpapi_shopping
 from app.sources.base import ProductData
 from app.sources.fetcher import BlockedError
 from app.web import routes
@@ -222,7 +226,7 @@ def test_trash_empties_itself_after_30_days(session):
     assert session.exec(select(Offer)).all() == []
 
 
-def fill_slots(session, n=MAX_MONITORING):
+def fill_slots(session, n=MONITORING_PER_KEY):
     return [make_product(session, title=f"Produto {i}") for i in range(n)]
 
 
@@ -239,8 +243,8 @@ def test_limit_of_monitored_products(client, session, monkeypatch):
     items = fill_slots(session)
     response = create(client, monkeypatch)
     assert response.headers["location"] == "/?msg=full"
-    assert len(session.exec(select(Product)).all()) == MAX_MONITORING
-    assert "25 de 25 vagas" in client.get("/").text
+    assert len(session.exec(select(Product)).all()) == MONITORING_PER_KEY
+    assert f"{MONITORING_PER_KEY} de {MONITORING_PER_KEY} vagas" in client.get("/").text
 
     client.post(f"/products/{items[0].id}/status", data={"status": "paused"})
     assert create(client, monkeypatch).headers["location"].endswith("msg=created")
@@ -260,7 +264,7 @@ def test_turning_monitoring_on_needs_a_free_slot(client, session):
 def test_purchased_product_frees_a_slot(client, session):
     items = fill_slots(session)
     client.post(f"/products/{items[0].id}/status", data={"status": "purchased"})
-    assert "24 de 25 vagas" in client.get("/").text
+    assert f"{MONITORING_PER_KEY - 1} de {MONITORING_PER_KEY} vagas" in client.get("/").text
 
 
 def test_preview_hides_monitor_button_when_full(client, session, monkeypatch):
@@ -442,3 +446,75 @@ def test_blocked_new_site_becomes_a_search_price_store(client, session, monkeypa
     offer = session.exec(select(Offer)).one()
     site = session.get(Store, offer.store_id)
     assert (site.domain, site.adapter) == ("extra.com.br", "google_shopping")
+
+
+def test_search_terms_are_removed_and_restored_on_the_product_page(client, session):
+    product = make_product(session, title="Forno Midea TSI80P2", brand="Midea", model="TSI80P2")
+    page = client.get(f"/products/{product.id}").text
+    assert "Termos da busca" in page and "Tirar o termo tsi80p2" in page
+
+    url = f"/products/{product.id}/terms"
+    removed = client.post(f"{url}/remove", data={"term": "tsi80p2"})
+    assert 'id="search-terms"' in removed.text and "Tirar o termo tsi80p2" not in removed.text
+    assert "Devolver o termo tsi80p2" in removed.text
+    assert "Tirar o termo" not in removed.text  # sobrou só "Midea": o último termo não sai
+    restored = client.post(f"{url}/restore", data={"term": "tsi80p2"})
+    assert "Tirar o termo tsi80p2" in restored.text and "Tirados da busca" not in restored.text
+
+    assert "Devolver o termo midea" in client.post(f"{url}/remove", data={"term": "midea"}).text
+    assert "Tirados da busca" not in client.post(f"{url}/reset").text
+    session.refresh(product)
+    assert product.search_removed is None
+
+    product.status = ProductStatus.trashed
+    session.commit()
+    assert client.post(f"{url}/remove", data={"term": "midea"}).status_code == 400
+    assert "Tirar o termo" not in client.get(f"/products/{product.id}").text
+
+
+def test_serpapi_tag_manages_keys(client, session, monkeypatch):
+    def account(request):  # a SerpApi aceita a chave: 3 buscas usadas no mês
+        return httpx.Response(200, json={"this_month_usage": 3})
+
+    monkeypatch.setattr(
+        serpapi_shopping, "_client", lambda: httpx.Client(transport=httpx.MockTransport(account))
+    )
+    home = client.get("/").text
+    assert 'hx-get="/serpapi/keys"' in home and "API desligada" in home
+    assert 'id="confirm-modal"' in home  # confirmação no padrão do app, não a do navegador
+    assert "Nenhuma chave ainda" in client.get("/serpapi/keys").text
+
+    added = client.post("/serpapi/keys", data={"key": "chave-nova-000001"})
+    assert added.headers["HX-Trigger"] == "serpapi-keys-changed"
+    assert "Chave adicionada" in added.text and "•••• 0001" in added.text
+    assert "chave-nova-000001" not in added.text  # a tela nunca mostra a chave inteira
+    assert f"3 de {settings.serpapi_monthly_limit} no mês" in added.text
+
+    refused = client.post("/serpapi/keys", data={"key": "x"})
+    assert "não parece" in refused.text and "HX-Trigger" not in refused.headers
+
+    key_id = serpapi_shopping.keys(session)[0].id
+    client.post(f"/serpapi/keys/{key_id}", data={"key": "chave-trocada-0002"})
+    assert "•••• 0002" in client.get("/serpapi/keys").text
+    assert "API ligada" in client.get("/").text
+
+    removed = client.post(f"/serpapi/keys/{key_id}/delete")
+    assert "Chave removida" in removed.text and "Nenhuma chave ainda" in removed.text
+
+
+def test_pack_offer_shows_unit_price_and_can_be_locked_out(client, session):
+    product = make_product(session, title="Roteador Deco BE22", allow_packs=True)
+    make_offer(session, product, "kabum", "1000.00")
+    make_offer(session, product, "amazon", "2400.00", title="Roteador Deco BE22 Pack com 3")
+    page = client.get(f"/products/{product.id}").text
+    assert "Pack com 3: compra de 3 unidades obrigatória" in page and brl(Decimal(800)) in page
+    assert "pack pelo preço por unidade" in page and "Aceitar packs" in page
+
+    locked = client.post(
+        f"/products/{product.id}/packs", data={"allow": "false"}, headers={"HX-Request": "true"}
+    )
+    assert locked.headers["HX-Redirect"].endswith("msg=packs_off")
+    page = client.get(f"/products/{product.id}").text
+    assert "Pack com 3" not in page and "1 oferta em pack ou kit está escondida" in page
+    session.refresh(product)
+    assert product.reference_price == Decimal("1000.00")

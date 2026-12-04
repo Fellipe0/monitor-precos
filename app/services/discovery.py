@@ -4,12 +4,31 @@ import logging
 import re
 import threading
 
-from sqlmodel import Session, select
+from rapidfuzz import fuzz
+from sqlmodel import Session, col, select
 
 from app import db
-from app.models import Condition, MatchStatus, Offer, PriceSnapshot, Product, ProductLink, utcnow
+from app.models import (
+    VALID_MATCH,
+    Condition,
+    MatchStatus,
+    Offer,
+    PriceSnapshot,
+    Product,
+    ProductLink,
+    Store,
+    utcnow,
+)
 from app.services import pricing
-from app.services.matching import GENERIC_WORDS, MatchResult, _clean_words, match, normalize
+from app.services.matching import (
+    GENERIC_WORDS,
+    MatchResult,
+    match,
+    normalize,
+    pack_size,
+    product_facts,
+    words,
+)
 from app.sources import (
     canonical_url,
     ensure_store,
@@ -28,6 +47,9 @@ SOURCES = {"serpapi": serpapi_shopping.search, "mercadolivre": mercadolivre.sear
 
 # Menos palavras em comum que isso entre os nomes do produto: a busca ficaria genérica.
 MIN_COMMON_WORDS = 4
+# Produtos do Google Shopping abertos para ver as lojas, cada um gasta 1 busca da SerpApi.
+CARDS_FULL = 5  # cadastro, link novo e "Buscar ofertas"
+CARDS_WEEKLY = 1  # busca semanal
 
 _running: set[int] = set()
 _running_lock = threading.Lock()
@@ -52,7 +74,7 @@ def run_reserved(product_id: int) -> None:
         with db.new_session() as session:
             product = session.get(Product, product_id)
             if product is not None:
-                _discover(session, product)
+                _discover(session, product, CARDS_FULL)
                 pricing.update_reference(session, product_id)
     except Exception:
         log.exception("Descoberta do produto %s falhou", product_id)
@@ -69,23 +91,26 @@ def names(session: Session, product: Product) -> list:
 
 
 def best_match(variants: list, candidate) -> MatchResult:
-    """O candidato vale se bater com qualquer um dos nomes do produto."""
-    return max((match(v, candidate) for v in variants), key=lambda r: r.score)
+    """O candidato vale se bater com qualquer um dos nomes do produto, sem contrariar o que os
+    nomes dizem juntos (voltagem, cor, capacidade…)."""
+    facts = product_facts(variants)
+    return max((match(v, candidate, facts) for v in variants), key=lambda r: r.score)
+
+
+def _named(title: str) -> Candidate:
+    """Candidato só com o nome: oferta já salva ou produto da lista do Google."""
+    return Candidate(title=title, price=None, store_domain="", url="")
 
 
 def build_query(product) -> str:
+    """Termos da busca de um nome: minúsculas, sem acento e com hífen/símbolo virando espaço
+    ("TP-Link" = "tp link"), cada palavra uma vez."""
     if product.brand and product.model:
-        return f"{product.brand} {product.model}"
+        return " ".join(dict.fromkeys(normalize(f"{product.brand} {product.model}").split()))
     words = [
         w for w in normalize(product.title).replace(",", " ").split() if w not in GENERIC_WORDS
     ]
-    return " ".join(words[:12])
-
-
-def _words(title: str) -> list[str]:
-    """Palavras que importam no nome: sem genéricas, "80 litros" = "80l", "128 gb" = "128gb"."""
-    norm = re.sub(r"(\d+(?:[.,]\d+)?)\s*(?:litros?|lts?)\b", r"\1l", normalize(title))
-    return _clean_words(norm).split()
+    return " ".join(list(dict.fromkeys(words))[:12])
 
 
 def search_queries(variants: list) -> list[str]:
@@ -96,7 +121,7 @@ def search_queries(variants: list) -> list[str]:
     queries = list(dict.fromkeys(build_query(v) for v in variants))
     if len(queries) == 1:
         return queries
-    word_lists = [_words(v.title) for v in variants]
+    word_lists = [words(v.title) for v in variants]
     shortest = min(word_lists, key=len)
     common = [w for w in dict.fromkeys(shortest) if all(w in words for words in word_lists)]
     lost_numbers = any(ch.isdigit() for w in shortest for ch in w) and not any(
@@ -104,10 +129,50 @@ def search_queries(variants: list) -> list[str]:
     )
     if len(common) < MIN_COMMON_WORDS or lost_numbers:
         return queries
-    brand = normalize(variants[0].brand)
-    if brand and brand not in common:
-        common.insert(0, brand)
-    return [" ".join(common[:12])]
+    # Marca palavra por palavra: "tp link" já em comum não entra de novo.
+    brand = [w for w in normalize(variants[0].brand).split() if w not in common]
+    return [" ".join((brand + common)[:12])]
+
+
+def removed_terms(product: Product) -> list[str]:
+    """Termos que a pessoa tirou da busca na página do produto."""
+    return (product.search_removed or "").splitlines()
+
+
+def queries_for(session: Session, product: Product) -> list[str]:
+    """A busca automática pelos links, sem os termos que a pessoa tirou. Link novo refaz a
+    automática e os termos tirados continuam fora."""
+    removed = set(removed_terms(product))
+    queries = []
+    for query in search_queries(names(session, product)):
+        words = [w for w in query.split() if normalize(w) not in removed]
+        if words:
+            queries.append(" ".join(words))
+    return queries or search_queries(names(session, product))  # tudo tirado: a automática
+
+
+def _save_removed(session: Session, product: Product, removed: list[str]) -> None:
+    product.search_removed = "\n".join(sorted(set(removed))) or None
+    session.add(product)
+    session.commit()
+
+
+def remove_term(session: Session, product: Product, term: str) -> None:
+    """Tira o termo de todas as buscas, agora e quando um link novo refizer a busca. O último
+    termo não sai: a busca ficaria vazia."""
+    words = {normalize(w) for q in queries_for(session, product) for w in q.split()}
+    term = normalize(term)
+    if term in words and len(words) > 1:
+        _save_removed(session, product, [*removed_terms(product), term])
+
+
+def restore_term(session: Session, product: Product, term: str) -> None:
+    """Devolve à busca um termo que a pessoa tinha tirado."""
+    _save_removed(session, product, [w for w in removed_terms(product) if w != normalize(term)])
+
+
+def restore_all_terms(session: Session, product: Product) -> None:
+    _save_removed(session, product, [])
 
 
 def _condition(value: str) -> Condition:
@@ -123,25 +188,167 @@ def _reject(session: Session, offer: Offer | None, result: MatchResult) -> None:
         session.add(offer)
 
 
-def discover(session: Session, product_id: int) -> int:
-    """Cria/atualiza ofertas do produto. Devolve quantas ofertas novas entraram."""
+def recheck(session: Session, product: Product) -> None:
+    """Revê com as regras de hoje as ofertas que a pessoa não confirmou, sem gastar busca: a
+    regra ou os nomes do produto podem ter mudado depois que a oferta entrou. Preço de 2 a 4
+    unidades das outras lojas (kit sem a quantidade no nome) fica pendente."""
+    variants = names(session, product)
+    prices = pricing.unit_prices(session, product.id)
+    offers = session.exec(
+        select(Offer).where(
+            Offer.product_id == product.id,
+            col(Offer.match_status).in_((MatchStatus.auto, MatchStatus.pending)),
+        )
+    ).all()
+    for offer in offers:
+        result = best_match(variants, _named(offer.title))
+        if result.status == "rejected":
+            log.info("Recusado na revisão %r: %s", offer.title, ", ".join(result.reasons))
+            _reject(session, offer, result)
+            continue
+        status = offer.match_status
+        if offer.price_source != "page":  # a lida na página pode ter batido pelo GTIN
+            status, offer.match_score = MatchStatus(result.status), result.score
+        if status == MatchStatus.auto and (units := pricing.likely_kit(offer, prices)):
+            log.info("Pendente na revisão %r: preço de %d unidades", offer.title, units)
+            status = MatchStatus.pending
+        offer.match_status = status
+        session.add(offer)
+    session.commit()
+
+
+def discover(session: Session, product_id: int, cards: int = CARDS_WEEKLY) -> int:
+    """Busca semanal: cria/atualiza ofertas do produto. Devolve quantas ofertas novas entraram.
+    Semana par reabre o produto do Google de várias lojas (atualiza os preços das lojas que
+    bloqueiam leitura); semana ímpar procura loja nova."""
     product = session.get(Product, product_id)
     if product is None or not reserve(product_id):
         return 0
     try:
-        return _discover(session, product)
+        new_first = utcnow().isocalendar().week % 2 == 1
+        return _discover(session, product, cards, new_first)
     finally:
         _running.discard(product_id)
 
 
-def _discover(session: Session, product: Product) -> int:
+def _compact(text: str | None) -> str:
+    return re.sub(r"[^a-z0-9]", "", normalize(text))
+
+
+def _store_keys(store: Store) -> set[str]:
+    """Como a loja aparece no nome mostrado pelo Google: "Magazine Luiza" tem "magazineluiza"."""
+    return {k for k in (_compact(store.name), store.domain.split(".")[0]) if k}
+
+
+def _choose(session: Session, product: Product, variants: list, limit: int, new_first: bool = True):
+    """Quais produtos do Google Shopping abrir para ver as lojas, até `limit` na descoberta toda
+    (cada um gasta 1 busca): os que passam na comparação pelo nome e a trava aceita, kit ou não
+    (a quantidade de cada loja sai do nome dela). Primeiro os de loja que o produto ainda não
+    tem (sem `new_first`, não: reabre o de várias lojas e atualiza os preços), depois os de
+    várias lojas, depois os mais parecidos. Nenhum passa: o mais parecido que a trava aceita."""
+    stores = session.exec(
+        select(Store)
+        .join(Offer, col(Offer.store_id) == Store.id)
+        .where(Offer.product_id == product.id)
+    ).all()
+    known = {k for s in stores for k in _store_keys(s)}
+    opened: set[str] = set()
+
+    def choose(cards: list) -> list[int]:
+        """`cards`: título, loja mostrada (`source`) e se tem várias lojas (`several`)."""
+        left = limit - len(opened)
+        fresh = [i for i, card in enumerate(cards) if card.title not in opened]
+        if left <= 0 or not fresh:
+            return []
+        results = {i: best_match(variants, _named(cards[i].title)) for i in fresh}
+        same = [
+            i
+            for i in fresh
+            if results[i].status != "rejected" and pricing.allowed(product, cards[i].title)
+        ]
+        same.sort(
+            key=lambda i: (
+                new_first and not any(k in _compact(cards[i].source) for k in known),
+                cards[i].several,
+                results[i].score,
+            ),
+            reverse=True,
+        )  # estável: no empate, a ordem do Google
+        picks = same[:left] or [
+            max(fresh, key=lambda i: (pricing.allowed(product, cards[i].title), results[i].score))
+        ]
+        opened.update(cards[i].title for i in picks)
+        return picks
+
+    return choose
+
+
+def _save_price(session: Session, offer: Offer, price, price_card, in_stock, source) -> None:
+    offer.last_checked_at = utcnow()
+    offer.price_source = source or "page"
+    session.add(offer)
+    session.flush()  # id da oferta nova
+    snapshot = PriceSnapshot(
+        offer_id=offer.id, price_cash=price, price_card=price_card, in_stock=in_stock
+    )
+    offer.last_price = snapshot.price
+    session.add(snapshot)
+
+
+def _refresh_listed(session: Session, product: Product, variants: list, listed, started) -> None:
+    """Preço da lista do Google (loja e preço, sem abrir o produto: de graça) para a oferta
+    daquela loja que só tem preço pela busca e não foi atualizada agora: a de mesmo nome e mesma
+    quantidade, se for uma só."""
+    offers = [
+        o
+        for o in session.exec(
+            select(Offer).where(
+                Offer.product_id == product.id,
+                Offer.is_active,
+                col(Offer.match_status).in_(VALID_MATCH),
+            )
+        ).all()
+        if o.last_checked_at is None or o.last_checked_at < started
+    ]
+    for candidate in listed:
+        if candidate.price is None or best_match(variants, candidate).status == "rejected":
+            continue
+        shown = _compact(candidate.seller_name)
+        same = []
+        for offer in offers:
+            store = session.get(Store, offer.store_id)
+            if not store.enabled or page_readable(store.adapter):
+                continue  # lista negra; ou o monitor de 6h lê o preço na página
+            if not any(k in shown for k in _store_keys(store)):
+                continue
+            if pack_size(offer.title) != pack_size(candidate.title):
+                continue
+            if match(offer, candidate).status == "rejected":
+                continue  # 127V × 220V, outra cor… da mesma loja
+            if fuzz.token_sort_ratio(normalize(offer.title), normalize(candidate.title)) >= 90:
+                same.append(offer)
+        if len(same) == 1:
+            log.info("Preço da lista do Google para %r: %s", same[0].title, candidate.price)
+            _save_price(
+                session, same[0], candidate.price, candidate.price_card, True, candidate.source
+            )
+            offers.remove(same[0])
+
+
+def _discover(session: Session, product: Product, cards: int, new_first: bool = True) -> int:
+    started = utcnow()
     variants = names(session, product)
-    queries = search_queries(variants)
+    queries = queries_for(session, product)
+    choose = _choose(session, product, variants, cards, new_first)
     candidates: dict[str, Candidate] = {}
+    listed: list[Candidate] = []  # da lista do Google, sem link: só loja e preço
     for query in queries:
         for source, search in SOURCES.items():
             try:
-                for candidate in search(session, query):
+                for candidate in search(session, query, choose=choose):
+                    if not candidate.url:
+                        listed.append(candidate)
+                        continue
                     candidate.url = canonical_url(candidate.url)
                     candidates.setdefault(candidate.url, candidate)
             except SourceDisabled as exc:
@@ -162,16 +369,25 @@ def _discover(session: Session, product: Product) -> int:
         offer = existing.get(candidate.url)
         if offer and offer.match_status == MatchStatus.rejected:
             continue  # o usuário disse que não é o mesmo produto
+        if not pricing.allowed(product, offer.title if offer else candidate.title):
+            log.info("Fora pela trava de pack: %r", candidate.title)
+            continue  # só esconde: ligando "Aceitar packs" de novo, a oferta volta
         readable = store is not None and page_readable(store.adapter)  # loja nova: só a busca
         decided = offer is not None and offer.match_status == MatchStatus.confirmed
         result = None
         if not decided:
             result = best_match(variants, candidate)
             if result.status == "rejected":
+                log.info("Recusado %r: %s", candidate.title, ", ".join(result.reasons))
                 _reject(session, offer, result)
                 continue
-        # Faixa do Google só de um resultado que é o mesmo produto.
-        typical = typical or candidate.typical_prices
+        # Faixa do Google só de um resultado que é o mesmo produto (pack: por unidade).
+        if typical is None and candidate.typical_prices:
+            low, high = candidate.typical_prices
+            typical = (
+                pricing.unit_price(candidate.title, low),
+                pricing.unit_price(candidate.title, high),
+            )
         if decided and readable:
             continue  # confirmada e legível: o monitor de 6h cuida do preço
 
@@ -187,6 +403,7 @@ def _discover(session: Session, product: Product) -> int:
             if data is not None and not decided:
                 result = best_match(variants, data)  # com GTIN e título completo da loja
                 if result.status == "rejected":
+                    log.info("Recusado %r: %s", data.title, ", ".join(result.reasons))
                     _reject(session, offer, result)
                     continue
 
@@ -215,26 +432,24 @@ def _discover(session: Session, product: Product) -> int:
                 True,
                 candidate.source,
             )
-        if price is not None:
-            offer.last_checked_at = utcnow()
-            offer.price_source = source or "page"
-        session.add(offer)
-        session.flush()
-        if price is not None:
-            snapshot = PriceSnapshot(
-                offer_id=offer.id, price_cash=price, price_card=price_card, in_stock=in_stock
-            )
-            offer.last_price = snapshot.price
-            session.add(snapshot)
+        if price is None:
+            session.add(offer)
+        else:
+            _save_price(session, offer, price, price_card, in_stock, source)
+    session.flush()
+    _refresh_listed(session, product, variants, listed, started)
     if typical is not None:
         product.typical_price_low, product.typical_price_high = typical
         session.add(product)
     session.commit()
+    recheck(session, product)  # as que a busca não trouxe, e kit pelo preço com os preços novos
     log.info("Descoberta de %r: %d candidatos, %d ofertas novas", queries, len(candidates), added)
     return added
 
 
-def match_reasons(variants: list, offer: Offer) -> list[str]:
-    """Motivos do match para mostrar na tela de confirmação."""
-    candidate = Candidate(title=offer.title, price=None, store_domain="", url="")
-    return best_match(variants, candidate).reasons
+def match_reasons(variants: list, offer: Offer, prices: dict) -> list[str]:
+    """Motivos do match para mostrar na tela de confirmação. `prices`: pricing.unit_prices."""
+    reasons = best_match(variants, _named(offer.title)).reasons
+    if units := pricing.likely_kit(offer, prices):
+        reasons.append(f"preço de {units} unidades das outras lojas: kit sem a quantidade no nome?")
+    return reasons

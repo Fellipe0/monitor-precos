@@ -37,9 +37,9 @@
     <dl class="stats">
       <div class="stat stat-best">
         <dt class="stat-label">Menor preço</dt>
-        <dd class="stat-value">{{ best.offer.last_price|brl if best else "—" }}</dd>
+        <dd class="stat-value">{{ best.price|brl if best else "—" }}</dd>
         <dd class="stat-hint">{{ best.store.name if best else "sem oferta ainda" }}
-          {% if best %}{{ ui.deviation(best.deviation) }}{% endif %}</dd>
+          {% if best %}{{ ui.deviation(best.deviation) }}{{ ui.pack_warn(best.pack, best.offer.last_price) }}{% endif %}</dd>
       </div>
       <div class="stat">
         <dt class="stat-label">Valor médio</dt>
@@ -68,12 +68,18 @@
     <div class="hero-actions">
       <button type="button" class="btn btn-primary" hx-post="/products/{{ product.id }}/discover"
               {% if searching %}disabled{% endif %}
-              hx-confirm="Buscar ofertas agora? Gasta pelo menos 2 buscas da SerpApi ({{ serpapi_used }} de {{ serpapi_limit }} usadas neste mês).">
+              data-confirm-title="Buscar ofertas agora?" data-confirm-ok="Buscar ofertas"
+              {% if serpapi_on %}
+              hx-confirm="Gasta até 6 buscas da SerpApi. Neste mês já foram {{ serpapi_used }} de {{ serpapi_limit }}."
+              {% else %}
+              hx-confirm="A API da SerpApi está desligada: o app não procura no Google Shopping. Para ligar, clique na tag da SerpApi no menu e adicione uma chave."
+              {% endif %}>
         Buscar ofertas de novo</button>
       {% if product.status.value != "purchased" %}
         <button type="button" class="btn btn-ghost" hx-post="/products/{{ product.id }}/status"
                 hx-vals='{"status": "purchased"}'
-                hx-confirm="Marcar como comprado? O monitoramento deste produto termina.">Comprei</button>
+                data-confirm-title="Marcar como comprado?" data-confirm-ok="Comprei"
+                hx-confirm="O monitoramento deste produto termina. O histórico de preços fica.">Comprei</button>
       {% endif %}
       <form method="post" action="/products/{{ product.id }}/threshold" class="threshold">
         <label for="pct">Alertar com</label>
@@ -128,6 +134,8 @@
   <div id="link-error"></div>
   {% endif %}
 </section>
+
+{% include "partials/search_terms.html" %}
 
 {% include "partials/offers.html" %}
 

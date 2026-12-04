@@ -103,11 +103,17 @@ def chart(
 
 
 def price_changes(
-    session: Session, offers: list[Offer], stores: dict[int, Store], since: date | None
+    session: Session,
+    product: Product,
+    offers: list[Offer],
+    stores: dict[int, Store],
+    since: date | None,
 ) -> list[dict]:
-    """Só as leituras em que o preço ou o estoque mudou, por oferta (as de 6 em 6h repetem)."""
+    """Só as leituras em que o preço ou o estoque mudou, por oferta (as de 6 em 6h repetem).
+    O preço é o que a loja cobra; pack vem marcado com a quantidade."""
     rows = []
     for offer in offers:
+        pack = pricing.pack_note(offer.title)
         previous = None
         for snap in session.exec(
             select(PriceSnapshot)
@@ -123,29 +129,37 @@ def price_changes(
                 if previous is not None and previous.price != snap.price:
                     delta = ((snap.price / previous.price - 1) * 100).quantize(Decimal("0.1"))
                 rows.append({"snapshot": snap, "store": stores[offer.store_id], "offer": offer,
-                             "delta": delta})  # fmt: skip
+                             "delta": delta, "pack": pack})  # fmt: skip
             previous = snap
     rows.sort(key=lambda r: r["snapshot"].captured_at, reverse=True)
     return rows
 
 
-def _extremes(session: Session, offers: list[Offer], stores: dict[int, Store]) -> dict:
+def _extremes(
+    session: Session, product: Product, offers: list[Offer], stores: dict[int, Store]
+) -> dict:
+    """Menor e maior preço já visto, por unidade (pack de 3 = preço ÷ 3)."""
     snaps = session.exec(
         select(PriceSnapshot).where(
             col(PriceSnapshot.offer_id).in_([o.id for o in offers]), PriceSnapshot.in_stock
         )
     ).all()
     by_offer = {o.id: o for o in offers}
+    prices = [(pricing.unit_price(by_offer[s.offer_id].title, s.price), s) for s in snaps]
 
-    def pick(snap: PriceSnapshot | None) -> dict | None:
-        if snap is None:
+    def pick(found: tuple | None) -> dict | None:
+        if found is None:
             return None
-        return {"price": snap.price, "when": snap.captured_at,
+        price, snap = found
+        return {"price": price, "when": snap.captured_at,
                 "store": stores[by_offer[snap.offer_id].store_id].name}  # fmt: skip
 
+    def key(found: tuple) -> tuple:
+        return found[0], found[1].captured_at
+
     return {
-        "lowest": pick(min(snaps, key=lambda s: (s.price, s.captured_at), default=None)),
-        "highest": pick(max(snaps, key=lambda s: (s.price, s.captured_at), default=None)),
+        "lowest": pick(min(prices, key=key, default=None)),
+        "highest": pick(max(prices, key=key, default=None)),
     }
 
 
@@ -156,7 +170,8 @@ def build(session: Session, product: Product, store_id: int | None, period: str)
     stores = {s.id: s for s in session.exec(select(Store)).all()}
     offers = pricing.valid_offers(session, product.id)
     best = min((o for o in offers if o.last_price is not None),
-               key=lambda o: o.last_price, default=None)  # fmt: skip
+               key=lambda o: pricing.unit_price(o.title, o.last_price),
+               default=None)  # fmt: skip
     days = [d for d in pricing.daily_history(session, product.id)
             if since is None or d.day >= since]  # fmt: skip
     site_offers = [o for o in offers if store_id is None or o.store_id == store_id]
@@ -171,6 +186,6 @@ def build(session: Session, product: Product, store_id: int | None, period: str)
         "chart": chart(days, best, stores[best.store_id].name if best else None),
         "chart_narrow": chart(days, best, stores[best.store_id].name if best else None, "narrow"),
         "days": list(reversed(days)),
-        "changes": price_changes(session, site_offers, stores, since),
-        **_extremes(session, offers, stores),
+        "changes": price_changes(session, product, site_offers, stores, since),
+        **_extremes(session, product, offers, stores),
     }
