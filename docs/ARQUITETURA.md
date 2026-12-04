@@ -296,7 +296,10 @@ recusa abrir a página (`PageReadingBlocked`), e:
   acabou as buscas) ou 401 (chave recusada) marcam a chave como esgotada no mês e a mesma busca
   tenta a próxima. Ao cadastrar ou trocar, a chave é conferida no `account.json` (401/403
   recusa; sem rede, salva sem conferir). A migração 0006 traz a `SERPAPI_KEY` do `.env`, se
-  houver, como primeira chave; depois disso o `.env` não é mais lido para isso.
+  houver, como primeira chave; depois disso o `.env` não é mais lido para isso. Sem nenhuma
+  chave, toda página abre a modal obrigatória `#serpapi-required-modal` (sem botão de fechar,
+  Esc e clique fora não fecham); ela posta em `POST /serpapi/required`, que salva a chave e
+  responde `HX-Refresh: true`.
 - **Orçamento:** plano grátis de 250 buscas/mês por conta; o app para em
   `SERPAPI_MONTHLY_LIMIT` (240) em cada chave, e o limite do mês é a soma das chaves.
   Cada descoberta gasta 1 busca (shopping) mais 1 por produto aberto (immersive): até 6 no

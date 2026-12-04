@@ -88,6 +88,14 @@
   <div class="modal-box" id="keys-body"></div>
 </dialog>
 
+{# Sem nenhuma chave: modal obrigatória, abre sozinha e só sai quando uma chave é salva. #}
+{% if not serpapi_on %}
+<dialog class="modal" id="serpapi-required-modal" data-open-on-load
+        aria-labelledby="required-title" aria-describedby="required-text">
+  <div class="modal-box" id="required-body">{% include "partials/serpapi_required.html" %}</div>
+</dialog>
+{% endif %}
+
 <script>
 (() => {
   const confirmModal = document.getElementById("confirm-modal");
@@ -122,6 +130,13 @@
   // Mudou chave: ao fechar a modal a página recarrega (menu, cota e vagas mudam junto).
   document.body.addEventListener("serpapi-keys-changed", () => { keysChanged = true; });
   keysModal.addEventListener("close", () => { if (keysChanged) location.reload(); });
+
+  // Modal obrigatória: Esc não fecha e clique fora não fecha. Salvar a chave recarrega a página.
+  const requiredModal = document.getElementById("serpapi-required-modal");
+  if (requiredModal) {
+    requiredModal.addEventListener("cancel", (e) => e.preventDefault());
+    requiredModal.showModal();
+  }
 })();
 </script>
 </body>

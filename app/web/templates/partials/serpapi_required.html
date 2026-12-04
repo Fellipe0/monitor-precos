@@ -1,0 +1,20 @@
+{% import "partials/ui.html" as ui with context %}
+{# Conteúdo da modal que exige a primeira chave da SerpApi. Não tem botão de fechar. #}
+<h2 class="modal-title" id="required-title">Cadastre sua chave da SerpApi</h2>
+<p class="modal-text" id="required-text">O app usa a SerpApi para achar o mesmo produto em outras lojas.
+  Crie uma conta grátis (250 buscas por mês), copie a chave no painel da conta e cole aqui.</p>
+<p class="required-link">
+  <a class="btn btn-ghost" href="https://serpapi.com" target="_blank" rel="noopener noreferrer">Abrir a SerpApi ↗</a>
+</p>
+<form class="key-add" hx-post="/serpapi/required" hx-target="#required-body"
+      hx-disabled-elt="find button" hx-indicator="#key-checking-required">
+  <label for="key-required" class="key-add-label">Chave da SerpApi</label>
+  <div class="add-form">
+    <input id="key-required" name="key" type="text" required autocomplete="off" spellcheck="false"
+           placeholder="Cole a chave da sua conta na SerpApi" autofocus>
+    <button type="submit" class="btn btn-primary">Salvar chave</button>
+  </div>
+  {{ ui.spinner("key-checking-required", "Conferindo a chave…") }}
+  {% if error %}{{ ui.error_box(error) }}{% endif %}
+  <p class="hint">O app confere a chave sem gastar busca.</p>
+</form>

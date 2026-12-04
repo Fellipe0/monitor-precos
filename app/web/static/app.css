@@ -684,6 +684,12 @@ tr.inactive td { color: var(--muted); }
 .key-add-label { display: block; margin-bottom: var(--s2); font-weight: 600; }
 .key-add .error { margin: var(--s2) 0 0; }
 
+/* Modal que exige a primeira chave: o app fica desfocado atrás dela. */
+#serpapi-required-modal::backdrop {
+  background: rgb(10 12 16 / 0.4); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.required-link { margin: 0 0 var(--s4); }
+
 @media (min-width: 560px) {
   .modal { width: min(30rem, 100% - 2 * var(--s5)); margin: auto; border-radius: var(--radius); }
   #keys-modal { width: min(36rem, 100% - 2 * var(--s5)); }

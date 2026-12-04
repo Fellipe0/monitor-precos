@@ -684,6 +684,20 @@ def add_serpapi_key(request: Request, key: str = Form(""), session: Session = De
     return _keys_changed(_keys_panel(request, session, notice=_saved(checked, "Chave adicionada.")))
 
 
+@router.post("/serpapi/required")
+def add_required_serpapi_key(
+    request: Request, key: str = Form(""), session: Session = Depends(get_session)
+):
+    """Primeira chave, pela modal obrigatória. Deu certo: a página inteira recarrega sem a modal."""
+    try:
+        serpapi_shopping.add_key(session, key)
+    except InvalidKeyError as exc:
+        return templates.TemplateResponse(
+            request, "partials/serpapi_required.html", {"error": str(exc)}
+        )
+    return Response(headers={"HX-Refresh": "true"})
+
+
 @router.post("/serpapi/keys/{key_id}")
 def replace_serpapi_key(
     request: Request, key_id: int, key: str = Form(""), session: Session = Depends(get_session)
