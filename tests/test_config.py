@@ -33,7 +33,7 @@ def test_user_data_dir_mac_and_linux_default(monkeypatch, tmp_path):
 
 
 def test_in_container_looks_for_dockerenv(monkeypatch):
-    monkeypatch.setattr(config.Path, "exists", lambda self: str(self) == "/.dockerenv")
+    monkeypatch.setattr(config.Path, "exists", lambda self: self.as_posix() == "/.dockerenv")
     assert config._in_container()
 
 
