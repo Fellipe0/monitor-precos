@@ -278,7 +278,7 @@ def test_blocked_store_is_not_consulted(session, found, pages):
     assert session.exec(select(Offer)).all() == [] and pages == []
 
 
-def test_pack_enters_by_unit_price_unless_locked(session, found, pages):
+def test_lock_blocks_new_packs_but_keeps_saved_ones(session, found, pages):
     product = make_product(session, title=TITLE, brand="Electrolux", allow_packs=False)
     found.append(Candidate(
         title=f"{TITLE} Kit 2", price=Decimal("3000.00"), store_domain="magazineluiza.com.br",
@@ -295,6 +295,17 @@ def test_pack_enters_by_unit_price_unless_locked(session, found, pages):
     assert (product.typical_price_low, product.typical_price_high) == (
         Decimal("1400.00"), Decimal("1600.00"),
     )  # fmt: skip
+
+    product.allow_packs = False  # o pack já salvo continua; pack de outra loja não entra
+    session.commit()
+    found[0].price = Decimal("2800.00")
+    found.append(Candidate(
+        title=f"{TITLE} Kit 2", price=Decimal("2900.00"), store_domain="kabum.com.br",
+        url=KABUM, source="serpapi",
+    ))  # fmt: skip
+    discovery.discover(session, product.id)
+    assert [o.url for o in session.exec(select(Offer)).all()] == [MAGALU]
+    assert offer_at(session, MAGALU).last_price == Decimal("2800.00")
 
 
 def card(title, source="Loja", several=False):

@@ -203,13 +203,13 @@ def test_pack_alerts_by_unit_price_and_says_what_to_buy(session, product, notifi
     assert session.exec(select(Alert)).one().price == Decimal("950.00")
 
 
-def test_locked_product_ignores_packs(session, product, notified, monkeypatch):
-    product.allow_packs = False
+def test_locked_product_keeps_checking_saved_packs(session, product, notified, monkeypatch):
+    product.allow_packs = False  # só barra pack novo na busca
     session.commit()
     make_offer(session, product, "kabum", "3000.00", title=f"{product.title} Pack com 3")
-    page = Page("1500.00")
+    page = Page("1500.00")  # 500 por unidade
     monkeypatch.setattr(monitor, "load_product", page)
-    assert run(session, product, notified) == 0 and page.calls == 0
+    assert run(session, product, notified) == 1 and page.calls == 1
 
 
 def test_offer_that_no_longer_matches_does_not_alert(session, notified, monkeypatch):

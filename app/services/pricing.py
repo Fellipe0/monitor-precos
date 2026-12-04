@@ -60,15 +60,15 @@ def pack_note(title: str) -> int | None:
 
 
 def allowed(product: Product, title: str) -> bool:
-    """Com "Aceitar packs" desligado ("Só unidade"), só conta anúncio de 1 unidade."""
+    """Com "Aceitar packs" desmarcado, a busca só traz anúncio de 1 unidade (pack já salvo
+    continua sendo monitorado)."""
     return product.allow_packs or pack_size(title) == 1
 
 
 def valid_offers(session: Session, product_id: int) -> list[Offer]:
-    """Ofertas que contam: mesmo produto, ativas, novas, de loja fora da lista negra e, com
-    "Aceitar packs" desligado, só as de 1 unidade."""
-    product = session.get(Product, product_id)
-    offers = session.exec(
+    """Ofertas que contam: mesmo produto, ativas, novas, de loja fora da lista negra. Pack
+    conta pelo preço por unidade, com "Aceitar packs" marcado ou não."""
+    return session.exec(
         select(Offer)
         .join(Store, col(Store.id) == Offer.store_id)
         .where(
@@ -79,7 +79,6 @@ def valid_offers(session: Session, product_id: int) -> list[Offer]:
             Store.enabled,
         )
     ).all()
-    return [o for o in offers if product is None or allowed(product, o.title)]
 
 
 def unit_prices(session: Session, product_id: int) -> dict[int, Decimal]:

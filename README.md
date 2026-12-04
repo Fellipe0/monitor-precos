@@ -78,10 +78,13 @@ ou escuro do Windows.
 - **Busca que não acha o produto:** em "Termos da busca", na página do produto, clique no × dos
   termos que atrapalham (cor, voltagem, palavras soltas). Eles ficam fora também quando um
   link novo refaz a busca, e dá para devolvê-los com um clique.
-- **Pack e kit:** produto novo fica em "Só unidade": só anúncio de 1 unidade conta. Para aceitar
-  pack, ligue "Aceitar packs" na lista de ofertas dele: "Pack com 3" passa a contar pelo preço
-  por unidade, com o aviso de que a compra de 3 é obrigatória. Anúncio com preço de 2 a 4
-  unidades e sem a quantidade no nome fica esperando você confirmar.
+- **Pack e kit:** produto novo vem com "Aceitar packs" desmarcado: a busca só traz anúncio de 1
+  unidade. Marque a caixa na lista de ofertas dele para a busca trazer pack também: "Pack com 3"
+  conta pelo preço por unidade, com o aviso de que a compra de 3 é obrigatória. Desmarcar de
+  novo só para de trazer pack novo; os que já estão continuam sendo monitorados. Anúncio com
+  preço de 2 a 4 unidades e sem a quantidade no nome fica esperando você confirmar.
+- **Oferta para confirmar:** o card do produto fica com borda e bolinha amarelas. Abra o
+  produto e responda "É o mesmo" ou "Não é" em "Confirme se esse produto coincide".
 
 ## Instalação no Windows
 

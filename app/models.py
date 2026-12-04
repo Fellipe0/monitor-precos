@@ -89,9 +89,10 @@ class Product(SQLModel, table=True):
     # Termos que a pessoa tirou da busca na página do produto, um por linha (minúsculas, sem
     # acento). A busca é sempre a automática pelos links, sem esses termos.
     search_removed: str | None = None
-    # Ofertas em pack/kit contam, pelo preço por unidade. Desligado ("Só unidade", o padrão do
-    # produto novo): só anúncio de 1 unidade. O "1" do banco é da migração 0009: os produtos que
-    # já existiam continuaram aceitando packs.
+    # Marcado: a busca também traz ofertas em pack/kit. Desmarcado (o padrão do produto novo):
+    # só traz anúncio de 1 unidade; o pack já salvo continua sendo monitorado. Pack sempre conta
+    # pelo preço por unidade. O "1" do banco é da migração 0009: os produtos que já existiam
+    # continuaram aceitando packs.
     allow_packs: bool = Field(default=False, sa_column_kwargs={"server_default": "1"})
 
 

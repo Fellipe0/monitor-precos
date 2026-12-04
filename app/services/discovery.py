@@ -369,9 +369,9 @@ def _discover(session: Session, product: Product, cards: int, new_first: bool = 
         offer = existing.get(candidate.url)
         if offer and offer.match_status == MatchStatus.rejected:
             continue  # o usuário disse que não é o mesmo produto
-        if not pricing.allowed(product, offer.title if offer else candidate.title):
+        if offer is None and not pricing.allowed(product, candidate.title):
             log.info("Fora pela trava de pack: %r", candidate.title)
-            continue  # só esconde: ligando "Aceitar packs" de novo, a oferta volta
+            continue  # pack novo não entra; o já salvo continua sendo monitorado
         readable = store is not None and page_readable(store.adapter)  # loja nova: só a busca
         decided = offer is not None and offer.match_status == MatchStatus.confirmed
         result = None

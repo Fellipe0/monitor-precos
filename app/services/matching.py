@@ -157,7 +157,7 @@ def _conflicts(a: dict, b: dict) -> list[str]:
             mine, theirs = ("/".join(sorted(n)) for n in (a["counts"][word], numbers))
             reasons.append(f"número diferente ({mine} × {theirs} {word})")
     # Quantidade (pack/kit) não é outro produto: o preço é comparado por unidade
-    # (pricing.unit_price) e a trava "Aceitar packs" do produto recusa na descoberta.
+    # (pricing.unit_price) e, com "Aceitar packs" desmarcado, a descoberta não traz pack novo.
     if a["used"] != b["used"]:
         reasons.append("usado/recondicionado")
     return reasons

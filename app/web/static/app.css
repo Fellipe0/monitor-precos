@@ -23,6 +23,7 @@
   --on-badge: #ffffff;
   --warn: #8a5a00;
   --warn-bg: #fff6dd;
+  --attention: #eab308; /* amarelo do produto com oferta para confirmar */
   --error-bg: #fdeaea;
   --flash-bg: #e9effd;
   --series-1: #2a78d6;
@@ -81,6 +82,7 @@
     --on-badge: #0e1014;
     --warn: #fbbf24;
     --warn-bg: #2f2612;
+    --attention: #fbbf24;
     --error-bg: #3a1a1a;
     --flash-bg: #18223a;
     --series-1: #3987e5;
@@ -356,6 +358,13 @@ input:hover, select:hover { border-color: var(--muted); }
   transition: box-shadow 0.15s, border-color 0.15s;
 }
 .row-card:hover { box-shadow: var(--shadow-hover); border-color: var(--border-strong); }
+/* Oferta esperando "É o mesmo / Não é": borda e bolinha amarelas, a bolinha meio para fora. */
+.row-card.has-pending { border-color: var(--attention); }
+.pending-dot {
+  position: absolute; top: -6px; right: -6px; z-index: 2;
+  width: 14px; height: 14px; border-radius: 50%;
+  background: var(--attention); box-shadow: 0 0 0 3px var(--bg);
+}
 .row-card > .thumb { grid-area: thumb; width: 56px; height: 56px; }
 .row-info { grid-area: info; align-self: center; min-width: 0; }
 .row-info h3 {
@@ -471,6 +480,14 @@ input:hover, select:hover { border-color: var(--muted); }
 .switch[aria-checked="true"] .switch-track { background: var(--down); }
 .switch[aria-checked="true"] .switch-thumb { transform: translateX(16px); }
 .switch-label { min-width: 6.3rem; text-align: left; }
+
+/* Caixa de marcar ("Aceitar packs") */
+.check {
+  display: inline-flex; align-items: center; gap: var(--s2); min-height: 40px; padding: 0 0.35rem;
+  color: var(--muted); font-size: var(--fs-sm); font-weight: 600; cursor: pointer;
+}
+.check input { width: 18px; height: 18px; margin: 0; accent-color: var(--down); cursor: pointer; }
+.check:has(input:checked) { color: var(--down); }
 
 /* ---------- Página do produto ---------- */
 .back {
