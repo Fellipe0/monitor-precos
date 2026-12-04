@@ -22,8 +22,12 @@ for _ in $(seq 120); do
   curl -fsS "$URL/health" >/dev/null 2>&1 && break
   sleep 1
 done
-curl -fsS "$URL/health" | grep -q '"status":"ok"' || fail "/health não respondeu ok"
-curl -fsS "$URL/" | grep -q "Price Monitor" || fail "página inicial não abriu"
+# Resposta inteira numa variável antes do grep: com `curl | grep -q`, o grep sai ao achar o texto,
+# o curl falha ao escrever o resto ("Failed writing body") e o pipefail derruba o teste.
+health="$(curl -fsS "$URL/health")" || fail "/health não respondeu"
+grep -q '"status":"ok"' <<<"$health" || fail "/health não respondeu ok"
+home="$(curl -fsS "$URL/")" || fail "página inicial não respondeu"
+grep -q "Price Monitor" <<<"$home" || fail "página inicial não abriu"
 
 for _ in $(seq 300); do
   grep -q "Chromium pronto" "$LOG" 2>/dev/null && break

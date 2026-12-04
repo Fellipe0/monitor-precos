@@ -28,7 +28,7 @@ dependencies = [
 price-monitor = "app.main:run"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = ["pytest>=8", "pytest-cov>=7.1", "ruff>=0.6"]
 # Instaladores (packaging/): o PyInstaller e o Pillow, que converte o ícone para o Mac.
 build = ["pyinstaller>=6.11", "pillow>=11"]
 # Janela do app no Linux: Qt dentro do instalador (só a build do .deb instala este grupo).
@@ -43,6 +43,18 @@ packages = ["app"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Marcador com erro de digitação falha em vez de ser ignorado.
+addopts = "--strict-markers"
+
+[tool.coverage.run]
+source = ["app"]
+omit = ["app/__main__.py"]
+
+[tool.coverage.report]
+# Piso da cobertura (uv run pytest --cov): código novo chega com teste, então não cai.
+fail_under = 95
+show_missing = true
+skip_covered = true
 
 [tool.ruff]
 line-length = 100
