@@ -1,6 +1,10 @@
 {% set p = card.product %}
 {% set on = p.status.value == "monitoring" %}
-<article class="row-card {{ '' if on else 'is-off' }}">
+<article class="row-card {{ '' if on else 'is-off' }} {{ 'has-pending' if card.pending }}">
+  {% if card.pending %}
+    {% set to_confirm = card.pending ~ (" oferta para confirmar" if card.pending == 1 else " ofertas para confirmar") %}
+    <span class="pending-dot" title="{{ to_confirm }}"><span class="sr-only">{{ to_confirm }}</span></span>
+  {% endif %}
   <div class="thumb">
     {% if p.image_url %}
       <img src="{{ p.image_url }}" alt="" loading="lazy" referrerpolicy="no-referrer">

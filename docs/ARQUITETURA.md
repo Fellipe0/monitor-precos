@@ -57,7 +57,7 @@ products        id, title, brand, model, gtin, image_url, source_url,
                 typical_price_low, typical_price_high (faixa do Google),
                 alert_threshold_pct (padrão 5), created_at, purchased_at, trashed_at,
                 search_removed (termos tirados da busca, um por linha),
-                allow_packs (trava "Aceitar packs"; produto novo: desligada)
+                allow_packs (caixa "Aceitar packs"; produto novo: desmarcada)
 offers          id, product_id, store_id, url (única por produto), title, seller_name,
                 condition (new | used | refurbished),
                 match_status (auto | pending | confirmed | rejected),
@@ -216,6 +216,9 @@ redescoberta) e `ml_token.json` (refresh token atual do Mercado Livre).
    Kit sem a quantidade no nome (`pricing.likely_kit`): preço de 1,5 a 4,2 vezes a mediana do
    preço por unidade das outras lojas (precisa de 3) fica `pending`, e a tela de confirmação diz
    "preço de N unidades das outras lojas" (N arredondado contando ~10% de desconto do kit).
+7. Enquanto o produto tem oferta `pending` de loja fora da lista negra, o card dele na lista
+   fica com borda e bolinha amarelas, e a tela do produto pede "Confirme se esse produto
+   coincide" ("É o mesmo" → `confirmed`, "Não é" → `rejected`).
 
 **Pack e kit** (`matching.pack_size`, `pricing.unit_price`): a quantidade sai do nome do anúncio
 ("Pack com 3 Unidades", "Kit 2", "3 unidades", "2-Pack"; "pack"/"kit" sem número = quantidade
@@ -223,10 +226,11 @@ não informada, preço sem divisão; "5 peças" é um jogo só). O preço guarda
 cobra; menor preço, valor médio, alerta, gráfico e a faixa do Google usam o preço por unidade
 (pack de 3 = preço ÷ 3), também quando o próprio produto é um pack. A oferta em pack mostra
 "Pack com N: compra de N unidades obrigatória" e o total; o aviso do Windows também. A tabela
-"Por site" do histórico mostra o preço cobrado, com a quantidade marcada. Com a trava "Aceitar
-packs" desligada ("Só unidade", `products.allow_packs`, o padrão do produto novo), só conta
-anúncio de 1 unidade: o pack não é salvo na descoberta, some das telas, da média e do alerta,
-e nada é apagado (religando, volta). Para chegar às lojas, a busca abre os produtos da lista do Google Shopping que passam
+"Por site" do histórico mostra o preço cobrado, com a quantidade marcada. Com a caixa "Aceitar
+packs" desmarcada (`products.allow_packs`, o padrão do produto novo), a descoberta não salva
+pack novo nem abre produto em pack do Google Shopping; o pack já salvo continua sendo
+monitorado e contando (tela, média e alerta). Pack já salvo de loja que só tem preço pelo
+Google é atualizado só pelo preço da lista do Google, que não gasta busca. Para chegar às lojas, a busca abre os produtos da lista do Google Shopping que passam
 na comparação pelo nome e a trava aceita, kit ou não (`discovery._choose`): até 5 no
 cadastro, ao adicionar link e no botão (`CARDS_FULL`) e 1 na busca semanal
 (`CARDS_WEEKLY`), somando todas as buscas da descoberta. Primeiro os de loja que o produto

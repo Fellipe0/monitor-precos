@@ -59,8 +59,8 @@ MESSAGES = {
     "link_removed": "Link removido.",
     "searching": "Buscando ofertas nas lojas… pode levar um minuto.",
     "already_searching": "A busca de ofertas deste produto já está rodando.",
-    "packs_on": "Packs aceitos: entram pelo preço por unidade.",
-    "packs_off": "Só unidade: as ofertas em pack ficam de fora (nada foi apagado).",
+    "packs_on": "Packs aceitos: a busca também traz ofertas em pack, pelo preço por unidade.",
+    "packs_off": "A busca não traz mais pack novo. Os que já estão continuam sendo monitorados.",
 }
 STATUS_LABELS = {
     ProductStatus.monitoring: "Monitorando",
@@ -149,9 +149,18 @@ def _card(session: Session, product: Product, stores: dict[int, Store]) -> dict:
             Store.enabled,
         )
     ).all()
-    offers = [o for o in offers if pricing.allowed(product, o.title)]
     prices = {o.id: pricing.unit_price(o.title, o.last_price) for o in offers}
     best = min(offers, key=lambda o: prices[o.id], default=None)
+    pending = session.exec(  # as mesmas da caixa "Confirme" da tela do produto
+        select(func.count())
+        .select_from(Offer)
+        .join(Store, col(Store.id) == Offer.store_id)
+        .where(
+            Offer.product_id == product.id,
+            Offer.match_status == MatchStatus.pending,
+            Store.enabled,
+        )
+    ).one()
     return {
         "product": product,
         "best": best,
@@ -162,6 +171,7 @@ def _card(session: Session, product: Product, stores: dict[int, Store]) -> dict:
         "last_checked": max((o.last_checked_at for o in offers if o.last_checked_at), default=None),
         "searching": discovery.is_running(product.id),
         "days_left": products.days_left(product),
+        "pending": pending,
     }
 
 
@@ -328,8 +338,6 @@ def _product_context(session: Session, product: Product) -> dict:
         for o in session.exec(select(Offer).where(Offer.product_id == product.id)).all()
         if stores[o.store_id].enabled
     ]
-    hidden_packs = sum(not pricing.allowed(product, o.title) for o in offers)
-    offers = [o for o in offers if pricing.allowed(product, o.title)]  # trava de pack
     rows = []
     for offer in offers:
         if offer.match_status in (MatchStatus.rejected, MatchStatus.pending):
@@ -375,7 +383,6 @@ def _product_context(session: Session, product: Product) -> dict:
         "stores": stores,
         "searching": discovery.is_running(product.id),
         "best": next((r for r in rows if r["offer"].is_active and r["price"]), None),
-        "hidden_packs": hidden_packs,
         "days_left": products.days_left(product),
         "links": variants[1:],
     }
@@ -704,8 +711,8 @@ def set_allow_packs(
     allow: bool = Form(...),
     session: Session = Depends(get_session),
 ):
-    """Trava de pack: aceitar (pelo preço por unidade) ou só anúncio de 1 unidade. Não
-    apaga nem recusa oferta; o valor médio é refeito com as que passam a contar."""
+    """Caixa "Aceitar packs": a busca também traz pack ou só anúncio de 1 unidade. Não mexe
+    nas ofertas já salvas."""
     product = _product_or_404(session, product_id)
     product.allow_packs = allow
     session.add(product)

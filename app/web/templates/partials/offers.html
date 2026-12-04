@@ -10,7 +10,7 @@
 
   {% if pending %}
   <section class="panel pending">
-    <h2>Confirme estas ofertas</h2>
+    <h2>{{ "Confirme se esse produto coincide" if pending|length == 1 else "Confirme se esses produtos coincidem" }}</h2>
     <p class="note">Achei produtos parecidos, mas não tenho certeza de que são o mesmo.</p>
     {% for item in pending %}
     <div class="pending-item">
@@ -35,12 +35,8 @@
   <section class="panel">
     <div class="offers-head">
       <h2>Ofertas <span class="muted small">do menor para o maior preço, pagando parcelado{% if rows|selectattr("pack")|list %}; pack pelo preço por unidade{% endif %}</span></h2>
-      {% if product.status.value != "trashed" %}{{ ui.packs_switch(product) }}{% endif %}
+      {% if product.status.value != "trashed" %}{{ ui.packs_check(product) }}{% endif %}
     </div>
-    {% if hidden_packs %}
-      <p class="note">{{ hidden_packs }} {{ "oferta em pack ou kit está escondida" if hidden_packs == 1 else "ofertas em pack ou kit estão escondidas" }}
-        porque este produto está em "Só unidade".</p>
-    {% endif %}
     {% if rows %}
     <div class="table-wrap">
     <table class="table-stack">

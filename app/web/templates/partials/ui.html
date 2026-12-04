@@ -55,14 +55,14 @@
   {%- endif -%}
 {%- endmacro %}
 
-{# Trava de pack do produto: ligada, pack conta pelo preço por unidade. #}
-{% macro packs_switch(p) -%}
-  <button type="button" class="switch" role="switch" aria-checked="{{ 'true' if p.allow_packs else 'false' }}"
-          aria-label="Aceitar ofertas em pack ou kit"
-          hx-post="/products/{{ p.id }}/packs" hx-vals='{"allow": "{{ 'false' if p.allow_packs else 'true' }}"}'>
-    <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-    <span class="switch-label">{{ "Aceitar packs" if p.allow_packs else "Só unidade" }}</span>
-  </button>
+{# Caixa "Aceitar packs": marcada, a busca também traz pack; desmarcada, não traz pack novo
+   (o já salvo continua sendo monitorado). #}
+{% macro packs_check(p) -%}
+  <label class="check" title="Desmarcado: a busca não traz pack novo; os que já estão continuam sendo monitorados.">
+    <input type="checkbox" {{ "checked" if p.allow_packs }}
+           hx-post="/products/{{ p.id }}/packs" hx-vals='{"allow": "{{ 'false' if p.allow_packs else 'true' }}"}'>
+    Aceitar packs
+  </label>
 {%- endmacro %}
 
 {# Ícones (traço de 1.8, como os demais). #}

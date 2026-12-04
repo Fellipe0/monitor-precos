@@ -108,15 +108,15 @@ def test_no_data_means_no_reference(session):
     assert product.reference_updated_at is not None
 
 
-def test_pack_counts_by_unit_price_unless_locked(session):
+def test_pack_counts_by_unit_price_locked_or_not(session):
     product = make_product(session, title="Roteador Deco BE22", allow_packs=True)
     make_offer(session, product, "kabum", "1000.00")
     make_offer(session, product, "amazon", "2400.00", title="Roteador Deco BE22 Pack com 3")
     assert compute_reference(session, product.id) == Decimal("900.00")  # (1000 + 800) / 2
-    product.allow_packs = False
+    product.allow_packs = False  # só barra pack novo na busca: o já salvo continua contando
     session.commit()
-    assert compute_reference(session, product.id) == Decimal("1000.00")
-    assert len(pricing.valid_offers(session, product.id)) == 1
+    assert compute_reference(session, product.id) == Decimal("900.00")
+    assert len(pricing.valid_offers(session, product.id)) == 2
 
 
 def test_product_sold_as_pack_is_also_compared_by_unit(session):
@@ -125,9 +125,9 @@ def test_product_sold_as_pack_is_also_compared_by_unit(session):
     make_offer(session, product, "amazon", "1000.00", title="Roteador Deco BE22")
     assert compute_reference(session, product.id) == Decimal("900.00")  # (800 + 1000) / 2
     assert pricing.pack_note(product.title) == 3 and pricing.pack_note("Roteador Deco BE22") is None
-    product.allow_packs = False  # "Só unidade": o pack de origem também sai
+    product.allow_packs = False  # o pack de origem continua contando
     session.commit()
-    assert compute_reference(session, product.id) == Decimal("1000.00")
+    assert compute_reference(session, product.id) == Decimal("900.00")
 
 
 def test_expensive_store_does_not_pull_the_day(session):

@@ -63,8 +63,6 @@ def should_alert(
         return False
     if offer.match_status not in VALID_MATCH or not snapshot.in_stock:
         return False
-    if not pricing.allowed(product, offer.title):
-        return False  # pack com "Aceitar packs" desligado
     price = pricing.unit_price(offer.title, snapshot.price)  # pack: por unidade
     limit = product.reference_price * (1 - product.alert_threshold_pct / Decimal(100))
     if price > limit:
@@ -97,8 +95,6 @@ def check_product(session: Session, product_id: int, notify=None) -> int:
     checked = []
     for offer in offers:
         store = session.get(Store, offer.store_id)
-        if not pricing.allowed(product, offer.title):
-            continue  # pack com "Aceitar packs" desligado: não conta
         if not store.enabled or not page_readable(store.adapter):
             continue  # lista negra; ou loja que bloqueia: o preço vem da redescoberta semanal
         snapshot = _check_offer(session, offer, store)

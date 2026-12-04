@@ -502,19 +502,35 @@ def test_serpapi_tag_manages_keys(client, session, monkeypatch):
     assert "Chave removida" in removed.text and "Nenhuma chave ainda" in removed.text
 
 
-def test_pack_offer_shows_unit_price_and_can_be_locked_out(client, session):
+def test_pack_offer_shows_unit_price_and_stays_when_locked(client, session):
     product = make_product(session, title="Roteador Deco BE22", allow_packs=True)
     make_offer(session, product, "kabum", "1000.00")
     make_offer(session, product, "amazon", "2400.00", title="Roteador Deco BE22 Pack com 3")
     page = client.get(f"/products/{product.id}").text
     assert "Pack com 3: compra de 3 unidades obrigatória" in page and brl(Decimal(800)) in page
     assert "pack pelo preço por unidade" in page and "Aceitar packs" in page
+    assert 'type="checkbox" checked' in page
 
     locked = client.post(
         f"/products/{product.id}/packs", data={"allow": "false"}, headers={"HX-Request": "true"}
     )
     assert locked.headers["HX-Redirect"].endswith("msg=packs_off")
     page = client.get(f"/products/{product.id}").text
-    assert "Pack com 3" not in page and "1 oferta em pack ou kit está escondida" in page
+    assert "Pack com 3: compra de 3 unidades obrigatória" in page  # o já salvo fica
+    assert 'type="checkbox" checked' not in page
     session.refresh(product)
-    assert product.reference_price == Decimal("1000.00")
+    assert product.reference_price == Decimal("900.00")
+
+
+def test_card_marks_product_with_offer_to_confirm(client, session):
+    waiting = make_product(session, title="Roteador Deco BE22")
+    make_offer(session, waiting, "kabum", "500.00")
+    make_offer(session, waiting, "amazon", "1300.00", status=MatchStatus.pending)
+    calm = make_product(session, title="Cooktop Electrolux IE60P")
+    make_offer(session, calm, "kabum", "2000.00")
+
+    home = client.get("/").text
+    assert home.count("has-pending") == 1 and home.count('class="pending-dot"') == 1
+    assert "1 oferta para confirmar" in home
+    page = client.get(f"/products/{waiting.id}").text
+    assert "Confirme se esse produto coincide" in page
