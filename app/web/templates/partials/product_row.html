@@ -23,7 +23,7 @@
   <div class="row-stats">
   <div class="stat stat-best">
     <span class="stat-label">Menor preço</span>
-    <span class="stat-value">{{ card.best.last_price|brl if card.best else "—" }}</span>
+    <span class="stat-value">{{ card.best_price|brl if card.best else "—" }}</span>
     <span class="stat-hint">{{ card.best_store or "sem oferta ainda" }} {{ ui.deviation(card.deviation) }}</span>
   </div>
 

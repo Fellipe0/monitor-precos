@@ -55,7 +55,9 @@ products        id, title, brand, model, gtin, image_url, source_url,
                 status (monitoring | paused | purchased | trashed),
                 reference_price (valor médio), reference_updated_at,
                 typical_price_low, typical_price_high (faixa do Google),
-                alert_threshold_pct (padrão 5), created_at, purchased_at, trashed_at
+                alert_threshold_pct (padrão 5), created_at, purchased_at, trashed_at,
+                search_removed (termos tirados da busca, um por linha),
+                allow_packs (trava "Aceitar packs"; produto novo: desligada)
 offers          id, product_id, store_id, url (única por produto), title, seller_name,
                 condition (new | used | refurbished),
                 match_status (auto | pending | confirmed | rejected),
@@ -64,6 +66,7 @@ offers          id, product_id, store_id, url (única por produto), title, selle
 price_snapshots id, offer_id, price_cash, price_card, in_stock, captured_at
 alerts          id, product_id, offer_id, price, reference_price, sent_at
 api_usage       id, provider, year_month, count   (único por provider + mês)
+serpapi_keys    id, key (única), created_at   (ordem de uso = ordem do id)
 ```
 
 `offers.consecutive_failures` e `offers.price_source` não estavam no desenho original. O
@@ -76,9 +79,10 @@ Ciclo de vida (`app/services/products.py`):
   de cada grupo, o maior desconto sobre o valor médio primeiro.
 - O switch do card liga/pausa o monitoramento com um clique (`POST /products/{id}/status` com
   `back=list`, que devolve só a lista).
-- No máximo 25 produtos em `monitoring` (`MAX_MONITORING`), para caber no plano grátis da
-  SerpApi (~9 buscas por produto por mês). Pausar, marcar como comprado ou mandar para a
-  lixeira abre vaga. Cadastrar ou ligar com 25 monitorados é recusado (`msg=full`).
+- No máximo 23 produtos em `monitoring` por chave da SerpApi (`MONITORING_PER_KEY`;
+  `max_monitoring` conta as chaves, mínimo de uma), para caber no plano grátis da SerpApi
+  (~9 buscas por produto por mês, mais até 6 no mês do cadastro). Pausar, marcar como comprado ou mandar para a
+  lixeira abre vaga. Cadastrar ou ligar com todas as vagas ocupadas é recusado (`msg=full`).
 - Lixeira (`/trash`): o produto deixa de ser monitorado e é apagado de vez 30 dias depois
   (`purge_expired`, ao abrir o app e uma vez por dia). Restaurar volta como pausado. "Apagar
   agora" (`POST /products/{id}/delete`) só vale para o que está na lixeira e não enquanto a
@@ -88,11 +92,22 @@ Ciclo de vida (`app/services/products.py`):
 Links extras (`product_links`, painel "Links deste produto"): outro link do mesmo produto
 (outra loja, site do fabricante). O app lê a página e guarda o nome, a marca, o modelo e o GTIN
 dela. A descoberta faz uma busca só, com as palavras que todos os nomes têm em comum, na ordem
-do nome mais curto, mais a marca (`search_queries`). Se sobrarem menos de 4 palavras em comum,
-ou os nomes tiverem números/medidas e nenhum ficar, a busca seria genérica: aí busca cada nome
-(cada um gasta 2 buscas da SerpApi). Uma oferta vale se bater com qualquer um dos nomes
+do nome mais curto, mais as palavras da marca que faltarem (`search_queries`). Os termos saem
+em minúsculas, sem acento, com hífen virando espaço e cada palavra uma vez. Se sobrarem menos
+de 4 palavras em comum, ou os nomes tiverem números/medidas e nenhum ficar, a busca seria
+genérica: aí busca cada nome
+(cada um gasta 1 busca da SerpApi a mais). Uma oferta vale se bater com qualquer um dos nomes
 (`best_match`). O link entra
 também como oferta confirmada (site novo vira loja lida direto). Oferta salva que deixa de bater na comparação vira `rejected`.
+
+Termos da busca (painel "Termos da busca" na página do produto): mostra as buscas que a
+descoberta vai fazer, uma lista de palavras por busca. A busca é sempre a automática pelos
+links (`search_queries`); a pessoa só tira termos com um clique (o último não sai) e pode
+devolvê-los. Os tirados ficam em `products.search_removed` (minúsculas, sem acento) e saem de
+todas as buscas (`discovery.queries_for`), também quando um link novo refaz a automática. Se
+uma busca ficar vazia ela é pulada; se todas ficarem, vale a automática. Tirar termo não busca
+nada: vale na próxima busca (botão ou semanal). A comparação das ofertas continua com os nomes
+dos links.
 
 A comparação recusa capacidade diferente em GB/TB e em litros (80L × 68L).
 
@@ -141,15 +156,19 @@ redescoberta) e `ml_token.json` (refresh token atual do Mercado Livre).
 **Valor médio** (`app/services/pricing.py`, guardado em `products.reference_price`)
 
 - Média de todos os preços achados das ofertas `auto`/`confirmed`, ativas e novas.
-- Cada dia vale um ponto: a média das lojas naquele dia. Vale a última leitura do dia de cada
+- Cada dia vale um ponto: a mediana das lojas naquele dia (uma loja cara demais não puxa o
+  dia). Vale a última leitura do dia de cada
   loja, e ela continua valendo nos dias seguintes até a próxima leitura (sem estoque tira a
-  loja). Assim a loja lida a cada 6h não pesa mais que a atualizada uma vez por semana.
+  loja). Assim a loja lida a cada 6h não pesa mais que a atualizada uma vez por semana. Preço
+  sem leitura há mais de 21 dias sai (`pricing.STALE_DAYS`): a loja sumiu da busca ou a página
+  não lê mais.
 - Com 3 lojas ou mais no dia, tira anúncio que não é o produto: menos da metade ou mais do
   dobro da mediana do dia. Uma oferta boa de verdade (ex.: 15% abaixo) continua na média.
 - Ponto de partida: a faixa "O preço normalmente é de X–Y" do Google (`price_range` do
   `google_immersive_product`, guardada em `products.typical_price_low/high`) entra como mais um
   dia, com o meio da faixa. Só vale a faixa de um resultado que passou na comparação de
   produtos; a redescoberta semanal atualiza a faixa.
+- Pack e kit contam pelo preço por unidade (ver "Pack e kit").
 - Sem preços nem faixa do Google: sem valor médio, sem alerta.
 - Recalculado no cadastro, a cada verificação, quando o usuário confirma/rejeita uma oferta e na
   redescoberta semanal.
@@ -170,9 +189,51 @@ redescoberta) e `ml_token.json` (refresh token atual do Mercado Livre).
 2. Candidato que não é novo: `rejected`.
 3. Atributo-chave conflitante: `rejected`. Atributos: capacidade (maior GB/TB do título),
    voltagem (110 = 127; bivolt), cor (inglês vira português), versão
-   (pro/max/plus/mini/ultra/lite/slim/air), quantidade/kit, usado/recondicionado/vitrine.
+   (pro/max/plus/mini/ultra/lite/slim/air), usado/recondicionado/vitrine, número de uma mesma
+   palavra ("5 bocas" × "4 bocas", "14 serviços", "65 polegadas"). Quantidade (pack/kit) não é
+   conflito: ver "Pack e kit".
+   Com links extras, os atributos de todos os nomes do produto valem juntos
+   (`matching.product_facts`): um nome sem voltagem não deixa passar outra voltagem que outro
+   nome diz.
+   Acessório recusa: "para"/"p/"/"compatível com" seguido de uma das 2 primeiras palavras de um
+   nome do produto ("Grade para cooktop", "Fonte para roteador"), se o produto não é ele mesmo
+   um acessório disso.
+   Com 2 nomes ou mais, as palavras que todos têm são as que todo vendedor escreve: faltando
+   mais da metade, `rejected`; faltando 2 ou mais, no máximo `pending`; faltar 1 é comum.
+   Código de modelo diferente também recusa: palavra com letra e número ("BE22", "IE60P"),
+   fora medidas ("128gb", "220v", "5ghz"). Se os dois nomes têm código e nenhum aparece no
+   outro (comparando junto e sem símbolo), é outro produto ("Deco BE22" × "Archer BE230"). Nome
+   sem código não é recusado por isso (`matching.model_codes`).
 4. Similaridade `token_set_ratio` dos títulos limpos, com peso para marca (30%) e modelo (30%).
+   Hífen e símbolos viram espaço e a ordem não importa ("TP-Link" = "tp link" = "Link TP"). A
+   marca confere se aparecer junta ("tplink") ou com todas as palavras, em qualquer ordem; o
+   modelo é comparado sem símbolos e junto ("SM-A155M" = "SMA155M").
 5. Score ≥ 0,85 → `auto`; 0,60–0,85 → `pending`; abaixo → `rejected` (limiares no `.env`).
+6. Revisão sem busca (`discovery.recheck`, a cada verificação de 6h e no fim de cada
+   descoberta): as ofertas `auto`/`pending` são comparadas de novo pelo nome salvo, com as regras
+   e os nomes de hoje. A que não bate mais vira `rejected`. Oferta lida na página não cai de
+   `auto` para `pending` pelo nome (pode ter batido pelo GTIN, que não fica salvo).
+   Kit sem a quantidade no nome (`pricing.likely_kit`): preço de 1,5 a 4,2 vezes a mediana do
+   preço por unidade das outras lojas (precisa de 3) fica `pending`, e a tela de confirmação diz
+   "preço de N unidades das outras lojas" (N arredondado contando ~10% de desconto do kit).
+
+**Pack e kit** (`matching.pack_size`, `pricing.unit_price`): a quantidade sai do nome do anúncio
+("Pack com 3 Unidades", "Kit 2", "3 unidades", "2-Pack"; "pack"/"kit" sem número = quantidade
+não informada, preço sem divisão; "5 peças" é um jogo só). O preço guardado é o que a loja
+cobra; menor preço, valor médio, alerta, gráfico e a faixa do Google usam o preço por unidade
+(pack de 3 = preço ÷ 3), também quando o próprio produto é um pack. A oferta em pack mostra
+"Pack com N: compra de N unidades obrigatória" e o total; o aviso do Windows também. A tabela
+"Por site" do histórico mostra o preço cobrado, com a quantidade marcada. Com a trava "Aceitar
+packs" desligada ("Só unidade", `products.allow_packs`, o padrão do produto novo), só conta
+anúncio de 1 unidade: o pack não é salvo na descoberta, some das telas, da média e do alerta,
+e nada é apagado (religando, volta). Para chegar às lojas, a busca abre os produtos da lista do Google Shopping que passam
+na comparação pelo nome e a trava aceita, kit ou não (`discovery._choose`): até 5 no
+cadastro, ao adicionar link e no botão (`CARDS_FULL`) e 1 na busca semanal
+(`CARDS_WEEKLY`), somando todas as buscas da descoberta. Primeiro os de loja que o produto
+ainda não tem, depois os de várias lojas, depois os mais parecidos. Na busca semanal das
+semanas pares (ISO) não: o de várias lojas vem primeiro, para reabrir as lojas já conhecidas e
+atualizar os preços; nas ímpares, loja nova. Se nenhum passa, abre só o mais parecido que a
+trava aceita. O log registra cada produto aberto, cada candidato recusado e o motivo.
 
 ## Fontes de dados
 
@@ -203,7 +264,12 @@ recusa abrir a página (`PageReadingBlocked`), e:
   de cota: o preço de cada loja já vem na chamada `google_immersive_product`;
 - o monitor de 6h pula essas ofertas sem contar falha;
 - a redescoberta semanal atualiza esses preços (inclusive de ofertas já confirmadas), recalcula
-  o valor médio e avalia o alerta. Alerta dessas lojas pode chegar com até uma semana de atraso;
+  o valor médio e avalia o alerta. Alerta dessas lojas pode chegar com até duas semanas de
+  atraso (a semana de loja nova não reabre as lojas conhecidas);
+- de graça, a lista do Google também atualiza: produto da lista sem link traz a loja e o preço
+  (`url` vazio no `Candidate`), e `discovery._refresh_listed` grava esse preço na oferta daquela
+  loja que só tem preço pela busca, se for uma só com nome parecido (90%), mesma quantidade e
+  sem conflito;
 - se a página de uma loja legível falhar na descoberta, o preço da busca entra como reserva até
   o próximo check de 6h ler a página.
 
@@ -211,18 +277,27 @@ recusa abrir a página (`PageReadingBlocked`), e:
 
 - `engine=google_shopping`, `gl=br`, `hl=pt-br`. Os resultados não trazem mais o link da loja,
   só a página do Google. O link final vem de uma chamada `engine=google_immersive_product`
-  (`page_token` do resultado escolhido, `more_stores=true`), que lista as lojas daquele produto.
+  (`page_token` de cada resultado escolhido, `more_stores=true`), que lista até 13 lojas
+  daquele produto. O resultado da lista não traz quantidade: o pack sai do nome de cada loja.
 - Toda loja entra, menos as da lista negra.
-- **Orçamento:** plano grátis de 250 buscas/mês; o app para em `SERPAPI_MONTHLY_LIMIT` (240).
-  Cada descoberta gasta 2 buscas (shopping + immersive). Roda no cadastro e na redescoberta
-  semanal: cerca de 9–11 buscas por produto por mês, o que dá uns 20–25 produtos ativos no
-  plano grátis. As verificações de 6 em 6h leem a loja direto e não gastam cota.
-- A cota é contada +1 antes de cada chamada em `api_usage` (na dúvida, sobra cota). Depois de
+- **Chaves** (`serpapi_keys`, cadastradas pela tag da SerpApi no menu): a busca usa a primeira
+  chave até `SERPAPI_MONTHLY_LIMIT` buscas no mês e passa para a próxima. HTTP 429 (a conta
+  acabou as buscas) ou 401 (chave recusada) marcam a chave como esgotada no mês e a mesma busca
+  tenta a próxima. Ao cadastrar ou trocar, a chave é conferida no `account.json` (401/403
+  recusa; sem rede, salva sem conferir). A migração 0006 traz a `SERPAPI_KEY` do `.env`, se
+  houver, como primeira chave; depois disso o `.env` não é mais lido para isso.
+- **Orçamento:** plano grátis de 250 buscas/mês por conta; o app para em
+  `SERPAPI_MONTHLY_LIMIT` (240) em cada chave, e o limite do mês é a soma das chaves.
+  Cada descoberta gasta 1 busca (shopping) mais 1 por produto aberto (immersive): até 6 no
+  cadastro e 2 na redescoberta semanal, o que dá uns 9 buscas por produto por mês.
+  As verificações de 6 em 6h leem a loja direto e não gastam cota.
+- A cota é contada +1 antes de cada chamada em `api_usage`, uma linha por chave e mês
+  (`provider = "serpapi:<id da chave>"`; na dúvida, sobra cota). Depois de
   cada busca e ao abrir o app, o contador é acertado com o uso real da conta
   (`GET https://serpapi.com/account.json`, campo `this_month_usage`; essa consulta não gasta
   busca). Busca repetida em 1h vem do cache da SerpApi e não conta. Sem rede, fica a contagem
   local. Ao atingir o limite, levanta `QuotaExceededError`, logada, sem derrubar o app. Sem
-  `SERPAPI_KEY`, a fonte fica desligada.
+  chave cadastrada, a fonte fica desligada.
 
 **API do Mercado Livre** (`mercadolivre.py`)
 
@@ -262,5 +337,6 @@ o app aberto (sobe e para com o servidor).
 - `TrustedHostMiddleware` recusa Host diferente de `127.0.0.1`/`localhost` (DNS rebinding).
 - POST com `Origin` de outro site é recusado: sem login, qualquer página aberta no navegador
   poderia mandar formulários para o app.
-- Chaves no `.env`, fora do Git; o repositório tem `.env.example`.
+- Chaves no `.env`, fora do Git; o repositório tem `.env.example`. As chaves da SerpApi ficam
+  no banco local (`data/`, fora do Git); a tela mostra só os 4 últimos caracteres.
 - Links externos abrem com `rel="noopener noreferrer"`; links de ofertas só `http`/`https`.

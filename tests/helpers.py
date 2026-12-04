@@ -40,7 +40,7 @@ def make_offer(
         product_id=product.id,
         store_id=store(session, slug).id,
         url=url or f"https://www.{store(session, slug).domain}/item/{slug}-{utcnow().timestamp()}",
-        title=product.title,
+        title=fields.pop("title", product.title),
         match_status=status,
         last_price=Decimal(price) if price else None,
         last_checked_at=checked_at if price else None,

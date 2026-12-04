@@ -86,6 +86,13 @@ class Product(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
     purchased_at: datetime | None = None
     trashed_at: datetime | None = None
+    # Termos que a pessoa tirou da busca na página do produto, um por linha (minúsculas, sem
+    # acento). A busca é sempre a automática pelos links, sem esses termos.
+    search_removed: str | None = None
+    # Ofertas em pack/kit contam, pelo preço por unidade. Desligado ("Só unidade", o padrão do
+    # produto novo): só anúncio de 1 unidade. O "1" do banco é da migração 0009: os produtos que
+    # já existiam continuaram aceitando packs.
+    allow_packs: bool = Field(default=False, sa_column_kwargs={"server_default": "1"})
 
 
 class ProductLink(SQLModel, table=True):
@@ -166,6 +173,16 @@ class ApiUsage(SQLModel, table=True):
     )
 
     id: int | None = Field(default=None, primary_key=True)
-    provider: str
+    provider: str  # "serpapi:<id da chave>": uma contagem por chave da SerpApi
     year_month: str  # "2026-11"
     count: int = 0
+
+
+class SerpApiKey(SQLModel, table=True):
+    """Chave da SerpApi. A busca usa a primeira até acabar a cota do mês e passa para a próxima."""
+
+    __tablename__ = "serpapi_keys"
+
+    id: int | None = Field(default=None, primary_key=True)
+    key: str = Field(unique=True)
+    created_at: datetime = Field(default_factory=utcnow)

@@ -24,16 +24,18 @@ from app.models import (
     Product,
     ProductLink,
     ProductStatus,
+    SerpApiKey,
     Store,
     utcnow,
 )
 from app.money import brl, parse_price
 from app.services import discovery, history, notifier, pricing, products
 from app.services.preview import PreviewResult, preview
-from app.services.products import MAX_MONITORING, LimitReachedError
+from app.services.products import MONITORING_PER_KEY, LimitReachedError
 from app.sources import canonical_url, ensure_store, serpapi_shopping
 from app.sources.base import PageReadingBlocked, ParseError
 from app.sources.fetcher import BlockedError, FetchError, InvalidUrlError, validate_url
+from app.sources.serpapi_shopping import InvalidKeyError
 
 TEMPLATES = Path(__file__).parent / "templates"
 log = logging.getLogger(__name__)
@@ -47,7 +49,8 @@ MESSAGES = {
     "restored": "Produto restaurado, com o monitoramento pausado.",
     "threshold": "Limiar de alerta atualizado.",
     "deleted": "Produto apagado para sempre.",
-    "full": f"Você já monitora {MAX_MONITORING} produtos, o máximo. Pause um para abrir vaga.",
+    "full": "Você já monitora o máximo de produtos. Pause um para abrir vaga ou adicione outra "
+    "chave da SerpApi.",
     "no_store": "A loja deste link está na lista negra: o produto foi salvo, mas o link não é "
     "monitorado.",
     "blocked": "Loja bloqueada: ela sumiu de todos os produtos e não é mais consultada.",
@@ -56,6 +59,8 @@ MESSAGES = {
     "link_removed": "Link removido.",
     "searching": "Buscando ofertas nas lojas… pode levar um minuto.",
     "already_searching": "A busca de ofertas deste produto já está rodando.",
+    "packs_on": "Packs aceitos: entram pelo preço por unidade.",
+    "packs_off": "Só unidade: as ofertas em pack ficam de fora (nada foi apagado).",
 }
 STATUS_LABELS = {
     ProductStatus.monitoring: "Monitorando",
@@ -78,20 +83,23 @@ def _count(session: Session, status: ProductStatus) -> int:
 def _header(request: Request) -> dict:
     with db.new_session() as session:
         used = serpapi_shopping.usage_this_month(session)
+        limit = serpapi_shopping.monthly_limit(session)
+        max_monitoring = products.max_monitoring(session)
         monitoring = _count(session, ProductStatus.monitoring)
         trash = _count(session, ProductStatus.trashed)
         blocked = session.exec(
             select(func.count()).select_from(Store).where(col(Store.enabled).is_(False))
         ).one()
     return {
-        "max_monitoring": MAX_MONITORING,
+        "max_monitoring": max_monitoring,
+        "per_key_products": products.MONITORING_PER_KEY,
         "monitoring_count": monitoring,
-        "monitoring_full": monitoring >= MAX_MONITORING,
+        "monitoring_full": monitoring >= max_monitoring,
         "trash_count": trash,
         "blocked_count": blocked,
-        "serpapi_on": serpapi_shopping.enabled(),
+        "serpapi_on": limit > 0,
         "serpapi_used": used,
-        "serpapi_limit": settings.serpapi_monthly_limit,
+        "serpapi_limit": limit,
         "last_check": scheduler.last_check(),
         "flash": MESSAGES.get(request.query_params.get("msg", "")),
         "status_labels": STATUS_LABELS,
@@ -141,12 +149,15 @@ def _card(session: Session, product: Product, stores: dict[int, Store]) -> dict:
             Store.enabled,
         )
     ).all()
-    best = min(offers, key=lambda o: o.last_price, default=None)
+    offers = [o for o in offers if pricing.allowed(product, o.title)]
+    prices = {o.id: pricing.unit_price(o.title, o.last_price) for o in offers}
+    best = min(offers, key=lambda o: prices[o.id], default=None)
     return {
         "product": product,
         "best": best,
+        "best_price": prices[best.id] if best else None,
         "best_store": stores[best.store_id].name if best else None,
-        "deviation": _deviation(best.last_price if best else None, product.reference_price),
+        "deviation": _deviation(prices[best.id] if best else None, product.reference_price),
         "stores": len({o.store_id for o in offers}),
         "last_checked": max((o.last_checked_at for o in offers if o.last_checked_at), default=None),
         "searching": discovery.is_running(product.id),
@@ -280,7 +291,7 @@ def create_product(
         validate_url(url)
     except InvalidUrlError as exc:
         raise HTTPException(400, str(exc)) from exc
-    if _count(session, ProductStatus.monitoring) >= MAX_MONITORING:
+    if _count(session, ProductStatus.monitoring) >= products.max_monitoring(session):
         return RedirectResponse("/?msg=full", status_code=303)
     url = canonical_url(url)  # sem rastreio: a descoberta não duplica a oferta de origem
     product = Product(
@@ -311,32 +322,38 @@ def create_product(
 def _product_context(session: Session, product: Product) -> dict:
     stores = {s.id: s for s in session.exec(select(Store)).all()}
     variants = discovery.names(session, product)
+    prices = pricing.unit_prices(session, product.id)  # kit pelo preço, nas pendentes
     offers = [  # loja na lista negra não aparece
         o
         for o in session.exec(select(Offer).where(Offer.product_id == product.id)).all()
         if stores[o.store_id].enabled
     ]
+    hidden_packs = sum(not pricing.allowed(product, o.title) for o in offers)
+    offers = [o for o in offers if pricing.allowed(product, o.title)]  # trava de pack
     rows = []
     for offer in offers:
         if offer.match_status in (MatchStatus.rejected, MatchStatus.pending):
             continue
-        snapshot = pricing.latest_snapshot(session, offer.id)
-        deviation = _deviation(offer.last_price, product.reference_price)
+        price = pricing.unit_price(offer.title, offer.last_price)  # pack: por unidade
         rows.append(
             {
                 "offer": offer,
                 "store": stores[offer.store_id],
-                "snapshot": snapshot,
-                "deviation": deviation,
+                "snapshot": pricing.latest_snapshot(session, offer.id),
+                "price": price,
+                "pack": pricing.pack_note(offer.title),
+                "deviation": _deviation(price, product.reference_price),
             }
         )
     # Ativas primeiro, do menor preço para o maior.
-    rows.sort(key=lambda r: (not r["offer"].is_active, r["offer"].last_price or Decimal("1e12")))
+    rows.sort(key=lambda r: (not r["offer"].is_active, r["price"] or Decimal("1e12")))
     pending = [
         {
             "offer": o,
             "store": stores[o.store_id],
-            "reasons": discovery.match_reasons(variants, o),
+            "price": pricing.unit_price(o.title, o.last_price),
+            "pack": pricing.pack_note(o.title),
+            "reasons": discovery.match_reasons(variants, o, prices),
         }
         for o in offers
         if o.match_status == MatchStatus.pending
@@ -349,7 +366,7 @@ def _product_context(session: Session, product: Product) -> dict:
     ).all()[:10]
     offers_by_id = {o.id: o for o in offers}
     return {
-        "product": product,
+        **_terms_context(session, product),
         "rows": rows,
         "pending": pending,
         "alerts": alerts,
@@ -357,10 +374,64 @@ def _product_context(session: Session, product: Product) -> dict:
         "offers_by_id": offers_by_id,
         "stores": stores,
         "searching": discovery.is_running(product.id),
-        "best": next((r for r in rows if r["offer"].is_active and r["offer"].last_price), None),
+        "best": next((r for r in rows if r["offer"].is_active and r["price"]), None),
+        "hidden_packs": hidden_packs,
         "days_left": products.days_left(product),
         "links": variants[1:],
     }
+
+
+def _terms_context(session: Session, product: Product) -> dict:
+    """Termos da busca do produto, uma lista de palavras por busca, cada palavra uma vez, e os
+    termos que a pessoa tirou."""
+    queries = discovery.queries_for(session, product)
+    return {
+        "product": product,
+        "queries": [list(dict.fromkeys(q.split())) for q in queries],
+        "removed": discovery.removed_terms(product),
+    }
+
+
+def _edit_terms(request: Request, session: Session, product_id: int, change) -> Response:
+    """Aplica a mudança nos termos e devolve o bloco de termos atualizado."""
+    product = _product_or_404(session, product_id)
+    if product.status == ProductStatus.trashed:
+        raise HTTPException(400, "Produto na lixeira não é editado.")
+    change(product)
+    return templates.TemplateResponse(
+        request, "partials/search_terms.html", _terms_context(session, product)
+    )
+
+
+@router.post("/products/{product_id}/terms/remove")
+def remove_search_term(
+    request: Request,
+    product_id: int,
+    term: str = Form(...),
+    session: Session = Depends(get_session),
+):
+    return _edit_terms(
+        request, session, product_id, lambda p: discovery.remove_term(session, p, term)
+    )
+
+
+@router.post("/products/{product_id}/terms/restore")
+def restore_search_term(
+    request: Request,
+    product_id: int,
+    term: str = Form(...),
+    session: Session = Depends(get_session),
+):
+    return _edit_terms(
+        request, session, product_id, lambda p: discovery.restore_term(session, p, term)
+    )
+
+
+@router.post("/products/{product_id}/terms/reset")
+def reset_search_terms(request: Request, product_id: int, session: Session = Depends(get_session)):
+    return _edit_terms(
+        request, session, product_id, lambda p: discovery.restore_all_terms(session, p)
+    )
 
 
 @router.get("/products/{product_id}")
@@ -542,6 +613,75 @@ def stores_page(request: Request, session: Session = Depends(get_session)):
     )
 
 
+def _keys_panel(
+    request: Request, session: Session, notice: str = "", error: str = "", error_for: str = ""
+) -> Response:
+    """Conteúdo da modal de chaves. Erro volta com 200 para o HTMX trocar o conteúdo."""
+    return templates.TemplateResponse(
+        request,
+        "partials/serpapi_keys.html",
+        {
+            "keys": serpapi_shopping.key_status(session),
+            "per_key_limit": settings.serpapi_monthly_limit,
+            "per_key_products": MONITORING_PER_KEY,
+            "notice": notice,
+            "error": error,
+            "error_for": error_for,
+        },
+    )
+
+
+def _keys_changed(response: Response) -> Response:
+    # A página recarrega ao fechar a modal: menu, cota e vagas mudam com as chaves.
+    response.headers["HX-Trigger"] = "serpapi-keys-changed"
+    return response
+
+
+def _key_or_404(session: Session, key_id: int) -> SerpApiKey:
+    key = session.get(SerpApiKey, key_id)
+    if key is None:
+        raise HTTPException(404, "Chave não encontrada")
+    return key
+
+
+def _saved(checked: bool, what: str) -> str:
+    if checked:
+        return f"{what} Ela já foi conferida na SerpApi."
+    return f"{what} Não deu para conferir na SerpApi agora; o app confere na próxima busca."
+
+
+@router.get("/serpapi/keys")
+def serpapi_keys(request: Request, session: Session = Depends(get_session)):
+    return _keys_panel(request, session)
+
+
+@router.post("/serpapi/keys")
+def add_serpapi_key(request: Request, key: str = Form(""), session: Session = Depends(get_session)):
+    try:
+        checked = serpapi_shopping.add_key(session, key)
+    except InvalidKeyError as exc:
+        return _keys_panel(request, session, error=str(exc), error_for="new")
+    return _keys_changed(_keys_panel(request, session, notice=_saved(checked, "Chave adicionada.")))
+
+
+@router.post("/serpapi/keys/{key_id}")
+def replace_serpapi_key(
+    request: Request, key_id: int, key: str = Form(""), session: Session = Depends(get_session)
+):
+    current = _key_or_404(session, key_id)
+    try:
+        checked = serpapi_shopping.replace_key(session, current, key)
+    except InvalidKeyError as exc:
+        return _keys_panel(request, session, error=str(exc), error_for=str(key_id))
+    return _keys_changed(_keys_panel(request, session, notice=_saved(checked, "Chave trocada.")))
+
+
+@router.post("/serpapi/keys/{key_id}/delete")
+def remove_serpapi_key(request: Request, key_id: int, session: Session = Depends(get_session)):
+    serpapi_shopping.remove_key(session, _key_or_404(session, key_id))
+    return _keys_changed(_keys_panel(request, session, notice="Chave removida."))
+
+
 @router.post("/products/{product_id}/threshold")
 def set_threshold(product_id: int, pct: str = Form(...), session: Session = Depends(get_session)):
     product = _product_or_404(session, product_id)
@@ -555,6 +695,23 @@ def set_threshold(product_id: int, pct: str = Form(...), session: Session = Depe
     session.add(product)
     session.commit()
     return RedirectResponse(f"/products/{product_id}?msg=threshold", status_code=303)
+
+
+@router.post("/products/{product_id}/packs")
+def set_allow_packs(
+    request: Request,
+    product_id: int,
+    allow: bool = Form(...),
+    session: Session = Depends(get_session),
+):
+    """Trava de pack: aceitar (pelo preço por unidade) ou só anúncio de 1 unidade. Não
+    apaga nem recusa oferta; o valor médio é refeito com as que passam a contar."""
+    product = _product_or_404(session, product_id)
+    product.allow_packs = allow
+    session.add(product)
+    session.commit()
+    pricing.update_reference(session, product.id)
+    return _redirect(request, f"/products/{product_id}?msg={'packs_on' if allow else 'packs_off'}")
 
 
 @router.post("/products/{product_id}/status")

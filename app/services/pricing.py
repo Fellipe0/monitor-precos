@@ -1,9 +1,10 @@
 """Valor médio: a média de todos os preços achados, que dispara os alertas.
 
-Cada dia vale um ponto: a média das lojas naquele dia (o preço de cada loja vale até a próxima
-leitura, então a loja lida a cada 6h não pesa mais que a lida uma vez por semana). O valor
-médio é a média desses dias, com a faixa "O preço normalmente é de X–Y" do Google entrando
-como mais um dia: ela é o ponto de partida e perde peso conforme os dias passam.
+Cada dia vale um ponto: a mediana das lojas naquele dia, que uma loja cara demais não puxa (o
+preço de cada loja vale até a próxima leitura, então a loja lida a cada 6h não pesa mais que a
+lida uma vez por semana). O valor médio é a média desses dias, com a faixa "O preço
+normalmente é de X–Y" do Google entrando como mais um dia: ela é o ponto de partida e perde
+peso conforme os dias passam.
 """
 
 import statistics
@@ -23,6 +24,11 @@ from app.models import (
     utcnow,
 )
 from app.money import CENTS
+from app.services.matching import pack_size
+
+# Preço sem leitura há mais que isso sai do valor médio: a loja sumiu da busca ou a página não
+# lê mais. A busca semanal reabre as lojas a cada 2 semanas.
+STALE_DAYS = 21
 
 
 def latest_snapshot(session: Session, offer_id: int) -> PriceSnapshot | None:
@@ -33,21 +39,68 @@ def latest_snapshot(session: Session, offer_id: int) -> PriceSnapshot | None:
     ).first()
 
 
+def units(title: str | None) -> int:
+    """Unidades do anúncio para o preço; kit/pack sem número conta como 1."""
+    return pack_size(title) or 1
+
+
+def unit_price(title: str, price: Decimal | None) -> Decimal | None:
+    """Preço por unidade: o pack de 3 vale preço ÷ 3. Assim pack e unidade se comparam (menor
+    preço, valor médio, alerta), também quando o próprio produto é um pack."""
+    count = units(title)
+    if price is None or count == 1:
+        return price
+    return (price / count).quantize(CENTS)
+
+
+def pack_note(title: str) -> int | None:
+    """Quantas unidades o anúncio obriga a comprar (0 = kit sem quantidade); None se é unidade."""
+    count = pack_size(title)
+    return None if count == 1 else count
+
+
+def allowed(product: Product, title: str) -> bool:
+    """Com "Aceitar packs" desligado ("Só unidade"), só conta anúncio de 1 unidade."""
+    return product.allow_packs or pack_size(title) == 1
+
+
 def valid_offers(session: Session, product_id: int) -> list[Offer]:
-    """Ofertas que contam: mesmo produto, ativas, novas e de loja fora da lista negra."""
-    return list(
-        session.exec(
-            select(Offer)
-            .join(Store, col(Store.id) == Offer.store_id)
-            .where(
-                Offer.product_id == product_id,
-                col(Offer.match_status).in_(VALID_MATCH),
-                Offer.is_active,
-                Offer.condition == Condition.new,
-                Store.enabled,
-            )
-        ).all()
-    )
+    """Ofertas que contam: mesmo produto, ativas, novas, de loja fora da lista negra e, com
+    "Aceitar packs" desligado, só as de 1 unidade."""
+    product = session.get(Product, product_id)
+    offers = session.exec(
+        select(Offer)
+        .join(Store, col(Store.id) == Offer.store_id)
+        .where(
+            Offer.product_id == product_id,
+            col(Offer.match_status).in_(VALID_MATCH),
+            Offer.is_active,
+            Offer.condition == Condition.new,
+            Store.enabled,
+        )
+    ).all()
+    return [o for o in offers if product is None or allowed(product, o.title)]
+
+
+def unit_prices(session: Session, product_id: int) -> dict[int, Decimal]:
+    """Último preço por unidade de cada oferta que conta (offer_id → preço)."""
+    return {
+        o.id: unit_price(o.title, o.last_price)
+        for o in valid_offers(session, product_id)
+        if o.last_price is not None
+    }
+
+
+def likely_kit(offer: Offer, prices: dict[int, Decimal]) -> int | None:
+    """Kit sem a quantidade no nome: o preço é de 2 a 4 unidades pela mediana das outras lojas
+    (precisa de 3 ou mais). Devolve o número de unidades provável."""
+    others = [p for offer_id, p in prices.items() if offer_id != offer.id]
+    if offer.last_price is None or len(others) < 3 or pack_size(offer.title) != 1:
+        return None  # pack_size ≠ 1: o nome já diz a quantidade
+    ratio = offer.last_price / statistics.median(others)
+    if not Decimal("1.5") <= ratio <= Decimal("4.2"):
+        return None
+    return min(4, max(2, round(ratio / Decimal("0.9"))))  # kit sai ~10% mais barato por unidade
 
 
 def remove_outliers(prices: list[Decimal]) -> list[Decimal]:
@@ -59,18 +112,14 @@ def remove_outliers(prices: list[Decimal]) -> list[Decimal]:
     return [p for p in prices if median / 2 <= p <= median * 2]
 
 
-def _mean(values: list[Decimal]) -> Decimal:
-    return sum(values) / len(values)
-
-
 @dataclass
 class Day:
     """Um dia do histórico (datas em UTC): o preço que valia em cada oferta no fim do dia, a
-    média das lojas naquele dia e o valor médio acumulado até ali."""
+    mediana das lojas naquele dia e o valor médio acumulado até ali."""
 
     day: date
     prices: dict[int, Decimal]  # offer_id → preço (só em estoque)
-    stores_mean: Decimal
+    stores_median: Decimal
     reference: Decimal
 
 
@@ -88,33 +137,38 @@ def daily_history(session: Session, product_id: int, today: date | None = None) 
     seed = google_seed(product)
     total, count = (seed, 1) if seed is not None else (Decimal(0), 0)
 
-    offer_ids = [o.id for o in valid_offers(session, product_id)]
+    offers = {o.id: o for o in valid_offers(session, product_id)}
     snapshots = session.exec(
         select(PriceSnapshot)
-        .where(col(PriceSnapshot.offer_id).in_(offer_ids))
+        .where(col(PriceSnapshot.offer_id).in_(list(offers)))
         .order_by(col(PriceSnapshot.captured_at), col(PriceSnapshot.id))
     ).all()
     by_day: dict[date, dict[int, Decimal | None]] = {}
     for snapshot in snapshots:  # a última leitura do dia vale; None = sem estoque
+        title = offers[snapshot.offer_id].title
         by_day.setdefault(snapshot.captured_at.date(), {})[snapshot.offer_id] = (
-            snapshot.price if snapshot.in_stock else None
+            unit_price(title, snapshot.price) if snapshot.in_stock else None
         )
     history: list[Day] = []
     if not by_day:
         return history
     day, last = min(by_day), max(max(by_day), today or utcnow().date())
     current: dict[int, Decimal] = {}
+    read_on: dict[int, date] = {}
     while day <= last:
         for offer_id, price in by_day.get(day, {}).items():
+            read_on[offer_id] = day
             if price is None:
                 current.pop(offer_id, None)
             else:
                 current[offer_id] = price
+        for offer_id in [o for o in current if (day - read_on[o]).days > STALE_DAYS]:
+            del current[offer_id]
         if current:
-            mean = _mean(remove_outliers(list(current.values())))
-            total, count = total + mean, count + 1
+            median = statistics.median(remove_outliers(list(current.values())))
+            total, count = total + median, count + 1
             history.append(
-                Day(day, dict(current), mean.quantize(CENTS), (total / count).quantize(CENTS))
+                Day(day, dict(current), median.quantize(CENTS), (total / count).quantize(CENTS))
             )
         day += timedelta(days=1)
     return history

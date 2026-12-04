@@ -5,6 +5,7 @@ import pytest
 from sqlmodel import select
 
 from app.models import Alert, MatchStatus, ProductStatus, Store, utcnow
+from app.money import brl
 from app.services import monitor
 from app.sources.base import ProductData
 from app.sources.fetcher import BlockedError
@@ -175,7 +176,7 @@ def test_weekly_search_price_can_alert(session, product, notified, monkeypatch):
         title=product.title, price=Decimal("900.00"), store_domain="magazineluiza.com.br",
         url=magalu.url, source="serpapi",
     )  # fmt: skip
-    monkeypatch.setattr(discovery, "SOURCES", {"serpapi": lambda s, q: [found]})
+    monkeypatch.setattr(discovery, "SOURCES", {"serpapi": lambda s, q, **_: [found]})
     sent = monitor.rediscover(session, product.id, notify=lambda *a: notified.append(a))
     assert sent == 1
     assert notified[0][1] == "Magalu" and notified[0][2] == Decimal("900.00")
@@ -189,3 +190,33 @@ def test_blocked_store_is_not_checked(session, product, notified, monkeypatch):
     page = Page("100.00")
     monkeypatch.setattr(monitor, "load_product", page)
     assert run(session, product, notified) == 0 and page.calls == 0
+
+
+def test_pack_alerts_by_unit_price_and_says_what_to_buy(session, product, notified, monkeypatch):
+    product.allow_packs = True
+    make_offer(session, product, "kabum", "3000.00", title=f"{product.title} Pack com 3")
+    monkeypatch.setattr(monitor, "load_product", Page("2850.00"))  # 950 por unidade: 5% abaixo
+    assert run(session, product, notified) == 1
+    _, where, price, *_ = notified[0]
+    assert price == Decimal("950.00")
+    assert where == f"Kabum (pack com 3: {brl(Decimal('2850.00'))} no total)"
+    assert session.exec(select(Alert)).one().price == Decimal("950.00")
+
+
+def test_locked_product_ignores_packs(session, product, notified, monkeypatch):
+    product.allow_packs = False
+    session.commit()
+    make_offer(session, product, "kabum", "3000.00", title=f"{product.title} Pack com 3")
+    page = Page("1500.00")
+    monkeypatch.setattr(monitor, "load_product", page)
+    assert run(session, product, notified) == 0 and page.calls == 0
+
+
+def test_offer_that_no_longer_matches_does_not_alert(session, notified, monkeypatch):
+    product = make_product(session, title="Lava Louças 14 Serviços Midea 220V",
+                           reference_price=Decimal("1000.00"))  # fmt: skip
+    offer = make_offer(session, product, "kabum", "1000.00",
+                       title="Lava Louças 14 Serviços Midea 127V")  # fmt: skip
+    monkeypatch.setattr(monitor, "load_product", Page("500.00"))
+    assert run(session, product, notified) == 0  # a revisão recusa antes de ler o preço
+    assert offer.match_status == MatchStatus.rejected

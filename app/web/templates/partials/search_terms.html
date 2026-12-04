@@ -1,0 +1,50 @@
+{% import "partials/ui.html" as ui with context %}
+{# Termos da busca: sempre os automáticos pelos links; a pessoa só tira (e devolve) termos.
+   Troca só este bloco. #}
+{% set editable = product.status.value != "trashed" %}
+{% set total = queries|map("length")|sum %}
+<section class="panel" id="search-terms">
+  <h2>Termos da busca</h2>
+  <p class="note links-note">É com estes termos que o app procura o produto no Google Shopping e no
+    Mercado Livre. Eles saem dos nomes dos links e são refeitos quando você adiciona um link. Tire o
+    que atrapalha (cor, voltagem, palavras soltas): o termo fica fora também quando a busca for
+    refeita. Vale na próxima busca; para buscar agora, use Buscar ofertas de novo.</p>
+
+  {% for words in queries %}
+    <div class="terms">
+      {% if queries|length > 1 %}<span class="link-kind">Busca {{ loop.index }}</span>{% endif %}
+      <ul class="chips">
+        {% for word in words %}
+          <li class="chip">{{ word }}
+            {% if editable and total > 1 %}
+              <button type="button" class="chip-x" aria-label="Tirar o termo {{ word }}" title="Tirar"
+                      hx-post="/products/{{ product.id }}/terms/remove" hx-vals='{"term": {{ word|tojson }}}'
+                      hx-target="#search-terms" hx-swap="outerHTML">{{ ui.icon("close", 14) }}</button>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endfor %}
+
+  {% if removed %}
+    <div class="terms">
+      <span class="link-kind">Tirados da busca</span>
+      <ul class="chips">
+        {% for word in removed %}
+          <li class="chip chip-removed"><s>{{ word }}</s>
+            {% if editable %}
+              <button type="button" class="chip-x" aria-label="Devolver o termo {{ word }}" title="Devolver"
+                      hx-post="/products/{{ product.id }}/terms/restore" hx-vals='{"term": {{ word|tojson }}}'
+                      hx-target="#search-terms" hx-swap="outerHTML">{{ ui.icon("undo", 14) }}</button>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% if editable and removed|length > 1 %}
+      <button type="button" class="btn btn-ghost btn-sm" hx-post="/products/{{ product.id }}/terms/reset"
+              hx-target="#search-terms" hx-swap="outerHTML">Devolver todos</button>
+    {% endif %}
+  {% endif %}
+</section>

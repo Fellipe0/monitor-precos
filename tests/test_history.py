@@ -28,7 +28,7 @@ def setup(session):
 def test_valor_medio_day_by_day(session):
     product, *_ = setup(session)
     days = pricing.daily_history(session, product.id)
-    assert [d.stores_mean for d in days] == [Decimal("1100.00"), Decimal("1100.00"),
+    assert [d.stores_median for d in days] == [Decimal("1100.00"), Decimal("1100.00"),
                                              Decimal("1050.00")]  # fmt: skip
     assert [d.reference for d in days] == [Decimal("1100.00"), Decimal("1100.00"),
                                            Decimal("1083.33")]  # fmt: skip
@@ -61,8 +61,11 @@ def test_period_filter(session):
     old = make_product(session, title="Sem preço recente")
     offer = make_offer(session, old, "kabum", price=None)
     snapshot(session, offer, "500", at=days_ago(40))
+    assert history.build(session, old, None, "7")["days"] == []  # sem leitura há 3 semanas: sai
+    assert len(history.build(session, old, None, "30")["days"]) == 11  # do dia -29 ao -19
+    snapshot(session, offer, "480", at=days_ago(10))
     recent = history.build(session, old, None, "7")
-    assert len(recent["days"]) == 7  # o preço de 40 dias atrás continua valendo
+    assert len(recent["days"]) == 7  # o preço de 10 dias atrás continua valendo
     assert history.build(session, old, None, "30")["chart"] is not None
 
 

@@ -32,8 +32,9 @@ class Settings(BaseSettings):
     check_interval_hours: int = 6
     default_alert_threshold_pct: Decimal = Decimal("5")
 
+    # Versões antigas: a migração 0006 traz esta chave para o banco, onde as chaves ficam agora.
     serpapi_key: str = ""
-    serpapi_monthly_limit: int = 240
+    serpapi_monthly_limit: int = 240  # por chave
 
     ml_client_id: str = ""
     ml_client_secret: str = ""

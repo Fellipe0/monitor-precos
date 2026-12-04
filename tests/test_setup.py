@@ -9,6 +9,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
 from apscheduler.schedulers.background import BackgroundScheduler
 from pydantic import ValidationError
+from sqlalchemy import text
 from sqlmodel import Session, SQLModel, select
 
 from app import config, db, scheduler
@@ -42,6 +43,29 @@ def test_migrations_match_models(tmp_path, monkeypatch):
     assert diff == []
     monkeypatch.setattr(db, "engine", engine)
     assert db.is_migrated()
+
+
+def test_migration_moves_env_key_into_the_app(tmp_path, monkeypatch):
+    url = f"sqlite:///{tmp_path / 'm.db'}"
+    cfg = db.alembic_config()
+    cfg.set_main_option("sqlalchemy.url", url)
+    cfg.attributes["configure_logger"] = False
+    command.upgrade(cfg, "0005")
+    engine = db.make_engine(url)
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO api_usage (provider, year_month, count) "
+                "VALUES ('serpapi', '2026-12', 37)"
+            )
+        )
+    monkeypatch.setattr(config.settings, "serpapi_key", " chave-do-env-0001 ")
+    command.upgrade(cfg, "head")
+    with engine.connect() as connection:
+        keys = connection.execute(text("SELECT id, key FROM serpapi_keys")).all()
+        usage = connection.execute(text("SELECT provider, count FROM api_usage")).all()
+    assert keys == [(1, "chave-do-env-0001")]
+    assert usage == [("serpapi:1", 37)]  # o uso do mês segue com a chave
 
 
 def test_seed_is_idempotent(engine):

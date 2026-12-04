@@ -14,7 +14,8 @@
         <button type="button" class="btn btn-ghost btn-sm" hx-post="/stores/{{ store.id }}/unblock">Desbloquear</button>
       {% else %}
         <button type="button" class="btn btn-ghost btn-sm" hx-post="/stores/{{ store.id }}/block"
-                hx-confirm="Bloquear {{ store.name }}? Ela some de todos os produtos, deixa de ser consultada e sai do valor médio.">Bloquear</button>
+                data-confirm-title="Bloquear {{ store.name }}?" data-confirm-ok="Bloquear loja" data-confirm-tone="danger"
+                hx-confirm="Ela some de todos os produtos, deixa de ser consultada e sai do valor médio.">Bloquear</button>
       {% endif %}
     </article>
   </li>

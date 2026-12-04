@@ -5,9 +5,16 @@ import httpx
 import pytest
 
 from app.config import settings
+from app.models import SerpApiKey
+from app.services import products
 from app.sources import serpapi_shopping
 from app.sources.base import SourceDisabled
-from app.sources.serpapi_shopping import QuotaExceededError, search, usage_this_month
+from app.sources.serpapi_shopping import (
+    InvalidKeyError,
+    QuotaExceededError,
+    search,
+    usage_this_month,
+)
 from helpers import FIXTURES, store
 
 
@@ -21,14 +28,32 @@ def cache_hits():
     return [0]
 
 
+def add_keys(session, *names):
+    for name in names:
+        session.add(SerpApiKey(key=name))
+    session.commit()
+
+
 @pytest.fixture
-def api(monkeypatch, cache_hits):
-    monkeypatch.setattr(settings, "serpapi_key", "chave-teste")
+def refused():
+    """Chaves que a SerpApi recusa: 401 na conta, 429 (sem buscas no mês) na busca."""
+    return set()
+
+
+@pytest.fixture
+def api(session, monkeypatch, cache_hits, refused):
+    add_keys(session, "chave-teste-0001")
     calls = []
 
     def handler(request: httpx.Request):
+        key = request.url.params["api_key"]
         if request.url.path == "/account.json":
-            return httpx.Response(200, json={"this_month_usage": len(calls) - cache_hits[0]})
+            if key in refused:
+                return httpx.Response(401, json={"error": "Invalid API key."})
+            used = sum(c["api_key"] == key for c in calls) - cache_hits[0]
+            return httpx.Response(200, json={"this_month_usage": max(used, 0)})
+        if key in refused:
+            return httpx.Response(429, json={"error": "Your account has run out of searches."})
         calls.append(dict(request.url.params))
         engine = request.url.params["engine"]
         body = load(
@@ -44,7 +69,7 @@ def api(monkeypatch, cache_hits):
 
 def test_every_store_enters_except_blocked(session, api):
     results = search(session, "Gigabyte RTX 4060")
-    by_domain = {c.store_domain: c for c in results}
+    by_domain = {c.store_domain: c for c in results if c.url}
     assert set(by_domain) == {
         "kabum.com.br", "magazineluiza.com.br", "amazon.com.br", "shopee.com.br",
         "lojadesconhecida.com.br",
@@ -67,6 +92,11 @@ def test_installment_total_and_google_range(session, api):
     assert amazon.typical_prices is None  # a faixa vem da página do produto
 
 
+def test_google_product_without_link_comes_with_store_and_price(session, api):
+    listed = [c for c in search(session, "Gigabyte RTX 4060") if not c.url]
+    assert [(c.seller_name, c.price) for c in listed] == [("KaBuM!", Decimal("1899.99"))]
+
+
 def test_price_range_text():
     assert serpapi_shopping.price_range("R$ 2.564-R$ 2.799") == (
         Decimal("2564.00"), Decimal("2799.00"),
@@ -83,7 +113,8 @@ def test_each_discovery_spends_two_searches(session, api):
 def test_stops_at_monthly_limit(session, api, monkeypatch):
     monkeypatch.setattr(settings, "serpapi_monthly_limit", 1)
     results = search(session, "Gigabyte RTX 4060")  # 1ª busca passa, o immersive não
-    assert {c.store_domain for c in results} == {"amazon.com.br", "lojadesconhecida.com.br"}
+    domains = {c.store_domain for c in results if c.url}
+    assert domains == {"amazon.com.br", "lojadesconhecida.com.br"}
     with pytest.raises(QuotaExceededError):
         search(session, "Gigabyte RTX 4060")
     assert len(api) == 1
@@ -121,3 +152,89 @@ def test_blocked_store_is_left_out(session, api):
     session.commit()
     domains = {c.store_domain for c in search(session, "Gigabyte RTX 4060")}
     assert "kabum.com.br" not in domains and "shopee.com.br" in domains
+
+
+def test_uses_first_key_until_its_quota_then_the_next(session, api, monkeypatch):
+    add_keys(session, "chave-teste-0002")
+    monkeypatch.setattr(settings, "serpapi_monthly_limit", 2)
+    assert serpapi_shopping.monthly_limit(session) == 4  # a cota soma as chaves
+    search(session, "Gigabyte RTX 4060")
+    search(session, "Gigabyte RTX 4060")
+    assert [c["api_key"] for c in api] == ["chave-teste-0001"] * 2 + ["chave-teste-0002"] * 2
+    assert usage_this_month(session) == 4
+    assert [r["state"] for r in serpapi_shopping.key_status(session)] == ["esgotada"] * 2
+    with pytest.raises(QuotaExceededError, match="4/4"):
+        search(session, "Gigabyte RTX 4060")
+
+
+def test_key_out_of_searches_passes_to_the_next(session, api, refused):
+    add_keys(session, "chave-teste-0002")
+    refused.add("chave-teste-0001")  # a conta acabou antes do limite do app
+    search(session, "Gigabyte RTX 4060")
+    assert {c["api_key"] for c in api} == {"chave-teste-0002"}
+    states = [r["state"] for r in serpapi_shopping.key_status(session)]
+    assert states == ["esgotada", "em uso"]
+
+
+def test_each_key_opens_more_product_slots(session):
+    assert products.max_monitoring(session) == products.MONITORING_PER_KEY  # sem chave: 1
+    add_keys(session, "chave-a-0000000001", "chave-b-0000000002")
+    assert products.max_monitoring(session) == 2 * products.MONITORING_PER_KEY
+
+
+def test_add_key_checks_format_duplicates_and_serpapi(session, api, refused):
+    with pytest.raises(InvalidKeyError, match="não parece"):
+        serpapi_shopping.add_key(session, "abc 123")
+    with pytest.raises(InvalidKeyError, match="já está"):
+        serpapi_shopping.add_key(session, "  chave-teste-0001 ")
+    refused.add("chave-recusada-99")
+    with pytest.raises(InvalidKeyError, match="recusou"):
+        serpapi_shopping.add_key(session, "chave-recusada-99")
+    assert serpapi_shopping.add_key(session, "chave-nova-000042") is True
+    keys = [k.key for k in serpapi_shopping.keys(session)]
+    assert keys == ["chave-teste-0001", "chave-nova-000042"]
+
+
+def test_add_key_without_network_saves_unchecked(session, monkeypatch):
+    def offline():
+        def fail(request):
+            raise httpx.ConnectError("sem rede")
+
+        return httpx.Client(transport=httpx.MockTransport(fail))
+
+    monkeypatch.setattr(serpapi_shopping, "_client", offline)
+    assert serpapi_shopping.add_key(session, "chave-sem-rede-01") is False
+    assert serpapi_shopping.enabled(session)
+
+
+def test_replace_keeps_place_and_remove_drops_count(session, api):
+    search(session, "Gigabyte RTX 4060")
+    first = serpapi_shopping.keys(session)[0]
+    serpapi_shopping.replace_key(session, first, "chave-trocada-0001")
+    assert serpapi_shopping.keys(session)[0].id == first.id
+    assert usage_this_month(session) == 0  # conta nova: o uso vem da SerpApi
+    serpapi_shopping.remove_key(session, first)
+    assert not serpapi_shopping.enabled(session) and usage_this_month(session) == 0
+
+
+def test_choose_says_which_google_products_to_open(session, api, monkeypatch):
+    original = serpapi_shopping._call
+
+    def with_pack_first(session, params):
+        data = original(session, params)
+        if params["engine"] == "google_shopping":
+            pack = dict(data["shopping_results"][0], title="RTX 4060 Eagle Pack com 3",
+                        immersive_product_page_token="TOKEN-PACK")  # fmt: skip
+            data["shopping_results"].insert(0, pack)
+        return data
+
+    monkeypatch.setattr(serpapi_shopping, "_call", with_pack_first)
+    search(session, "Gigabyte RTX 4060")
+    assert api[1]["page_token"] == "TOKEN-PACK"  # sem escolha: o primeiro com várias lojas
+    cards = []
+    search(session, "Gigabyte RTX 4060", choose=lambda c: cards.extend(c) or [1, 0])
+    assert [c.title for c in cards] == [
+        "RTX 4060 Eagle Pack com 3", "Placa de Vídeo Gigabyte RTX 4060 Eagle OC 8GB",
+    ]  # fmt: skip
+    assert cards[0].several and cards[0].source
+    assert [c["page_token"] for c in api[3:]] == ["TOKEN-RTX", "TOKEN-PACK"]  # +1 busca cada

@@ -165,12 +165,12 @@
       {% if hist.days %}
       <div class="table-wrap">
       <table class="table-stack">
-        <thead><tr><th>Dia</th><th class="num">Média das lojas</th><th class="num">Valor médio</th><th class="num">Lojas</th></tr></thead>
+        <thead><tr><th>Dia</th><th class="num">Mediana das lojas</th><th class="num">Valor médio</th><th class="num">Lojas</th></tr></thead>
         <tbody>
         {% for d in hist.days %}
           <tr>
             <td class="cell-head">{{ d.day.strftime("%d/%m/%Y") }}</td>
-            <td class="num" data-label="Média das lojas">{{ d.stores_mean|brl }}</td>
+            <td class="num" data-label="Mediana das lojas">{{ d.stores_median|brl }}</td>
             <td class="num price" data-label="Valor médio">{{ d.reference|brl }}</td>
             <td class="num muted" data-label="Lojas">{{ d.prices|length }}</td>
           </tr>
@@ -192,7 +192,7 @@
           {% set s = r.snapshot %}
           <tr>
             <td data-label="Quando">{{ s.captured_at|localtime }}</td>
-            <td class="cell-head">{{ r.store.name }}</td>
+            <td class="cell-head">{{ r.store.name }}{{ ui.pack_warn(r.pack) }}</td>
             <td class="num price" data-label="Parcelado">{{ s.price|brl }}</td>
             <td class="num muted" data-label="À vista">{{ s.price_cash|brl if s.price_card is not none else "—" }}</td>
             <td data-label="Variação">{{ ui.deviation(r.delta) if r.delta is not none else "—" }}</td>

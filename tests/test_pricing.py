@@ -2,8 +2,10 @@
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 
 from app.models import MatchStatus
+from app.services import pricing
 from app.services.pricing import compute_reference, remove_outliers, update_reference
 from helpers import make_offer, make_product, snapshot
 
@@ -104,3 +106,48 @@ def test_no_data_means_no_reference(session):
     assert compute_reference(session, product.id) is None
     assert update_reference(session, product.id) is None
     assert product.reference_updated_at is not None
+
+
+def test_pack_counts_by_unit_price_unless_locked(session):
+    product = make_product(session, title="Roteador Deco BE22", allow_packs=True)
+    make_offer(session, product, "kabum", "1000.00")
+    make_offer(session, product, "amazon", "2400.00", title="Roteador Deco BE22 Pack com 3")
+    assert compute_reference(session, product.id) == Decimal("900.00")  # (1000 + 800) / 2
+    product.allow_packs = False
+    session.commit()
+    assert compute_reference(session, product.id) == Decimal("1000.00")
+    assert len(pricing.valid_offers(session, product.id)) == 1
+
+
+def test_product_sold_as_pack_is_also_compared_by_unit(session):
+    product = make_product(session, title="Roteador Deco BE22 Pack com 3", allow_packs=True)
+    make_offer(session, product, "kabum", "2400.00")  # o próprio link de origem: pack de 3
+    make_offer(session, product, "amazon", "1000.00", title="Roteador Deco BE22")
+    assert compute_reference(session, product.id) == Decimal("900.00")  # (800 + 1000) / 2
+    assert pricing.pack_note(product.title) == 3 and pricing.pack_note("Roteador Deco BE22") is None
+    product.allow_packs = False  # "Só unidade": o pack de origem também sai
+    session.commit()
+    assert compute_reference(session, product.id) == Decimal("1000.00")
+
+
+def test_expensive_store_does_not_pull_the_day(session):
+    product = make_product(session)
+    for slug, price in [("kabum", "1000"), ("magalu", "1100"), ("amazon", "1900")]:
+        snapshot(session, offer(session, product, slug), price, at=day(0))
+    # mediana do dia; a média daria 1333,33 (1900 não passa do dobro: não é descartado)
+    assert compute_reference(session, product.id, today=day(0).date()) == Decimal("1100.00")
+
+
+def test_price_of_several_units_is_a_likely_kit():
+    def ad(offer_id, price, title="Roteador Deco BE22"):
+        return SimpleNamespace(id=offer_id, title=title, last_price=Decimal(price))
+
+    prices = {1: Decimal("540"), 2: Decimal("530"), 3: Decimal("590"), 4: Decimal("1320.36")}
+    assert pricing.likely_kit(ad(4, "1320.36"), prices) == 3  # 2,4× a mediana: kit mais barato
+    assert pricing.likely_kit(ad(9, "600"), prices) is None
+    assert pricing.likely_kit(ad(4, "1320.36", "Roteador Deco BE22 Pack com 3"), prices) is None
+    assert pricing.likely_kit(ad(4, "1320.36"), {1: Decimal("540"), 4: Decimal("1")}) is None
+
+
+def test_new_product_takes_only_single_units(session):
+    assert make_product(session).allow_packs is False  # "Só unidade"
