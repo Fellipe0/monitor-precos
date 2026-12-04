@@ -1,0 +1,60 @@
+"""Jobs do agendador e o arquivo com a última execução."""
+
+from apscheduler.schedulers.background import BackgroundScheduler
+
+from app import scheduler
+from app.models import Product, ProductStatus
+from helpers import make_product
+
+
+def test_state_file_missing_or_corrupt_is_empty():
+    assert scheduler.read_state() == {}
+    scheduler._state_file().write_text("{não é json", encoding="utf-8")
+    assert scheduler.read_state() == {}
+    assert scheduler.last_check() is None
+
+
+def test_check_all_job_runs_monitor_and_records_time(monkeypatch):
+    calls = []
+    monkeypatch.setattr(scheduler.monitor, "check_all", lambda: calls.append("check"))
+    scheduler.run_check_all()
+    assert calls == ["check"]
+    assert scheduler.last_check() is not None
+
+
+def test_weekly_rediscovery_job_records_time(monkeypatch):
+    calls = []
+    monkeypatch.setattr(scheduler.monitor, "weekly_rediscovery", lambda: calls.append("weekly"))
+    scheduler.run_weekly_rediscovery()
+    assert calls == ["weekly"]
+    assert "weekly_rediscovery" in scheduler.read_state()
+
+
+def test_purge_trash_job_uses_its_own_session(session):
+    from datetime import timedelta
+
+    from app.models import utcnow
+
+    trashed = ProductStatus.trashed
+    old = make_product(session, status=trashed, trashed_at=utcnow() - timedelta(days=31))
+    kept = make_product(session, status=trashed, trashed_at=utcnow() - timedelta(days=2))
+    old_id, kept_id = old.id, kept.id
+    scheduler.run_purge_trash()
+    session.expire_all()
+    assert session.get(Product, old_id) is None
+    assert session.get(Product, kept_id) is not None
+
+
+def test_start_registers_recurring_jobs_and_shutdown(monkeypatch):
+    test_scheduler = BackgroundScheduler()
+    monkeypatch.setattr(scheduler, "scheduler", test_scheduler)
+    scheduler.start()
+    try:
+        ids = {job.id for job in test_scheduler.get_jobs()}
+        assert {"check_all", "weekly_rediscovery", "purge_trash"} <= ids
+        assert test_scheduler.running
+    finally:
+        test_scheduler.remove_all_jobs()  # nada roda de verdade
+        scheduler.shutdown()
+    assert not test_scheduler.running
+    scheduler.shutdown()  # parado: não faz nada

@@ -426,3 +426,62 @@ def test_recheck_leaves_much_cheaper_offer_pending(session):
     assert good_deal.match_status == MatchStatus.auto  # 27% abaixo: oferta boa, fica
     variants, prices = discovery.names(session, product), pricing.unit_prices(session, product.id)
     assert discovery.match_reasons(variants, cheap, prices)[-1].startswith("menos da metade")
+
+
+def test_broken_source_does_not_stop_the_others(session, monkeypatch, pages):
+    def broken(session, query, **_):
+        raise RuntimeError("API fora do ar")
+
+    def disabled(session, query, **_):
+        raise discovery.SourceDisabled("sem chave")
+
+    monkeypatch.setattr(
+        discovery, "SOURCES",
+        {"quebrada": broken, "desligada": disabled,
+         "ok": lambda session, query, **_: [cand(KABUM, "1950", "kabum.com.br")]},
+    )  # fmt: skip
+    product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
+    assert discovery.discover(session, product.id) == 1
+    assert offer_at(session, KABUM).last_price == Decimal("1890.00")
+
+
+def test_link_that_is_not_http_is_ignored(session, found, pages):
+    product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
+    found.append(cand("javascript:alert(1)", "10", "kabum.com.br"))
+    assert discovery.discover(session, product.id) == 0
+    assert session.exec(select(Offer)).all() == []
+
+
+def test_offer_the_user_rejected_never_comes_back(session, found, pages):
+    product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
+    rejected = make_offer(session, product, url=KABUM, status=MatchStatus.rejected)
+    found.append(cand(KABUM, "1950", "kabum.com.br"))
+    assert discovery.discover(session, product.id) == 0
+    session.refresh(rejected)
+    assert rejected.match_status == MatchStatus.rejected
+    assert pages == []
+
+
+def test_unreadable_page_keeps_the_error_and_search_price(session, found, monkeypatch):
+    def fail(url, adapter):
+        raise discovery.FetchError("A loja bloqueou")
+
+    monkeypatch.setattr(discovery, "load_product", fail)
+    product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
+    found.append(cand(KABUM, "1950", "kabum.com.br"))
+    discovery.discover(session, product.id)
+    offer = offer_at(session, KABUM)
+    assert offer.last_error == "A loja bloqueou"
+
+
+def test_background_discovery_survives_errors_and_frees_the_product(session, monkeypatch):
+    product = make_product(session, title=TITLE)
+
+    def boom(*a, **k):
+        raise RuntimeError("falhou")
+
+    monkeypatch.setattr(discovery, "_discover", boom)
+    assert discovery.reserve(product.id)
+    discovery.run_reserved(product.id)  # não propaga o erro
+    assert discovery.reserve(product.id)  # liberado para a próxima busca
+    discovery.run_reserved(product.id)

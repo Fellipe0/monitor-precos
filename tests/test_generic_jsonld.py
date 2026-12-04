@@ -80,3 +80,73 @@ def test_amazon_brand_from_byline(byline, brand):
     from app.sources.stores.amazon import brand_from_byline
 
     assert brand_from_byline(byline) == brand
+
+
+def page(json_ld: str, body: str = "") -> str:
+    return (
+        f'<html><head><script type="application/ld+json">{json_ld}</script></head>'
+        f"<body>{body}</body></html>"
+    )
+
+
+def test_refurbished_offer_is_not_new():
+    data = parse(
+        page(
+            '{"@context": "https://schema.org", "@type": "Product", "name": "Mouse", '
+            '"offers": {"@type": "Offer", "price": "50.00", '
+            '"itemCondition": "https://schema.org/RefurbishedCondition"}}'
+        ),
+        "https://www.loja.com.br/p",
+    )
+    assert data.condition == "refurbished" and data.price_cash is None
+
+
+def test_offers_without_type_and_price_specification():
+    data = parse(
+        page(
+            '{"@context": "https://schema.org", "@type": "Product", "name": "Mouse", '
+            '"offers": [{"priceSpecification": {"price": "79.90"}}]}'
+        ),
+        "https://www.loja.com.br/p",
+    )
+    assert data.price_cash == Decimal("79.90")
+
+
+def test_title_from_h1_when_schema_has_no_name():
+    data = parse(
+        page(
+            '{"@context": "https://schema.org", "@type": "Product", '
+            '"offers": {"@type": "Offer", "price": "10.00"}}',
+            "<h1>Mouse do título</h1>",
+        ),
+        "https://www.loja.com.br/p",
+    )
+    assert data.title == "Mouse do título"
+
+
+def test_page_without_any_title_raises():
+    with pytest.raises(ParseError, match="nome do produto"):
+        parse(
+            page(
+                '{"@context": "https://schema.org", "@type": "Product", '
+                '"offers": {"@type": "Offer", "price": "10.00"}}'
+            ),
+            "https://www.loja.com.br/p",
+        )
+
+
+def test_opengraph_price_completes_schema_without_price():
+    html_text = (
+        '<html prefix="og: http://ogp.me/ns# product: http://ogp.me/ns/product#"><head>'
+        '<meta property="og:title" content="Mouse OG">'
+        '<meta property="og:image" content="https://img/og.jpg">'
+        '<meta property="product:price:amount" content="129,90">'
+        '<meta property="product:price:currency" content="BRL">'
+        '<script type="application/ld+json">'
+        '{"@context": "https://schema.org", "@type": "Product", "name": "Mouse"}'
+        "</script></head><body></body></html>"
+    )
+    data = parse(html_text, "https://www.loja.com.br/p")
+    assert data.title == "Mouse"
+    assert data.price_cash == Decimal("129.90")
+    assert data.image_url == "https://img/og.jpg"

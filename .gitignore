@@ -10,3 +10,5 @@ logs/
 .ruff_cache/
 build/
 dist/
+.coverage
+htmlcov/
