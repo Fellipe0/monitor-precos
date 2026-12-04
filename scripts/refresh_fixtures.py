@@ -7,6 +7,7 @@ tests/fixtures/html/real/<domínio>__<n>.html. Mostra o que o leitor genérico e
     uv run python scripts/refresh_fixtures.py
 """
 
+import json
 import sys
 from collections import Counter
 from pathlib import Path
@@ -14,18 +15,61 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import re  # noqa: E402
+from selectolax.lexbor import LexborHTMLParser  # noqa: E402
 
 from app.db import STORES  # noqa: E402
 from app.sources import domain_matches, domain_of, get_adapter  # noqa: E402
 from app.sources.fetcher import FetchError, fetch  # noqa: E402
+from app.sources.stores import amazon  # noqa: E402
 
 REAL = ROOT / "tests" / "fixtures" / "html" / "real"
-# Scripts e estilos não entram nos dados lidos; tirar deixa as fixtures ~10x menores.
-JUNK = re.compile(
-    r"<script(?![^>]*ld\+json)[^>]*>.*?</script>|<style[^>]*>.*?</style>|<svg.*?</svg>",
-    re.DOTALL | re.IGNORECASE,
+# Só o que os leitores usam: Open Graph, JSON-LD, microdata, o <h1> e os campos da Amazon. O resto
+# da página (texto, layout e tokens da loja) não vai para o repositório.
+LD_JSON = "script[type='application/ld+json']"
+HEAD = f"title, meta[charset], meta[property], link[rel=canonical], {LD_JSON}"
+BODY = ", ".join(
+    ("h1", "[itemscope]", "#productTitle", "#availability", "#bylineInfo", "#landingImage")
+    + ("#sellerProfileTriggerId",)
+    + amazon.PRICE_INPUTS
+    + tuple(selector.split()[0] for selector in amazon.PRICE_TEXT)
 )
+TEXT_KEYS = ("description", "review")
+
+
+def _without_store_text(value):
+    """JSON-LD sem a descrição e as avaliações: texto da loja que nenhum leitor usa."""
+    if isinstance(value, dict):
+        return {k: _without_store_text(v) for k, v in value.items() if k not in TEXT_KEYS}
+    if isinstance(value, list):
+        return [_without_store_text(v) for v in value]
+    return value
+
+
+def _ld_json(text: str) -> str:
+    try:
+        data = _without_store_text(json.loads(text))
+    except ValueError:  # JSON quebrado fica como veio: o leitor também precisa lidar com ele
+        return f'<script type="application/ld+json">{text}</script>'
+    body = json.dumps(data, ensure_ascii=False, indent=2)
+    return f'<script type="application/ld+json">{body}</script>'
+
+
+def trim(html: str) -> str:
+    tree = LexborHTMLParser(html)
+
+    def outer(selectors: str) -> str:
+        nodes = tree.css(selectors)
+        ids = {node.mem_id for node in nodes}
+        kept = []
+        for node in nodes:  # o que está dentro de outro nó guardado já vai junto com ele
+            parent = node.parent
+            while parent is not None and parent.mem_id not in ids:
+                parent = parent.parent
+            if parent is None:
+                kept.append(_ld_json(node.text()) if node.tag == "script" else node.html)
+        return "\n".join(kept)
+
+    return f"<html><head>\n{outer(HEAD)}\n</head><body>\n{outer(BODY)}\n</body></html>\n"
 
 
 def adapter_for(domain: str) -> str:
@@ -50,7 +94,7 @@ def main() -> int:
             failures += 1
             continue
         target = REAL / f"{domain}__{seen[domain]}.html"
-        page = JUNK.sub("", result.html)
+        page = trim(result.html)
         target.write_text(page, encoding="utf-8")
         try:
             data = get_adapter(adapter_for(domain)).parse(page, result.final_url)

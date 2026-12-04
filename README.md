@@ -283,7 +283,9 @@ No Docker: `docker compose run --rm app uv run pytest`.
 
 Os testes não acessam a rede: usam páginas salvas em `tests/fixtures/` e APIs simuladas. Para
 baixar de novo as páginas reais (quando uma loja mudar o layout), edite
-`tests/fixtures/html/real/urls.txt` e rode:
+`tests/fixtures/html/real/urls.txt` e rode o comando abaixo. Ele salva só os trechos que os
+leitores usam (Open Graph, JSON-LD sem a descrição, microdata e os campos da Amazon), não a
+página inteira da loja:
 
 ```powershell
 uv run python scripts/refresh_fixtures.py
@@ -315,3 +317,8 @@ docs/            ARQUITETURA.md
 Python 3.12 e uv · FastAPI e Uvicorn · Jinja2 e HTMX, sem CDN · SQLite, SQLModel e Alembic ·
 httpx, extruct e selectolax para ler as páginas, com Playwright como plano B · APScheduler ·
 pywebview (WebView2) · win11toast · rapidfuzz · pytest e ruff.
+
+## Licença
+
+GPL-3.0: veja [LICENSE](LICENSE). Pode usar, estudar e alterar; quem distribuir uma versão
+alterada tem de publicar o código dela com a mesma licença.
