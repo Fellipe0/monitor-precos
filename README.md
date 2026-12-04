@@ -1,8 +1,8 @@
 # Price Monitor
 
-Monitor de preços pessoal que roda no seu PC com Windows. Você cola o link de um produto; o app
-acha o mesmo produto em outras lojas, calcula quanto ele costuma custar e avisa com uma
-notificação do Windows quando alguma loja vende bem abaixo desse valor. Você compra por conta
+Monitor de preços pessoal que roda no seu computador (Windows, Debian ou Mac). Você cola o link
+de um produto; o app acha o mesmo produto em outras lojas, calcula quanto ele costuma custar e
+avisa com uma notificação do sistema quando alguma loja vende bem abaixo desse valor. Você compra por conta
 própria, no seu navegador, e marca o produto como **comprado**.
 
 - Custa R$ 0: usa o plano grátis da SerpApi (Google Shopping) e, se quiser, a API do Mercado
@@ -86,7 +86,20 @@ ou escuro do Windows.
 - **Oferta para confirmar:** o card do produto fica com borda e bolinha amarelas. Abra o
   produto e responda "É o mesmo" ou "Não é" em "Confirme se esse produto coincide".
 
-## Instalação no Windows
+## Instalação
+
+Baixe o instalador do seu sistema na página de
+[releases](https://github.com/Fellipe0/monitor-precos/releases): `setup.exe` para Windows,
+`.deb` para Debian 12 ou mais novo e `.dmg` para Mac com Apple Silicon. Os passos e avisos de
+cada sistema estão na própria release.
+
+No app instalado, banco, logs e `.env` ficam na pasta do usuário (`%LOCALAPPDATA%\PriceMonitor`,
+`~/.local/share/price-monitor` ou `~/Library/Application Support/PriceMonitor`), e não em
+`data\`. Para levar os dados de uma instalação pelo código-fonte, feche o app e copie o conteúdo
+de `data\` e o `.env` para essa pasta. Antes, rode `scripts\uninstall.ps1`: ele remove o atalho
+antigo, que tem o mesmo nome do novo.
+
+## Instalação pelo código-fonte (Windows)
 
 1. Instale o [uv](https://docs.astral.sh/uv/) e, na pasta do projeto, rode:
 
@@ -240,6 +253,21 @@ Para testar a notificação, coloque `DEBUG=true` no `.env`, reinicie e rode:
 Invoke-RestMethod -Method Post http://127.0.0.1:8765/debug/test-notification
 ```
 
+### Gerar uma release
+
+1. Suba a versão em `pyproject.toml` e em `app/__init__.py` (as duas iguais) e faça o merge na
+   `main`.
+2. Crie e envie a tag:
+
+   ```powershell
+   git tag v0.1.0; git push origin v0.1.0
+   ```
+
+O workflow `.github/workflows/release.yml` compila os três instaladores (PyInstaller, em
+`packaging/`), instala e abre cada um numa máquina limpa e publica a release com os arquivos.
+Para só testar, sem publicar: **Actions > Release > Run workflow** (os instaladores ficam nos
+artefatos da execução).
+
 ### Testes
 
 ```powershell
@@ -275,6 +303,8 @@ app/
   web/           routes.py, templates/ (Jinja2 + HTMX), static/ (app.css, htmx.min.js)
 migrations/      Alembic
 scripts/         install.ps1, uninstall.ps1, run.bat, seed_stores.py, refresh_fixtures.py
+packaging/       PyInstaller (price_monitor.spec) e os instaladores: windows.iss,
+                 build_deb.sh, build_dmg.sh, smoke_test.sh (usado pelo workflow de release)
 tests/           pytest + páginas e respostas de API salvas
 docs/            ARQUITETURA.md
 ```

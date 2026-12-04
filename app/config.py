@@ -12,9 +12,27 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
 
+# App instalado (PyInstaller): a pasta do programa não aceita gravação.
+FROZEN = getattr(sys, "frozen", False)
+
+
+def _user_data_dir() -> Path:
+    if sys.platform == "win32":
+        return Path(os.environ["LOCALAPPDATA"]) / "PriceMonitor"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "PriceMonitor"
+    xdg = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
+    return Path(xdg) / "price-monitor"
+
+
+# Do código-fonte: data/ e .env na pasta do projeto. Instalado: tudo na pasta do usuário.
+DATA_DIR = _user_data_dir() if FROZEN else Path("data")
+ENV_FILE = DATA_DIR / ".env" if FROZEN else Path(".env")
+
 # Nativo: o Chromium do Playwright fica dentro do .venv, não no AppData (que o Windows desvia
-# para apps empacotados). O Dockerfile define o caminho dele, então lá nada muda.
-os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "0")
+# para apps empacotados). Instalado: na pasta do usuário, baixado na 1ª vez
+# (fetcher.install_browser). O Dockerfile define o caminho dele, então lá nada muda.
+os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(DATA_DIR / "browsers") if FROZEN else "0")
 
 
 def _in_container() -> bool:
@@ -23,12 +41,12 @@ def _in_container() -> bool:
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(env_file=ENV_FILE, env_file_encoding="utf-8", extra="ignore")
 
     app_host: str = "127.0.0.1"
     app_port: int = 8765
-    database_url: str = "sqlite:///data/monitor.db"
-    data_dir: Path = Path("data")
+    database_url: str = f"sqlite:///{(DATA_DIR / 'monitor.db').as_posix()}"
+    data_dir: Path = DATA_DIR
     check_interval_hours: int = 6
     default_alert_threshold_pct: Decimal = Decimal("5")
 
@@ -69,7 +87,7 @@ _logging_ready = False
 
 
 def setup_logging() -> None:
-    """Log em data/logs/app.log (rotativo) e no console, quando houver console."""
+    """Log em <data_dir>/logs/app.log (rotativo) e no console, quando houver console."""
     global _logging_ready
     if _logging_ready:
         return

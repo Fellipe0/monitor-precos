@@ -1,0 +1,126 @@
+# Instaladores do Price Monitor (Windows .exe, Linux .deb, Mac .dmg) e a release no GitHub.
+# - Tag vX.Y.Z (igual à versão do pyproject.toml): compila, testa cada instalador e publica a
+#   release com os três arquivos.
+# - PR que mexe no empacotamento ou nas dependências, ou à mão (Actions > Release > Run
+#   workflow): só compila e testa; os arquivos ficam nos artefatos da execução.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: ["packaging/**", ".github/workflows/release.yml", "uv.lock"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Compilar
+        run: |
+          uv sync --locked --no-dev --group build
+          uv run --no-sync pyinstaller packaging/price_monitor.spec --noconfirm
+      - name: Instalador
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$(uv version --short)" packaging\windows.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Start-Process -Wait (Get-Item dist\PriceMonitor-*-setup.exe) -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+      - name: Testar o app instalado
+        run: |
+          local="$(cygpath -u "$LOCALAPPDATA")"
+          bash packaging/smoke_test.sh "$local/Programs/Price Monitor/PriceMonitor.exe" "$local/PriceMonitor"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/PriceMonitor-*-setup.exe
+          if-no-files-found: error
+
+  # Compilado no Debian 12: roda nele e nos mais novos (glibc 2.36 ou maior).
+  linux:
+    runs-on: ubuntu-latest
+    container: debian:12
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends binutils ca-certificates curl git
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Compilar
+        run: |
+          uv sync --locked --no-dev --group build --group linux-app
+          uv run --no-sync pyinstaller packaging/price_monitor.spec --noconfirm
+          bash packaging/build_deb.sh "$(uv version --short)"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: dist/price-monitor_*_amd64.deb
+          if-no-files-found: error
+
+  # Instala o .deb num Debian limpo: confere também as dependências declaradas no pacote.
+  linux-test:
+    needs: linux
+    strategy:
+      matrix:
+        image: ["debian:12", "debian:13"]
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux
+          path: dist
+      - run: apt-get update && apt-get install -y --no-install-recommends ./dist/price-monitor_*_amd64.deb xvfb xauth curl
+      - name: Testar o app instalado
+        env:
+          QTWEBENGINE_DISABLE_SANDBOX: "1" # o container roda como root
+        run: xvfb-run -a bash packaging/smoke_test.sh /usr/bin/price-monitor "$HOME/.local/share/price-monitor"
+
+  # Apple Silicon (M1 em diante).
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Compilar
+        run: |
+          uv sync --locked --no-dev --group build
+          uv run --no-sync pyinstaller packaging/price_monitor.spec --noconfirm
+          bash packaging/build_dmg.sh "$(uv version --short)"
+      - name: Testar o app
+        run: bash packaging/smoke_test.sh "dist/Price Monitor.app/Contents/MacOS/PriceMonitor" "$HOME/Library/Application Support/PriceMonitor"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: dist/PriceMonitor-*.dmg
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux-test, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Conferir a versão
+        run: |
+          version="$(grep -m1 '^version = ' pyproject.toml | cut -d '"' -f 2)"
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "Tag $GITHUB_REF_NAME, mas o pyproject.toml diz $version"; exit 1; }
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "Price Monitor ${GITHUB_REF_NAME#v}" --notes-file packaging/release-notes.md
