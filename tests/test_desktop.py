@@ -5,6 +5,7 @@ import sys
 import types
 
 import httpx
+import pytest
 from fastapi import FastAPI
 
 from app import desktop
@@ -31,6 +32,8 @@ def test_monitor_starts_and_stops(monkeypatch):
     assert not owned[1].is_alive()
 
 
+# O uvicorn encerra a própria thread com SystemExit quando a porta está ocupada.
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
 def test_start_monitor_reports_port_in_use(monkeypatch):
     with socket.socket() as busy:
         busy.bind(("127.0.0.1", 0))
@@ -72,3 +75,92 @@ def test_second_window_does_not_start_another_monitor(monkeypatch):
     monkeypatch.setattr(desktop, "start_monitor", lambda: started.append(1))
     desktop.main()
     assert started == []
+
+
+@pytest.fixture
+def quiet_desktop(monkeypatch):
+    messages = []
+    monkeypatch.setattr(desktop, "setup_logging", lambda: None)
+    monkeypatch.setattr(desktop, "first_instance", lambda: True)
+    monkeypatch.setattr(desktop, "_message", lambda text, error=False: messages.append(text))
+    return messages
+
+
+def test_existing_server_only_opens_the_window(monkeypatch, quiet_desktop):
+    events = []
+    monkeypatch.setitem(sys.modules, "webview", fake_webview(events))
+    monkeypatch.setattr(desktop.server, "already_running", lambda: True)
+    monkeypatch.setattr(desktop, "migrate", lambda: pytest.fail("migrou"))
+    monkeypatch.setattr(desktop, "start_monitor", lambda: pytest.fail("subiu monitor"))
+    desktop.main()
+    assert events == ["janela", "fechou"]
+
+
+def test_database_failure_shows_message(monkeypatch, quiet_desktop):
+    def broken():
+        raise OSError("sem permissão")
+
+    monkeypatch.setattr(desktop.server, "already_running", lambda: False)
+    monkeypatch.setattr(desktop, "migrate", broken)
+    desktop.main()
+    assert "banco de dados" in quiet_desktop[0]
+
+
+def test_monitor_that_does_not_start_shows_message(monkeypatch, quiet_desktop):
+    monkeypatch.setattr(desktop.server, "already_running", lambda: False)
+    monkeypatch.setattr(desktop, "migrate", lambda: None)
+    monkeypatch.setattr(desktop, "start_monitor", lambda: None)
+    desktop.main()
+    assert "porta" in quiet_desktop[0]
+
+
+def test_installed_app_downloads_browser_in_background(monkeypatch, quiet_desktop):
+    started = []
+
+    class FakeThread:
+        def __init__(self, target, daemon):
+            started.append(target)
+
+        def start(self):
+            pass
+
+    monkeypatch.setitem(sys.modules, "webview", fake_webview([]))
+    monkeypatch.setattr(desktop, "FROZEN", True)
+    monkeypatch.setattr(desktop.threading, "Thread", FakeThread)
+    monkeypatch.setattr(desktop.server, "already_running", lambda: False)
+    monkeypatch.setattr(desktop, "migrate", lambda: None)
+    monkeypatch.setattr(desktop, "start_monitor", lambda: None)
+    desktop.main()  # monitor não subiu: nem tenta baixar
+    assert started == []
+    thread = types.SimpleNamespace(join=lambda timeout: None)
+    monkeypatch.setattr(desktop, "start_monitor", lambda: (FakeMonitor(), thread))
+    desktop.main()
+    assert started == [desktop.fetcher.install_browser]
+
+
+def test_message_outside_windows_is_a_notification(monkeypatch):
+    shown = []
+    monkeypatch.setattr(desktop.sys, "platform", "linux")
+    monkeypatch.setattr(desktop.notifier, "show", lambda *a: shown.append(a))
+    desktop._message("oi")
+    assert shown == [("Price Monitor", "oi")]
+
+
+def test_first_instance_outside_windows():
+    if sys.platform == "win32":
+        pytest.skip("no Windows usa o mutex de verdade")
+    assert desktop.first_instance()
+
+
+def test_migrate_creates_database(tmp_path, monkeypatch):
+    url = f"sqlite:///{tmp_path / 'novo.db'}"
+    real_config = desktop.db.alembic_config
+
+    def config():
+        cfg = real_config()
+        cfg.set_main_option("sqlalchemy.url", url)
+        return cfg
+
+    monkeypatch.setattr(desktop.db, "alembic_config", config)
+    desktop.migrate()
+    assert (tmp_path / "novo.db").exists()

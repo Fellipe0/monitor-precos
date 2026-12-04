@@ -272,16 +272,24 @@ artefatos da execução).
 ### Testes
 
 ```powershell
-uv run pytest
-```
-
-```powershell
+uv run pytest            # todos os testes
+uv run pytest --cov      # com cobertura (falha abaixo de 95%)
 uv run ruff check .
+uv run ruff format --check .
 ```
 
-No Docker: `docker compose run --rm app uv run pytest`.
+No Docker: `docker compose run --rm app uv run pytest`. No GitHub, o workflow **Testes** roda
+tudo isso em Linux e Windows a cada push e pull request.
 
-Os testes não acessam a rede: usam páginas salvas em `tests/fixtures/` e APIs simuladas. Para
+O desenvolvimento segue TDD: toda mudança de comportamento começa por um teste que falha,
+depois vem o código que o faz passar, e por fim a limpeza com os testes verdes. Correção de bug
+começa por um teste que reproduz o bug. Detalhes em [CLAUDE.md](CLAUDE.md).
+
+Os testes não dependem de nada do seu PC: cada um tem banco SQLite em memória e pasta `data/`
+temporária, ignora o `.env` e as variáveis de ambiente (chaves da SerpApi, do Mercado Livre),
+não abre conexão fora de 127.0.0.1 (nem pelo proxy) e nunca abre o Chromium. Um teste que tente
+sair para a internet falha com `NetworkBlocked`. Eles usam páginas salvas em
+`tests/fixtures/` e APIs simuladas (`httpx.MockTransport`, `monkeypatch`). Para
 baixar de novo as páginas reais (quando uma loja mudar o layout), edite
 `tests/fixtures/html/real/urls.txt` e rode o comando abaixo. Ele salva só os trechos que os
 leitores usam (Open Graph, JSON-LD sem a descrição, microdata e os campos da Amazon), não a

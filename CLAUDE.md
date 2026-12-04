@@ -1,0 +1,38 @@
+# Price Monitor: regras para quem mexe no código
+
+App desktop de monitoramento de preços (FastAPI + SQLModel + pywebview). Código aberto:
+nada no repositório pode depender de dados de uma máquina específica.
+
+## TDD é obrigatório
+
+1. **Vermelho**: escreva primeiro o teste que descreve o comportamento novo (ou reproduz o
+   bug) e rode-o para ver falhar pelo motivo certo.
+2. **Verde**: escreva o mínimo de código para o teste passar.
+3. **Limpeza**: refatore com os testes verdes.
+
+Nenhuma mudança de comportamento entra sem teste. Antes de abrir PR:
+
+```bash
+uv run ruff check . && uv run ruff format --check .
+uv run pytest --cov   # falha se a cobertura de app/ cair abaixo de 95%
+```
+
+## Como os testes ficam isolados (tests/conftest.py)
+
+- Configurações voltam aos padrões do código: `.env` e variáveis de ambiente não contam.
+  Para testar uma configuração, `monkeypatch.setattr(settings, "campo", valor)`.
+- `settings.data_dir` é uma pasta temporária por teste; o banco é SQLite em memória
+  (fixtures `engine`, `session`, `client`).
+- Rede bloqueada: DNS e conexões só para 127.0.0.1 (erro `NetworkBlocked`), proxy removido.
+  Simule HTTP com `httpx.MockTransport` e DNS com `monkeypatch` em `socket.getaddrinfo`.
+- Playwright é substituído por um módulo falso; o Chromium real nunca abre. Para testar o
+  caminho do navegador, coloque um falso em `sys.modules["playwright.sync_api"]`
+  (ver `tests/test_fetcher_paths.py`).
+- Páginas de loja ficam em `tests/fixtures/` (reduzidas por `scripts/refresh_fixtures.py`);
+  nunca salve chaves, tokens ou dados pessoais em fixtures.
+
+## Convenções
+
+- Textos de interface, logs e testes em português.
+- Nome de teste descreve o comportamento (`test_offer_the_user_rejected_never_comes_back`).
+- Atalhos para montar dados: `tests/helpers.py` (`make_product`, `make_offer`, `snapshot`).

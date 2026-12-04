@@ -7,7 +7,7 @@ import pytest
 from app.config import settings
 from app.sources import mercadolivre
 from app.sources.base import SourceDisabled
-from helpers import FIXTURES
+from helpers import FIXTURES, html
 
 
 @pytest.fixture
@@ -85,3 +85,129 @@ def test_disabled_without_credentials(session):
     with pytest.raises(SourceDisabled):
         mercadolivre.search(session, "x")
     assert mercadolivre.fetch("https://produto.mercadolivre.com.br/MLB-1-x") is None
+
+
+def ml_api(monkeypatch, routes):
+    """ML com credenciais e respostas escolhidas pelo teste: {caminho: [respostas...]}."""
+    monkeypatch.setattr(settings, "ml_client_id", "app-id")
+    monkeypatch.setattr(settings, "ml_client_secret", "segredo")
+    monkeypatch.setattr(settings, "ml_refresh_token", "TG-refresh-1")
+    monkeypatch.setattr(mercadolivre, "_token", {"access_token": None, "expires_at": 0.0})
+    calls = []
+
+    def handler(request: httpx.Request):
+        calls.append(request.url.path)
+        answers = routes.get(request.url.path)
+        if not answers:
+            return httpx.Response(404)
+        return answers.pop(0) if len(answers) > 1 else answers[0]
+
+    monkeypatch.setattr(
+        mercadolivre, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    return calls
+
+
+TOKEN = httpx.Response(200, json={"access_token": "A", "expires_in": 21600})
+
+
+def test_access_token_is_reused_until_it_expires(session, monkeypatch):
+    calls = ml_api(monkeypatch, {
+        "/oauth/token": [TOKEN], "/sites/MLB/search": [httpx.Response(200, json={})],
+    })  # fmt: skip
+    mercadolivre.search(session, "a")
+    mercadolivre.search(session, "b")
+    assert calls.count("/oauth/token") == 1
+
+
+def test_expired_token_is_renewed_once(session, monkeypatch):
+    calls = ml_api(monkeypatch, {
+        "/oauth/token": [TOKEN],
+        "/sites/MLB/search": [httpx.Response(401), httpx.Response(200, json={"results": []})],
+    })  # fmt: skip
+    assert mercadolivre.search(session, "a") == []
+    assert calls == ["/oauth/token", "/sites/MLB/search", "/oauth/token", "/sites/MLB/search"]
+
+
+def test_refused_refresh_token_disables_the_source(session, monkeypatch):
+    ml_api(monkeypatch, {"/oauth/token": [httpx.Response(400, json={"error": "invalid_grant"})]})
+    with pytest.raises(SourceDisabled, match="refresh token"):
+        mercadolivre.search(session, "a")
+    # Na leitura de preço, a falha só faz o app ler a página.
+    assert mercadolivre.fetch("https://produto.mercadolivre.com.br/MLB-1234567890-x") is None
+
+
+def test_saved_refresh_token_wins_over_env(monkeypatch):
+    monkeypatch.setattr(settings, "ml_refresh_token", "do-env")
+    assert mercadolivre._stored_refresh_token() == "do-env"
+    (settings.data_dir / "ml_token.json").write_text('{"refresh_token": "salvo"}')
+    assert mercadolivre._stored_refresh_token() == "salvo"
+
+
+@pytest.mark.parametrize(
+    ("item", "ok"),
+    [
+        ({"official_store_id": 12}, True),
+        ({"seller": {"seller_reputation": {"power_seller_status": "gold"}}}, True),
+        ({"seller": {"seller_reputation": {"level_id": "4_light_green"}}}, True),
+        ({"seller": {"seller_reputation": {"level_id": "3_yellow"}}}, False),
+        ({"seller": {"seller_reputation": {}}}, False),
+        ({}, False),
+    ],
+)
+def test_seller_reputation(item, ok):
+    assert mercadolivre._reputation_ok(item) is ok
+
+
+def test_fetch_catalog_product_uses_buy_box(monkeypatch):
+    ml_api(monkeypatch, {
+        "/oauth/token": [TOKEN],
+        "/products/MLB123456": [httpx.Response(200, json={
+            "name": "Rtx 4060",
+            "buy_box_winner": {"price": 1700, "condition": "new"},
+            "pictures": [{"url": "https://img/p.jpg"}],
+            "attributes": [{"id": "GTIN", "value_name": "4710"}],
+        })],
+    })  # fmt: skip
+    data = mercadolivre.fetch("https://www.mercadolivre.com.br/rtx-4060/p/MLB123456")
+    assert data.price_cash == Decimal("1700.00") and data.in_stock
+    assert data.gtin == "4710" and data.image_url == "https://img/p.jpg"
+
+
+def test_catalog_without_seller_is_out_of_stock(monkeypatch):
+    ml_api(monkeypatch, {
+        "/oauth/token": [TOKEN],
+        "/products/MLB123456": [httpx.Response(200, json={"name": "Rtx"})],
+    })  # fmt: skip
+    data = mercadolivre.fetch("https://www.mercadolivre.com.br/rtx/p/MLB123456")
+    assert not data.in_stock and data.price_cash is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.mercadolivre.com.br/rtx/p/MLB123456",  # catálogo que não existe
+        "https://produto.mercadolivre.com.br/MLB-1234567890-x",  # anúncio que não existe
+        "https://www.mercadolivre.com.br/ofertas",  # sem código de produto
+    ],
+)
+def test_fetch_without_api_answer_reads_page(monkeypatch, url):
+    ml_api(monkeypatch, {"/oauth/token": [TOKEN]})
+    assert mercadolivre.fetch(url) is None
+
+
+def test_inactive_item_is_out_of_stock(monkeypatch):
+    ml_api(monkeypatch, {
+        "/oauth/token": [TOKEN],
+        "/items/MLB1234567890": [httpx.Response(200, json={
+            "title": "Rtx", "price": 10, "status": "paused", "available_quantity": 3,
+            "thumbnail": "https://img/t.jpg",
+        })],
+    })  # fmt: skip
+    data = mercadolivre.fetch("https://produto.mercadolivre.com.br/MLB-1234567890-x")
+    assert not data.in_stock and data.image_url == "https://img/t.jpg"
+
+
+def test_page_is_read_like_any_store():
+    data = mercadolivre.parse(html("multi_offer_pix.html"), "https://www.mercadolivre.com.br/x")
+    assert data.title
