@@ -5,7 +5,7 @@ import sys
 from importlib.metadata import version
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 ROOT = Path(SPECPATH).parent
 NAME = "price-monitor" if sys.platform.startswith("linux") else "PriceMonitor"
@@ -19,7 +19,9 @@ a = Analysis(
         (str(ROOT / "migrations"), "migrations"),
         (str(ROOT / "app" / "web" / "templates"), "app/web/templates"),
         (str(ROOT / "app" / "web" / "static"), "app/web/static"),
-    ],
+    ]
+    # O extruct importa o mf2py, que lê as regras (JSON) da própria pasta ao carregar.
+    + collect_data_files("mf2py"),
     # app.sources carrega os leitores das lojas por nome; o Alembic lê as migrations do disco.
     hiddenimports=collect_submodules("app") + ["logging.config"],
     excludes=["pytest", "ruff"],

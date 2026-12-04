@@ -87,7 +87,7 @@ jobs:
 
   # Apple Silicon (M1 em diante).
   macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
