@@ -111,6 +111,24 @@ def test_confirm_pending_offer_recomputes_reference(client, session):
     assert product.reference_price == Decimal("110.00")
 
 
+def test_removed_offer_goes_to_the_not_matching_list_and_can_come_back(client, session):
+    product = make_product(session)
+    kept = make_offer(session, product, "kabum", "100", title="Produto Teste Kabum")
+    wrong = make_offer(session, product, "amazon", "12", title="Capinha do Produto Teste")
+    response = client.post(f"/offers/{wrong.id}/match", data={"decision": "rejected"})
+    assert response.status_code == 200
+    session.refresh(wrong)
+    assert wrong.match_status == MatchStatus.rejected
+    table, removed = response.text.split("Ofertas que não coincidem (1)")
+    assert "Capinha do Produto Teste" not in table and "Produto Teste Kabum" in table
+    assert "Capinha do Produto Teste" in removed
+    assert f"/offers/{kept.id}/match" in table  # botão de remover em cada oferta da tabela
+    back = client.post(f"/offers/{wrong.id}/match", data={"decision": "confirmed"})
+    assert "Ofertas que não coincidem (" not in back.text
+    session.refresh(wrong)
+    assert wrong.match_status == MatchStatus.confirmed
+
+
 def test_threshold_validation(client, session):
     product = make_product(session)
     assert client.post(f"/products/{product.id}/threshold", data={"pct": "abc"}).status_code == 400

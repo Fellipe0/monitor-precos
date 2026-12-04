@@ -97,3 +97,11 @@ def test_model_codes_leave_out_measures():
     assert model_codes(title) == {"55p8k", "be3600"}
     galaxy = P(title="Samsung Galaxy SM-A155M", brand="Samsung", model=None, gtin=None)
     assert match(galaxy, c("Celular Samsung Galaxy SMA155M")).status != "rejected"  # junto = igual
+
+
+def test_singular_and_plural_count_as_the_same_word():
+    portable = c("Cooktop de Indução Dako Portátil 1 Boca Preto 220v")
+    assert match(COOKTOP, portable).reasons == ["número diferente (5 × 1 boca)"]
+    assert match(COOKTOP, c("Cooktop Indução Dako Select 5 Boca 220v Preto")).status == "auto"
+    stove = P(title="Fogão 4 Queimadores Inox Atlas", brand="Atlas", model=None, gtin=None)
+    assert match(stove, c("Fogão Atlas 1 Queimador Inox")).status == "rejected"

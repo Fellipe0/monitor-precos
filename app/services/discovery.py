@@ -19,6 +19,7 @@ from app.models import (
     Store,
     utcnow,
 )
+from app.money import brl
 from app.services import pricing
 from app.services.matching import (
     GENERIC_WORDS,
@@ -207,10 +208,18 @@ def recheck(session: Session, product: Product) -> None:
             _reject(session, offer, result)
             continue
         status = offer.match_status
-        if offer.price_source != "page":  # a lida na página pode ter batido pelo GTIN
+        if offer.price_source != "page":
             status, offer.match_score = MatchStatus(result.status), result.score
+        elif status == MatchStatus.auto and result.status == "pending" and offer.match_score < 1:
+            # A lida na página pode ter batido pelo GTIN (nota 1.0): o nome sozinho não desfaz
+            # isso. Pelo nome, um nome novo do produto (link adicionado) pode mostrar que a
+            # "automática" precisa de confirmação.
+            status, offer.match_score = MatchStatus.pending, result.score
         if status == MatchStatus.auto and (units := pricing.likely_kit(offer, prices)):
             log.info("Pendente na revisão %r: preço de %d unidades", offer.title, units)
+            status = MatchStatus.pending
+        if status == MatchStatus.auto and pricing.too_cheap(offer, prices) is not None:
+            log.info("Pendente na revisão %r: preço muito abaixo das outras lojas", offer.title)
             status = MatchStatus.pending
         offer.match_status = status
         session.add(offer)
@@ -452,4 +461,6 @@ def match_reasons(variants: list, offer: Offer, prices: dict) -> list[str]:
     reasons = best_match(variants, _named(offer.title)).reasons
     if units := pricing.likely_kit(offer, prices):
         reasons.append(f"preço de {units} unidades das outras lojas: kit sem a quantidade no nome?")
+    elif (median := pricing.too_cheap(offer, prices)) is not None:
+        reasons.append(f"menos da metade do preço das outras lojas ({brl(median)}): outro produto?")
     return reasons

@@ -523,6 +523,17 @@ input:hover, select:hover { border-color: var(--muted); }
   gap: var(--s3); padding: var(--s3) 0; border-top: 1px solid var(--border);
 }
 
+/* Ofertas que a pessoa removeu ou que a comparação recusou */
+.rejected-offers { margin-top: var(--s4); }
+.rejected-offers summary { cursor: pointer; color: var(--muted); font-size: var(--fs-sm); font-weight: 600; }
+.rejected-offers[open] summary { margin-bottom: var(--s2); }
+.rejected-offers ul { list-style: none; margin: 0; padding: 0; }
+.rejected-offers li {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+  gap: var(--s3); padding: var(--s2) 0; border-top: 1px solid var(--border); font-size: var(--fs-sm);
+}
+.rejected-offers li > div { min-width: 0; flex: 1; }
+
 /* Links do produto */
 .links-note { margin: -0.4rem 0 var(--s4); }
 .links { list-style: none; margin: 0 0 var(--s4); padding: 0; display: grid; gap: 0.35rem; }

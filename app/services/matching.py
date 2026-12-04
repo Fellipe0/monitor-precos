@@ -119,6 +119,16 @@ def _same_model(a: str, b: str) -> bool:
     return any(c in compact_b for c in codes_a) or any(c in compact_a for c in codes_b)
 
 
+def _singular(word: str) -> str:
+    """Mesma palavra no singular e no plural: "5 bocas" × "1 boca", "2 botões" × "1 botão",
+    "4 queimadores" × "1 queimador"."""
+    if word.endswith("oes"):
+        return word[:-3] + "ao"
+    if re.search(r"[rzl]es$", word):
+        return word[:-2]
+    return word[:-1] if word.endswith("s") and not word.endswith("ss") else word
+
+
 def attributes(title: str) -> dict:
     norm = normalize(title)
     words = {COLOR_ALIASES.get(w, w) for w in norm.replace(",", " ").replace(".", " ").split()}
@@ -128,7 +138,7 @@ def attributes(title: str) -> dict:
     counts: dict[str, set[str]] = {}
     for number, word in COUNT.findall(PACK[0].sub(" ", norm)):  # sem o "kit com 2"
         if word not in COUNT_SKIP:
-            counts.setdefault(word, set()).add(number)
+            counts.setdefault(_singular(word), set()).add(number)
     return {
         "counts": counts,
         "capacity": max((_gb(n, u) for n, u in CAPACITY.findall(norm)), default=None),

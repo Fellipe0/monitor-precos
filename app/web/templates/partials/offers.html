@@ -63,6 +63,13 @@
           <td class="end">
             <span class="row-end">
               {{ ui.store_link(r.offer.url) }}
+              <button type="button" class="icon-btn" title="Remover esta oferta"
+                      aria-label="Remover a oferta de {{ r.store.name }}"
+                      hx-post="/offers/{{ r.offer.id }}/match" hx-vals='{"decision": "rejected"}'
+                      hx-target="#offers" hx-swap="outerHTML"
+                      data-confirm-title="Remover esta oferta?" data-confirm-ok="Remover oferta"
+                      data-confirm-tone="danger"
+                      hx-confirm="&quot;{{ r.offer.title }}&quot; vai para Ofertas que não coincidem, sai do valor médio e não volta nas próximas buscas. Dá para devolver lá.">{{ ui.trash_icon() }}</button>
               <button type="button" class="icon-btn" title="Bloquear {{ r.store.name }}"
                       aria-label="Bloquear a loja {{ r.store.name }}"
                       hx-post="/stores/{{ r.store.id }}/block"
@@ -86,8 +93,28 @@
         {{ ui.empty("Ainda não achamos este produto em outras lojas. Use Buscar ofertas de novo para tentar agora.") }}
       {% endif %}
     {% endif %}
+    {% if rejected %}
+    <details class="rejected-offers">
+      <summary>Ofertas que não coincidem ({{ rejected|length }})</summary>
+      <p class="note">Ficam de fora das ofertas, do valor médio e das próximas buscas.</p>
+      <ul>
+        {% for item in rejected %}
+        <li>
+          <div>
+            <strong>{{ item.store.name }}</strong> — {{ item.offer.title }}<br>
+            <span class="num">{{ item.price|brl }}</span> ·
+            <a href="{{ item.offer.url }}" target="_blank" rel="noopener noreferrer">ver na loja ↗</a>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" hx-post="/offers/{{ item.offer.id }}/match"
+                  hx-vals='{"decision": "confirmed"}' hx-target="#offers" hx-swap="outerHTML"
+                  title="Devolver para as ofertas como o mesmo produto">É o mesmo</button>
+        </li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
     <p class="note">
       <a href="/stores#bloqueadas">Lojas bloqueadas{% if blocked_count %} ({{ blocked_count }}){% endif %}</a>
-      · o ícone ⦸ numa oferta bloqueia a loja em todos os produtos.</p>
+      · a lixeira remove só aquela oferta deste produto; o ícone ⦸ bloqueia a loja em todos os produtos.</p>
   </section>
 </div>
