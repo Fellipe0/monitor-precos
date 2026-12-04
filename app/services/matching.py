@@ -22,10 +22,31 @@ COLOR_ALIASES = {
     "pink": "rosa", "gray": "cinza", "grey": "cinza", "silver": "prata", "gold": "dourado",
     "purple": "roxo", "yellow": "amarelo", "graphite": "grafite", "titanium": "titanio",
 }  # fmt: skip
-VARIANTS = {"pro", "max", "plus", "mini", "ultra", "lite", "slim", "air"}
-USED = re.compile(r"\b(usad[oa]s?|seminov[oa]|recondicionad[oa]|vitrine|refurbished|outlet)\b")
-CAPACITY = re.compile(r"\b(\d+(?:[.,]\d+)?)\s*(gb|tb)\b")
-LITERS = re.compile(r"\b(\d+(?:[.,]\d+)?)\s*(?:l|lt|lts|litros?)\b")  # forno, geladeira…
+VARIANTS = {"pro", "max", "plus", "mini", "ultra", "lite", "slim", "air", "fe", "neo", "edge"}
+USED = re.compile(
+    r"\b(usad[oa]s?|seminov[oa]|recondicionad[oa]|vitrine|refurbished|outlet|mostruario"
+    r"|open box|com defeito|defeituos[oa]|avariad[oa])\b"
+)
+# Medida com unidade: (grandeza, fator para a unidade base). "1L" = "1000ml", "1kg" = "1000g".
+UNITS = {
+    "ml": ("volume", 1), "l": ("volume", 1000), "lt": ("volume", 1000),
+    "lts": ("volume", 1000), "litro": ("volume", 1000), "litros": ("volume", 1000),
+    "g": ("peso", 1), "kg": ("peso", 1000),
+    "w": ("potência", 1), "watts": ("potência", 1), "kw": ("potência", 1000),
+    "mah": ("bateria", 1), "hz": ("frequência", 1),
+    "btu": ("refrigeração", 1), "btus": ("refrigeração", 1),
+    "pol": ("tela", 1), "polegada": ("tela", 1), "polegadas": ("tela", 1),
+    "gb": ("capacidade", 1), "tb": ("capacidade", 1024),
+}  # fmt: skip
+MEASURE_UNIT = re.compile(r"\b(\d+(?:[.,]\d+)*)\s*(" + "|".join(UNITS) + r")\b")
+# Tipo de cooktop/fogão: um a gás nunca é o de indução.
+FUEL = {"gas", "inducao"}
+# Primeira palavra do anúncio que diz que ele vende um acessório ("Capa iPhone 15").
+ACCESSORIES = {
+    "capa", "capinha", "case", "pelicula", "suporte", "cabo", "carregador", "adaptador",
+    "refil", "filtro", "tampa", "grade", "trempe", "protetor", "bolsa", "adesivo", "skin",
+    "pulseira", "peca", "pecas", "botao", "manopla", "resistencia", "controle", "fonte",
+}  # fmt: skip
 VOLTAGE = re.compile(r"\b(110|127|220)\s*v\b|\bbivolt\b")
 # Quantidade do anúncio, na ordem de confiança. "N pack" só com hífen ou junto ("2-Pack",
 # "3pack"): "Wi-Fi 6 Pack" não é pack de 6.
@@ -42,7 +63,7 @@ COUNT = re.compile(r"\b(\d+)\s+([a-z]{3,})\b")
 # Fora quantidade do anúncio (pack: preço por unidade), litros (regra própria) e prazo.
 COUNT_SKIP = {
     "unidade", "unidades", "unid", "pack", "kit", "litro", "litros", "lts", "mes", "meses",
-    "ano", "anos", "vezes",
+    "ano", "anos", "vezes", *UNITS,
 }  # fmt: skip
 # "Grade para cooktop", "Fonte p/ roteador": acessório do produto, não o produto.
 FOR = re.compile(r"\b(?:para|p|compativel(?: com)?)\s+([a-z][a-z0-9]*)")
@@ -60,7 +81,10 @@ class MatchResult:
 
 
 def normalize(text: str | None) -> str:
-    text = unicodedata.normalize("NFKD", (text or "").lower())
+    """Minúsculas, sem acento e sem símbolo; aspas depois de número viram polegadas
+    ('55"' = "55pol")."""
+    text = re.sub(r"(\d)\s*(?:\"|”|″|'')", r"\1pol ", (text or "").lower())
+    text = unicodedata.normalize("NFKD", text)
     text = "".join(c for c in text if not unicodedata.combining(c))
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9.,]+", " ", text)).strip()
 
@@ -78,9 +102,39 @@ def words(title: str | None) -> list[str]:
     return _clean_words(norm).split()
 
 
-def _gb(number: str, unit: str) -> float:
-    value = float(number.replace(",", "."))
-    return value * 1024 if unit == "tb" else value
+def _number(text: str) -> float:
+    """ "3,5" = 3.5, "2.4" = 2.4, "20.000" e "1,000" = milhar."""
+    if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", text):
+        return float(re.sub(r"[.,]", "", text))
+    return float(text.replace(",", "."))
+
+
+def measures(norm: str) -> dict[str, set[float]]:
+    """Medidas do nome por grandeza, na unidade base: {"volume": {500.0}, "peso": {1000.0}}.
+    "5g"/"4g" é rede de celular, não peso."""
+    found: dict[str, set[float]] = {}
+    for number, unit in MEASURE_UNIT.findall(norm):
+        kind, factor = UNITS[unit]
+        value = round(_number(number) * factor, 3)
+        if kind == "peso" and unit == "g" and value < 10:
+            continue
+        found.setdefault(kind, set()).add(value)
+    return found
+
+
+def _label(kind: str, value: float) -> str:
+    if kind == "volume":
+        return f"{value / 1000:g}L" if value >= 1000 else f"{value:g}ml"
+    if kind == "peso":
+        return f"{value / 1000:g}kg" if value >= 1000 else f"{value:g}g"
+    suffix = {
+        "potência": "W",
+        "bateria": "mAh",
+        "frequência": "Hz",
+        "refrigeração": "BTU",
+        "tela": '"',
+    }
+    return f"{value:g}{suffix.get(kind, 'GB')}"
 
 
 def pack_size(title: str | None) -> int:
@@ -139,10 +193,12 @@ def attributes(title: str) -> dict:
     for number, word in COUNT.findall(PACK[0].sub(" ", norm)):  # sem o "kit com 2"
         if word not in COUNT_SKIP:
             counts.setdefault(_singular(word), set()).add(number)
+    leading = [w for w in norm.replace(",", " ").split() if w not in GENERIC_WORDS]
     return {
         "counts": counts,
-        "capacity": max((_gb(n, u) for n, u in CAPACITY.findall(norm)), default=None),
-        "liters": max((float(n.replace(",", ".")) for n in LITERS.findall(norm)), default=None),
+        "measures": measures(norm),
+        "fuel": words & FUEL,
+        "lead": leading[0] if leading else "",
         "voltage": voltages,
         "colors": words & COLORS,
         "variants": words & VARIANTS,
@@ -151,16 +207,28 @@ def attributes(title: str) -> dict:
 
 
 def _conflicts(a: dict, b: dict) -> list[str]:
+    """`a`: product_facts do produto; `b`: attributes do candidato."""
     reasons = []
-    if a["capacity"] and b["capacity"] and a["capacity"] != b["capacity"]:
-        reasons.append(f"capacidade diferente ({a['capacity']:g}GB × {b['capacity']:g}GB)")
-    if a["liters"] and b["liters"] and a["liters"] != b["liters"]:
-        reasons.append(f"capacidade diferente ({a['liters']:g}L × {b['liters']:g}L)")
+    if b["lead"] in ACCESSORIES and b["lead"] not in a["words"]:
+        reasons.append(f"acessório ({b['lead']})")
+    for kind, theirs in b["measures"].items():
+        mine = a["measures"].get(kind, set())
+        # Medida a mais num dos nomes não conta (RAM não dita, freezer 90L da geladeira 375L).
+        if mine - theirs and theirs - mine:
+            only = (
+                " / ".join(_label(kind, v) for v in sorted(s))
+                for s in (mine - theirs, theirs - mine)
+            )
+            reasons.append(f"{kind} diferente ({' × '.join(only)})")
+    if a["fuel"] and b["fuel"] and not a["fuel"] & b["fuel"]:
+        reasons.append("gás × indução")
     if a["voltage"] and b["voltage"] and not a["voltage"] & b["voltage"]:
         reasons.append("voltagem diferente")
     if a["colors"] and b["colors"] and not a["colors"] & b["colors"]:
         reasons.append("cor diferente")
-    if a["variants"] != b["variants"]:
+    # Versão que só um dos nomes do produto diz ("Touch Plus") é opcional; a que todos dizem,
+    # não; e nenhuma que nenhum nome diz.
+    if b["variants"] - a["variants"] or a["required_variants"] - b["variants"]:
         reasons.append("versão diferente (pro/max/plus/mini…)")
     for word, numbers in b["counts"].items():
         if word in a["counts"] and not numbers & a["counts"][word]:
@@ -189,18 +257,53 @@ def product_facts(names: list) -> dict:
     for t in titles:
         leading = [w for w in normalize(t).replace(",", " ").split() if w not in GENERIC_WORDS]
         category.update([w for w in leading if not w[0].isdigit()][:2])
+    sizes: dict[str, set[float]] = {}
+    for a in each:
+        for kind, values in a["measures"].items():
+            sizes.setdefault(kind, set()).update(values)
     return {
-        "capacity": next((a["capacity"] for a in each if a["capacity"]), None),
-        "liters": next((a["liters"] for a in each if a["liters"]), None),
+        "measures": sizes,
+        "fuel": set().union(*(a["fuel"] for a in each)),
+        "words": set().union(*word_sets),
         "voltage": set().union(*(a["voltage"] for a in each)),
         "colors": set().union(*(a["colors"] for a in each)),
         "variants": set().union(*(a["variants"] for a in each)),
+        "required_variants": set.intersection(*(a["variants"] for a in each)),
         "used": each[0]["used"],
         "counts": counts,
         "category": category,
         "for": {w for t in titles for w in FOR.findall(normalize(t))},  # o produto é acessório
         "common": set.intersection(*word_sets) if len(word_sets) > 1 else set(),
     }
+
+
+def _after_brand(title: str, brand: str) -> str:
+    """Palavra logo depois da marca ("Dako Select" → "select"): a linha do produto. Vazio se a
+    marca não aparece ou vem número, medida ou palavra genérica depois."""
+    tokens = normalize(title).replace(",", " ").split()
+    brand_words = brand.split()
+    for i in range(len(tokens)):
+        if tokens[i : i + len(brand_words)] == brand_words:
+            after = tokens[i + len(brand_words) : i + len(brand_words) + 1]
+        elif tokens[i] == brand.replace(" ", ""):
+            after = tokens[i + 1 : i + 2]
+        else:
+            continue
+        word = after[0] if after else ""
+        return "" if not word.isalpha() or word in GENERIC_WORDS else word
+    return ""
+
+
+def _other_line(product, candidate_title: str, facts: dict) -> str | None:
+    """ "Dako Select" × "Dako Supreme": outra linha da marca, que a pessoa confirma."""
+    brand = normalize(getattr(product, "brand", None))
+    if not brand:
+        return None
+    theirs = _after_brand(candidate_title, brand)
+    mine = _after_brand(product.title, brand)
+    if not theirs or not mine or theirs in facts["words"] or mine in words(candidate_title):
+        return None
+    return f"linha diferente ({mine} × {theirs})"
 
 
 def _status(score: float) -> str:
@@ -256,6 +359,10 @@ def match(product, candidate, facts: dict | None = None) -> MatchResult:
         reasons.append("modelo confere" if model_ok else "modelo não aparece")
     score = round(score, 3)
     status = _status(score)
+    if line := _other_line(product, candidate.title, facts):
+        reasons.append(line)
+        if status == "auto":
+            status = "pending"
     if missing:
         reasons.append(f"sem {', '.join(missing)}")
         if len(missing) >= 2 and status == "auto":
