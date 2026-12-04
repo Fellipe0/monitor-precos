@@ -102,6 +102,18 @@ def likely_kit(offer: Offer, prices: dict[int, Decimal]) -> int | None:
     return min(4, max(2, round(ratio / Decimal("0.9"))))  # kit sai ~10% mais barato por unidade
 
 
+def too_cheap(offer: Offer, prices: dict[int, Decimal]) -> Decimal | None:
+    """Preço por unidade abaixo da metade da mediana das outras lojas (precisa de 2 ou mais):
+    quase sempre é outro produto (versão menor, acessório, peça) com nome parecido. Devolve
+    a mediana das outras lojas."""
+    others = [p for offer_id, p in prices.items() if offer_id != offer.id]
+    price = unit_price(offer.title, offer.last_price)
+    if price is None or len(others) < 2:
+        return None
+    median = statistics.median(others)
+    return median if price < median / 2 else None
+
+
 def remove_outliers(prices: list[Decimal]) -> list[Decimal]:
     """Tira anúncio que não é o produto (acessório, peça): menos da metade ou mais do dobro da
     mediana, com 3 preços ou mais. Uma oferta boa de verdade (ex.: 15% abaixo) fica."""

@@ -359,11 +359,15 @@ def test_recheck_reviews_saved_offers_without_a_search(session):
                        price_source="serpapi")  # fmt: skip
     vague = "Lava Louças 14 Serviços Touch Plus"  # sem a marca: pendente
     from_search = make_offer(session, product, "magalu", title=vague, price_source="serpapi")
-    from_page = make_offer(session, product, "kabum", title=vague)  # pode ter batido pelo GTIN
+    # Lida na página e batida pelo GTIN (nota 1.0): o nome sozinho não desfaz.
+    by_gtin = make_offer(session, product, "kabum", title=vague, match_score=1.0)
+    # Lida na página, automática só pelo nome: vale a regra de hoje.
+    by_name = make_offer(session, product, "amazon", title=vague, match_score=0.86)
     discovery.recheck(session, product)
     assert wrong.match_status == MatchStatus.rejected
     assert from_search.match_status == MatchStatus.pending
-    assert from_page.match_status == MatchStatus.auto
+    assert by_gtin.match_status == MatchStatus.auto
+    assert by_name.match_status == MatchStatus.pending
 
 
 def test_google_list_price_updates_the_offer_of_that_store(session, found, pages):
@@ -396,3 +400,29 @@ def test_recheck_leaves_likely_kit_pending(session):
     assert kit.match_status == MatchStatus.pending  # 3 unidades das outras lojas
     variants, prices = discovery.names(session, product), pricing.unit_prices(session, product.id)
     assert discovery.match_reasons(variants, kit, prices)[-1].startswith("preço de 3 unidades")
+
+
+def test_recheck_with_a_new_link_reviews_offer_read_on_the_page(session):
+    """Caso real: a oferta entrou "automática" quando o produto só tinha o próprio nome; o link
+    adicionado durante a busca deixou claro que é outro produto (cooktop portátil de 1 boca)."""
+    product = make_product(session, title="Cooktop de Indução 5 Bocas Dako Select 220v Preto Com "
+                           "Zonas Flexíveis", brand="Dako")  # fmt: skip
+    portable = make_offer(session, product, "amazon", "218.40", match_score=0.856,
+                          title="Cooktop de Indução Dako Portátil 1 Boca Preto 220v")  # fmt: skip
+    add_link(session, product, title="Cooktop de Indução 5 Bocas Preto com 2 Zonas Flexíveis "
+             "Dako Select 220V")  # fmt: skip
+    discovery.recheck(session, product)
+    assert portable.match_status == MatchStatus.rejected
+
+
+def test_recheck_leaves_much_cheaper_offer_pending(session):
+    product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
+    for slug, price in [("kabum", "1900.00"), ("amazon", "1950.00")]:
+        make_offer(session, product, slug, price, status=MatchStatus.confirmed)
+    cheap = make_offer(session, product, "magalu", "300.00", price_source="serpapi")
+    good_deal = make_offer(session, product, "casasbahia", "1400.00", price_source="serpapi")
+    discovery.recheck(session, product)
+    assert cheap.match_status == MatchStatus.pending
+    assert good_deal.match_status == MatchStatus.auto  # 27% abaixo: oferta boa, fica
+    variants, prices = discovery.names(session, product), pricing.unit_prices(session, product.id)
+    assert discovery.match_reasons(variants, cheap, prices)[-1].startswith("menos da metade")

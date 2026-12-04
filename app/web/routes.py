@@ -366,6 +366,18 @@ def _product_context(session: Session, product: Product) -> dict:
         for o in offers
         if o.match_status == MatchStatus.pending
     ]
+    rejected = sorted(
+        (
+            {
+                "offer": o,
+                "store": stores[o.store_id],
+                "price": pricing.unit_price(o.title, o.last_price),
+            }
+            for o in offers
+            if o.match_status == MatchStatus.rejected
+        ),
+        key=lambda r: (r["store"].name.lower(), r["offer"].title),
+    )
     offer_ids = [o.id for o in offers]
     alerts = session.exec(
         select(Alert)
@@ -377,6 +389,7 @@ def _product_context(session: Session, product: Product) -> dict:
         **_terms_context(session, product),
         "rows": rows,
         "pending": pending,
+        "rejected": rejected,
         "alerts": alerts,
         "hist": history.build(session, product, None, "all"),
         "offers_by_id": offers_by_id,
