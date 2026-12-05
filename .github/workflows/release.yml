@@ -3,8 +3,10 @@
 #   release com o .exe e o .deb. O .dmg entra na mesma release quando o job do Mac termina: o
 #   GitHub às vezes fica sem máquina Mac e cancela o job, e aí basta rodá-lo de novo
 #   (Re-run failed jobs), sem segurar o resto.
-# - PR que mexe no empacotamento ou nas dependências, ou à mão (Actions > Release > Run
-#   workflow): só compila e testa; os arquivos ficam nos artefatos da execução.
+# - Sem git, pelo site: Actions > Release > Run workflow na main, com "Publicar" marcado. Faz o
+#   mesmo que a tag: cria a tag vX.Y.Z com a versão do pyproject.toml e publica a release.
+# - PR que mexe no empacotamento ou nas dependências, ou à mão sem "Publicar": só compila e
+#   testa; os arquivos ficam nos artefatos da execução.
 name: Release
 
 on:
@@ -13,6 +15,11 @@ on:
   pull_request:
     paths: ["packaging/**", ".github/workflows/release.yml", "uv.lock"]
   workflow_dispatch:
+    inputs:
+      publicar:
+        description: "Publicar a release (cria a tag vX.Y.Z com a versão do pyproject.toml)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -109,11 +116,15 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publicar && github.ref == 'refs/heads/main')
     needs: [windows, linux-test]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8 # o .dmg vem junto se o Mac já tiver terminado
@@ -121,16 +132,26 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Conferir a versão
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           version="$(grep -m1 '^version = ' pyproject.toml | cut -d '"' -f 2)"
-          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "Tag $GITHUB_REF_NAME, mas o pyproject.toml diz $version"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "Tag $GITHUB_REF_NAME, mas o pyproject.toml diz $version"; exit 1; }
+          elif gh release view "v$version" >/dev/null 2>&1; then
+            echo "A release v$version já existe: suba a versão no pyproject.toml e em app/__init__.py"; exit 1
+          fi
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
       - name: Publicar
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "Price Monitor ${GITHUB_REF_NAME#v}" --notes-file packaging/release-notes.md
+          TAG: ${{ steps.version.outputs.tag }}
+        # --target: pelo site, a tag nasce aqui, no commit que foi compilado.
+        run: gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "Price Monitor ${TAG#v}" --notes-file packaging/release-notes.md
 
   release-mac:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: needs.release.result == 'success'
     needs: [macos, release]
     runs-on: ubuntu-latest
     permissions:
@@ -143,4 +164,5 @@ jobs:
       - name: Anexar o .dmg à release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" dist/*.dmg --clobber --repo "$GITHUB_REPOSITORY"
+          TAG: ${{ needs.release.outputs.tag }}
+        run: gh release upload "$TAG" dist/*.dmg --clobber --repo "$GITHUB_REPOSITORY"
