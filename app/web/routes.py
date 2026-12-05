@@ -11,7 +11,7 @@ from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, col, func, select
 
-from app import db, scheduler
+from app import __version__, db, scheduler
 from app.config import settings
 from app.db import get_session
 from app.models import (
@@ -29,7 +29,7 @@ from app.models import (
     utcnow,
 )
 from app.money import brl, parse_price
-from app.services import discovery, history, notifier, pricing, products
+from app.services import discovery, history, notifier, pricing, products, updater
 from app.services.preview import PreviewResult, preview
 from app.services.products import MONITORING_PER_KEY, LimitReachedError
 from app.sources import canonical_url, ensure_store, serpapi_shopping
@@ -103,6 +103,9 @@ def _header(request: Request) -> dict:
         "last_check": scheduler.last_check(),
         "flash": MESSAGES.get(request.query_params.get("msg", "")),
         "status_labels": STATUS_LABELS,
+        "app_version": __version__,
+        "update": updater.available(),
+        "can_update": updater.can_install(updater.available()),
     }
 
 
@@ -800,6 +803,22 @@ def delete_product(request: Request, product_id: int, session: Session = Depends
         raise HTTPException(409, "A busca de ofertas deste produto ainda está rodando.")
     products.purge(session, product_id)
     return _redirect(request, "/trash?msg=deleted")
+
+
+@router.post("/update")
+def update(request: Request):
+    """Botão "Atualizar agora": baixa o instalador e fecha o app, que volta atualizado."""
+    release = updater.available()
+    if not updater.can_install(release):
+        raise HTTPException(409, "Não há atualização para instalar por aqui.")
+    try:
+        updater.install(release)
+        message = "Atualização baixada. O app fecha, instala a versão nova e abre de novo sozinho."
+    except updater.UpdateError as exc:
+        message = str(exc)
+    return templates.TemplateResponse(
+        request, "partials/update.html", {"update": release, "update_message": message}
+    )
 
 
 @router.post("/debug/test-notification")

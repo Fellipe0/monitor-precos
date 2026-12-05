@@ -37,6 +37,17 @@ Chromium: na primeira abertura, `fetcher.install_browser` baixa o `chromium-head
 segundo plano. No Linux a janela é Qt (PySide6, dentro do pacote): o WebKitGTK precisaria bater
 com a versão do sistema.
 
+**Atualização** (`app/services/updater.py`): cada tag `vX.Y.Z` vira uma release com os
+instaladores. O app instalado consulta `releases/latest` da API do GitHub ao abrir e a cada 12
+horas (job `update_check`); versão maior que `app.__version__` (comparação numérica, pré-versões
+como `-rc1` ficam de fora) mostra o aviso "Nova versão" no topo de todas as telas. No Windows,
+"Atualizar agora" (`POST /update`) baixa o `setup.exe` da release para `<dados>/updates`,
+confere o SHA-256 que o GitHub publica (`digest`), fecha a janela e, com o monitor parado, abre o
+instalador com `/SILENT /CLOSEAPPLICATIONS /RELAUNCH=1`: ele instala por cima na mesma pasta e
+abre a versão nova, que roda as migrations do banco. A pasta de dados não é tocada, e o
+instalador baixado é apagado na abertura seguinte. No Linux e no Mac o aviso leva à página da
+release (o `.deb` pede senha e o `.dmg` é arrastar). Sem internet, nada muda.
+
 No container o uvicorn ouve em `0.0.0.0` (exigência do Docker), mas a porta é publicada só em
 `127.0.0.1` do host. A config só aceita `0.0.0.0` quando existe `/.dockerenv`.
 
@@ -341,6 +352,7 @@ o app aberto (sobe e para com o servidor).
   páginas roda sozinha a cada `CHECK_INTERVAL_HOURS`.
 - Links são guardados sem rastreio (`canonical_url`: sem querystring; Amazon vira `/dp/ASIN`),
   para o mesmo produto não entrar duas vezes.
+- No app instalado, `update_check` procura versão nova ao abrir e a cada 12 horas.
 - Recuperação: ao abrir o app, se a última verificação tem mais de `CHECK_INTERVAL_HOURS`, roda
   `check_all` em 1 minuto; se a última redescoberta tem mais de 7 dias, roda em 5 minutos. Na
   primeira subida a semana só começa a contar (o cadastro já buscou ofertas).

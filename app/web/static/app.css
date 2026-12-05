@@ -793,3 +793,8 @@ tr.inactive td { color: var(--muted); }
   tbody tr:hover td { background: var(--surface-2); }
   .history-tables td { white-space: nowrap; }
 }
+
+/* ---------- Aviso de versão nova ---------- */
+.update-notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.update-notice form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.update-notice .htmx-indicator { margin-top: 0; }

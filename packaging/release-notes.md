@@ -33,6 +33,10 @@ xattr -dr com.apple.quarantine "/Applications/Price Monitor.app"
 
 ## Bom saber
 
+- Atualizar: o app avisa quando sai uma versão nova. No Windows, clique em **Atualizar agora**:
+  ele instala por cima e abre de novo. No Debian e no Mac, baixe e instale o arquivo novo por
+  cima do antigo. Nos dois casos os dados continuam.
+
 - Na primeira vez que abre, o app baixa o Chromium (uns 100 MB) em segundo plano. Ele é usado
   para ler as lojas que bloqueiam leitura automática.
 - Banco, logs e configurações ficam na pasta do usuário, e desinstalar não apaga:

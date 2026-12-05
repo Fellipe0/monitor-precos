@@ -18,6 +18,7 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from app import db
 from app.config import Settings, settings
+from app.services import updater
 from app.sources import fetcher
 
 LOOPBACK_NAMES = {"localhost", "127.0.0.1", "::1"}
@@ -95,6 +96,7 @@ def isolated_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "request_min_delay_seconds", 0)
     monkeypatch.setattr(fetcher, "_last_request", {})  # espera por loja não passa de um teste
     fetcher._host_is_public.cache_clear()
+    monkeypatch.setattr(updater, "state", updater.State())  # atualização achada não vaza
 
 
 @pytest.fixture
