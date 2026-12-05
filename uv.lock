@@ -1131,7 +1131,7 @@ wheels = [
 
 [[package]]
 name = "price-monitor"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
@@ -1192,7 +1192,7 @@ build = [
 ]
 dev = [
     { name = "pytest", specifier = ">=8" },
-    { name = "pytest-cov", specifier = ">=7.1.0" },
+    { name = "pytest-cov", specifier = ">=7.1" },
     { name = "ruff", specifier = ">=0.6" },
 ]
 linux-app = [
