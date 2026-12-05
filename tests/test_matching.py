@@ -2,7 +2,7 @@ from types import SimpleNamespace as P
 
 import pytest
 
-from app.services.matching import match, model_codes, pack_size
+from app.services.matching import match, model_codes, pack_size, product_facts
 
 IPHONE = P(title="Apple iPhone 15 (128 GB) - Preto", brand="Apple", model=None, gtin=None)
 AIRFRYER = P(
@@ -105,3 +105,105 @@ def test_singular_and_plural_count_as_the_same_word():
     assert match(COOKTOP, c("Cooktop Indução Dako Select 5 Boca 220v Preto")).status == "auto"
     stove = P(title="Fogão 4 Queimadores Inox Atlas", brand="Atlas", model=None, gtin=None)
     assert match(stove, c("Fogão Atlas 1 Queimador Inox")).status == "rejected"
+
+
+def named(title, brand=None):
+    return P(title=title, brand=brand, model=None, gtin=None)
+
+
+@pytest.mark.parametrize(
+    ("product", "candidate", "reason"),
+    [
+        ("Garrafa Térmica Stanley 500ml", "Garrafa Térmica Stanley 750ml", "500ml × 750ml"),
+        ("Whey Protein Growth 1kg", "Whey Protein Growth 900g", "1kg × 900g"),
+        ("Liquidificador Philco 1000W", "Liquidificador Philco 1200W", "1000W × 1200W"),
+        ("Power Bank Xiaomi 10000mAh", "Power Bank Xiaomi 20.000 mAh", "10000mAh × 20000mAh"),
+        ("Monitor Gamer LG 27 144Hz", "Monitor Gamer LG 27 240Hz", "144Hz × 240Hz"),
+        (
+            "Ar Condicionado Split LG 9000 BTUs",
+            "Ar Condicionado Split LG 12000BTU",
+            "9000BTU × 12000BTU",
+        ),
+        ('Smart TV LG 55" 4K UHD', 'Smart TV LG 65" 4K UHD', '55" × 65"'),
+        ("Smart TV LG 55 Polegadas 4K", "Smart TV LG 65pol 4K", '55" × 65"'),
+        ("Galaxy A15 Samsung 8GB RAM 256GB", "Galaxy A15 Samsung 4GB RAM 256GB", "4GB"),
+    ],
+)
+def test_different_measure_is_another_product(product, candidate, reason):
+    result = match(named(product), c(candidate))
+    assert result.status == "rejected", result.reasons
+    assert any(reason in r for r in result.reasons), result.reasons
+
+
+@pytest.mark.parametrize(
+    ("product", "candidate"),
+    [
+        ("Garrafa Térmica Stanley 1L", "Garrafa Térmica Stanley 1000ml"),  # mesma medida
+        ("Whey Protein Growth 1kg", "Whey Protein Growth 1.000g"),
+        ("Galaxy A15 Samsung 8GB RAM 256GB", "Galaxy A15 Samsung 256GB"),  # RAM não dita
+        (
+            "Geladeira Brastemp Frost Free 375 Litros Inox",
+            "Geladeira Brastemp Frost Free 375L Inox 90L",
+        ),
+        ("Liquidificador Philco 1000W", "Liquidificador Philco 1,0kW"),
+    ],
+)
+def test_same_measure_in_another_unit_still_matches(product, candidate):
+    result = match(named(product), c(candidate))
+    assert result.status == "auto", result.reasons
+
+
+def test_gas_cooktop_is_not_the_induction_one():
+    result = match(COOKTOP, c("Cooktop 5 Bocas a Gás Dako Select Preto 220v"))
+    assert result.status == "rejected" and "gás × indução" in result.reasons
+    electric = c("Cooktop de Indução Elétrico Dako Select 5 Bocas Preto 220v")
+    assert match(COOKTOP, electric).status == "auto"  # indução é elétrico
+
+
+@pytest.mark.parametrize(
+    "candidate",
+    ["Capa Apple iPhone 15 Preto", "Película de Vidro iPhone 15", "Capinha iPhone 15 Preta"],
+)
+def test_accessory_named_first_is_not_the_product(candidate):
+    result = match(IPHONE, c(candidate))
+    assert result.status == "rejected" and result.reasons[0].startswith("acessório")
+
+
+def test_accessory_word_the_product_also_has_is_fine():
+    case = named("Capa Apple iPhone 15 Silicone Preta", "Apple")
+    assert match(case, c("Capa de Silicone Apple iPhone 15 Preta")).status == "auto"
+
+
+@pytest.mark.parametrize(
+    "candidate",
+    [
+        "Apple iPhone 15 128GB Preto Mostruário",
+        "Apple iPhone 15 128GB Preto Open Box",
+        "Apple iPhone 15 128GB Preto com Defeito",
+    ],
+)
+def test_display_open_box_or_broken_is_not_new(candidate):
+    assert match(IPHONE, c(candidate)).status == "rejected"
+
+
+def test_variant_one_product_name_leaves_out_is_optional():
+    names = [
+        named("Lava Louças 14 Serviços Touch Plus Cinza Midea - 220v"),
+        named("LAVA-LOUCAS MIDEA 14 SERVICOS CINZA 220V"),
+    ]
+    facts = product_facts(names)
+    candidate = c("Lava Louças Midea 14 Serviços Cinza 220V")
+    assert max(match(n, candidate, facts).score for n in names) >= 0.85
+    assert all(match(n, c("Lava Louças Midea 14 Serviços Cinza 220V Pro"), facts).status
+               == "rejected" for n in names)  # fmt: skip
+
+
+def test_galaxy_fe_is_another_version():
+    s23 = named("Samsung Galaxy S23 128GB", "Samsung")
+    assert match(s23, c("Samsung Galaxy S23 FE 128GB")).status == "rejected"
+
+
+def test_other_product_line_of_the_brand_needs_confirmation():
+    result = match(COOKTOP, c("Cooktop de Indução Dako Supreme 5 Bocas Preto 220v"))
+    assert result.status == "pending" and "linha diferente (select × supreme)" in result.reasons
+    assert match(COOKTOP, c("Dako Cooktop Indução Select 5 Bocas Preto 220v")).status == "auto"
