@@ -26,6 +26,9 @@ UninstallDisplayIcon={app}\PriceMonitor.exe
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+; Atualização pelo app (app/services/updater.py): o próprio app reabre no fim (/RELAUNCH=1), e o
+; Windows não precisa reabrir o que fechou.
+RestartApplications=no
 
 [Languages]
 Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
@@ -46,3 +49,12 @@ Name: "{autodesktop}\Price Monitor"; Filename: "{app}\PriceMonitor.exe"; Tasks: 
 
 [Run]
 Filename: "{app}\PriceMonitor.exe"; Description: "{cm:LaunchProgram,Price Monitor}"; Flags: nowait postinstall skipifsilent
+; "Atualizar agora" no app roda este instalador em modo silencioso com /RELAUNCH=1: abre a versão
+; nova quando termina. Instalação e dados continuam nas mesmas pastas.
+Filename: "{app}\PriceMonitor.exe"; Flags: nowait; Check: Relaunch
+
+[Code]
+function Relaunch: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1');
+end;

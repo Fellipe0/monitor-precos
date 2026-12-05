@@ -164,3 +164,32 @@ def test_migrate_creates_database(tmp_path, monkeypatch):
     monkeypatch.setattr(desktop.db, "alembic_config", config)
     desktop.migrate()
     assert (tmp_path / "novo.db").exists()
+
+
+def test_downloaded_update_installs_after_the_window_closes(monkeypatch, quiet_desktop):
+    events = []
+    thread = types.SimpleNamespace(join=lambda timeout: events.append("parou"))
+    monkeypatch.setitem(sys.modules, "webview", fake_webview(events))
+    monkeypatch.setattr(desktop.server, "already_running", lambda: False)
+    monkeypatch.setattr(desktop, "migrate", lambda: None)
+    monkeypatch.setattr(desktop, "start_monitor", lambda: (FakeMonitor(), thread))
+    monkeypatch.setattr(desktop.updater, "cleanup", lambda: events.append("limpou"))
+    monkeypatch.setattr(
+        desktop.updater, "run_pending_installer", lambda: events.append("instalador")
+    )
+    desktop.main()
+    # O instalador só roda com o monitor parado: o banco fica fechado e intacto.
+    assert events == ["limpou", "janela", "fechou", "parou", "instalador"]
+
+
+def test_update_closes_the_window(monkeypatch, quiet_desktop):
+    destroyed = []
+    window = types.SimpleNamespace(destroy=lambda: destroyed.append(True))
+    module = fake_webview([])
+    module.create_window = lambda *a, **k: window
+    monkeypatch.setitem(sys.modules, "webview", module)
+    monkeypatch.setattr(desktop.server, "already_running", lambda: True)
+    monkeypatch.setattr(desktop.updater, "run_pending_installer", lambda: False)
+    desktop.main()
+    desktop.updater.state.quit_hook()
+    assert destroyed == [True]

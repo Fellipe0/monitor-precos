@@ -1,0 +1,21 @@
+{% import "partials/ui.html" as ui %}
+{# Aviso de versão nova (app/services/updater.py). O app instalado no Windows se atualiza pelo
+   botão; nos outros casos o link abre a página da release no navegador. #}
+<div class="flash update-notice" id="update-notice" role="status">
+  {% if update_message %}
+    {{ update_message }}
+  {% else %}
+    <span><strong>Nova versão {{ update.version }}</strong> disponível (você usa a {{ app_version }}).</span>
+    {% if can_update %}
+      <form hx-post="/update" hx-target="#update-notice" hx-swap="outerHTML"
+            hx-disabled-elt="find button" hx-indicator="#update-downloading"
+            hx-confirm="O app baixa a versão {{ update.version }}, fecha e abre de novo já atualizado. Seus produtos, histórico e chaves continuam."
+            data-confirm-title="Atualizar o Price Monitor?" data-confirm-ok="Atualizar">
+        <button type="submit" class="btn btn-primary btn-sm">Atualizar agora</button>
+        {{ ui.spinner("update-downloading", "Baixando a atualização…") }}
+      </form>
+    {% else %}
+      <a class="btn btn-ghost btn-sm" href="{{ update.page_url }}" target="_blank" rel="noopener">Baixar</a>
+    {% endif %}
+  {% endif %}
+</div>

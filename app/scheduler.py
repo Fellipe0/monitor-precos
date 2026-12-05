@@ -1,5 +1,5 @@
 """Agendador (APScheduler em threads): verificação a cada N horas, redescoberta semanal e
-limpeza diária da lixeira.
+limpeza diária da lixeira; no app instalado, procura versão nova.
 
 A última execução fica em data/scheduler_state.json para recuperar o atraso quando o PC
 passou um tempo desligado.
@@ -12,9 +12,9 @@ from datetime import datetime, timedelta
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from app import db
-from app.config import settings
+from app.config import FROZEN, settings
 from app.models import utcnow
-from app.services import monitor, products
+from app.services import monitor, products, updater
 
 log = logging.getLogger(__name__)
 
@@ -78,6 +78,11 @@ def start() -> None:
     # Lixeira: apaga o que passou de 30 dias, ao abrir o app e depois uma vez por dia.
     scheduler.add_job(run_purge_trash, "interval", days=1, next_run_time=utcnow(),
                       id="purge_trash", replace_existing=True)  # fmt: skip
+    # Versão nova (tag publicada no GitHub): procura ao abrir e a cada 12 horas. Do
+    # código-fonte não procura, porque lá se atualiza com git pull.
+    if FROZEN:
+        scheduler.add_job(updater.check, "interval", hours=12, next_run_time=utcnow(),
+                          id="update_check", replace_existing=True)  # fmt: skip
 
     # Recuperação: PC estava desligado e passou da hora.
     now, state = utcnow(), read_state()

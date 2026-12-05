@@ -66,6 +66,7 @@
   </aside>
 
   <main class="content">
+    {% if update %}{% include "partials/update.html" %}{% endif %}
     {% if flash %}<div class="flash" role="status">{{ flash }}</div>{% endif %}
     {% block content %}{% endblock %}
   </main>

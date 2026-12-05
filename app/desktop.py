@@ -21,7 +21,7 @@ from alembic import command
 from app import db
 from app import main as server
 from app.config import FROZEN, settings, setup_logging
-from app.services import notifier
+from app.services import notifier, updater
 from app.sources import fetcher
 
 log = logging.getLogger(__name__)
@@ -86,6 +86,7 @@ def main() -> None:
         _message("O Price Monitor já está aberto.")
         return
 
+    updater.cleanup()  # instalador da atualização anterior, se houver
     owned = None
     if server.already_running():  # servidor de fora (scripts\run.bat): a janela só mostra
         log.info("Servidor já no ar; abrindo só a janela")
@@ -112,13 +113,15 @@ def main() -> None:
     webview.settings["ALLOW_FILE_URLS"] = False
     # Links "Abrir loja" (target=_blank) vão para o navegador padrão, onde a compra acontece.
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
-    webview.create_window(
+    window = webview.create_window(
         "Price Monitor",
         f"http://127.0.0.1:{settings.app_port}/",
         width=1200,
         height=820,
         min_size=(420, 520),
     )
+    # "Atualizar agora": fecha a janela para o instalador trocar os arquivos do programa.
+    updater.set_quit_hook(lambda: window.destroy())
     try:
         # Linux: Qt, que vai dentro do instalador (o GTK/WebKit teria de bater com o do sistema).
         gui = "qt" if sys.platform.startswith("linux") else None
@@ -126,6 +129,8 @@ def main() -> None:
     finally:
         if owned:
             stop_monitor(*owned)
+        # Monitor parado e banco fechado: o instalador da versão nova pode rodar.
+        updater.run_pending_installer()
 
 
 if __name__ == "__main__":

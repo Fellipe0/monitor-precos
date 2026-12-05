@@ -95,6 +95,9 @@ Baixe o instalador do seu sistema na página de
 `.deb` para Debian 12 ou mais novo e `.dmg` para Mac com Apple Silicon. Os passos e avisos de
 cada sistema estão na própria release.
 
+Quando sai uma versão nova, o app mostra o aviso **Nova versão** no topo. No Windows, o botão
+**Atualizar agora** instala por cima e abre o app de novo; os dados ficam onde estão.
+
 No app instalado, banco, logs e `.env` ficam na pasta do usuário (`%LOCALAPPDATA%\PriceMonitor`,
 `~/.local/share/price-monitor` ou `~/Library/Application Support/PriceMonitor`), e não em
 `data\`. Para levar os dados de uma instalação pelo código-fonte, feche o app e copie o conteúdo
@@ -257,12 +260,12 @@ Invoke-RestMethod -Method Post http://127.0.0.1:8765/debug/test-notification
 
 ### Gerar uma release
 
-1. Suba a versão em `pyproject.toml` e em `app/__init__.py` (as duas iguais) e faça o merge na
-   `main`.
+1. Suba a versão em `pyproject.toml` (com `uv version 0.2.0`, que acerta também o `uv.lock`) e
+   em `app/__init__.py` (as duas iguais; um teste confere) e faça o merge na `main`.
 2. Crie e envie a tag:
 
    ```powershell
-   git tag v0.1.0; git push origin v0.1.0
+   git tag v0.2.0; git push origin v0.2.0
    ```
 
 O workflow `.github/workflows/release.yml` compila os três instaladores (PyInstaller, em
@@ -270,6 +273,11 @@ O workflow `.github/workflows/release.yml` compila os três instaladores (PyInst
 O `.dmg` entra na release quando o job do Mac termina. Se o GitHub ficar sem máquina Mac e
 cancelar o job, abra a execução em **Actions** e use **Re-run failed jobs**. Para só testar, sem publicar: **Actions > Release > Run workflow** (os instaladores ficam nos
 artefatos da execução).
+
+Com a release publicada, o app instalado avisa da versão nova em até 12 horas (ou na próxima vez
+que abrir). No Windows, **Atualizar agora** baixa o instalador, fecha o app, instala por cima e
+abre de novo, com os produtos, o histórico e as chaves no lugar. No Debian e no Mac o aviso
+leva à página da release.
 
 ### Testes
 
