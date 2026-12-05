@@ -268,6 +268,10 @@ Invoke-RestMethod -Method Post http://127.0.0.1:8765/debug/test-notification
    git tag v0.2.0; git push origin v0.2.0
    ```
 
+   Sem o repositório no PC, pelo site: **Actions > Release > Run workflow**, deixe a branch
+   `main`, marque **Publicar** e clique em **Run workflow**. A tag sai com a versão do
+   `pyproject.toml`.
+
 O workflow `.github/workflows/release.yml` compila os três instaladores (PyInstaller, em
 `packaging/`), instala e abre cada um numa máquina limpa e publica a release com os arquivos.
 O `.dmg` entra na release quando o job do Mac termina. Se o GitHub ficar sem máquina Mac e
