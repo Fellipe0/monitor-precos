@@ -5,11 +5,28 @@ import json
 
 import pytest
 from mobile_relay import FakeRelay, Phone, wait_for
+from sqlalchemy import create_engine
+from sqlmodel import SQLModel
 
 from app import db
 from app.config import settings
 from app.mobile import crypto, devices, sync
 from helpers import make_offer, make_product
+
+
+@pytest.fixture
+def engine(tmp_path, monkeypatch):
+    # A sincronização lê o banco na própria thread enquanto o teste escreve. O banco em memória
+    # dos outros testes é uma conexão só, e duas threads nela derrubam o Python no Windows
+    # (access violation). Aqui é um arquivo, com uma conexão por thread, como no app.
+    file_engine = create_engine(
+        f"sqlite:///{tmp_path / 'sync.db'}",
+        connect_args={"check_same_thread": False, "timeout": 30},
+    )
+    SQLModel.metadata.create_all(file_engine)
+    monkeypatch.setattr(db, "engine", file_engine)
+    yield file_engine
+    file_engine.dispose()
 
 
 @pytest.fixture
