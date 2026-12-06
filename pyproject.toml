@@ -22,6 +22,11 @@ dependencies = [
     "pywebview>=5.0",
     "pydantic-settings>=2.4",
     "rapidfuzz>=3.9",
+    "aiortc>=1.17.2",
+    "coincurve>=21.0.0",
+    "pywebpush>=2.5.0",
+    "segno>=1.6.6",
+    "websockets>=14",
 ]
 
 [project.scripts]

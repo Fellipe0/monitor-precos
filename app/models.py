@@ -187,3 +187,35 @@ class SerpApiKey(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     key: str = Field(unique=True)
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class MobileIdentity(SQLModel, table=True):
+    """Chaves do PC para o app de celular (uma linha só): a identidade Nostr, que assina tudo o
+    que o PC publica, e a chave VAPID, que assina as notificações enviadas ao celular."""
+
+    __tablename__ = "mobile_identity"
+
+    id: int | None = Field(default=None, primary_key=True)
+    nostr_secret: str  # hex
+    vapid_private: str  # PEM
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class MobileDevice(SQLModel, table=True):
+    """Celular pareado pelo QR code (ou um QR code ainda esperando leitura: pubkey vazia).
+
+    `secret` é a chave do aparelho (AES-256, base64url) que vai no QR code: cifra tudo o que o
+    PC e esse celular trocam. Remover o aparelho apaga a chave, e o PC para de falar com ele.
+    """
+
+    __tablename__ = "mobile_devices"
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = "Celular"
+    secret: str = Field(unique=True)
+    pubkey: str | None = Field(default=None, index=True)
+    push_subscription: str | None = None  # JSON do PushSubscription do navegador
+    created_at: datetime = Field(default_factory=utcnow)
+    expires_at: datetime | None = None  # QR code sem leitura até aqui é descartado
+    paired_at: datetime | None = None
+    last_seen_at: datetime | None = None

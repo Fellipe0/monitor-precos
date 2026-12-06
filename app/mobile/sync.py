@@ -1,0 +1,350 @@
+"""Sincronização com os celulares pareados, enquanto o app do PC está aberto.
+
+Roda numa thread própria, com o seu loop asyncio, e conversa com os relays Nostr públicos:
+
+- **Caixa postal**: para cada celular, a lista cifrada com a chave dele, num evento que o relay
+  guarda. Republicada quando muda (o banco é olhado a cada `poll_seconds`).
+- **Sinal de vida**: a cada `beat_seconds`, um evento pequeno com a hora. Parado há mais de
+  alguns minutos, o celular avisa que o PC está desligado ou com o app fechado.
+- **Conexão direta**: o celular pede (evento efêmero com a oferta WebRTC), o PC responde e manda
+  a lista pelo canal de dados, em pedaços.
+- **Olá**: o celular que leu o QR code se apresenta; é aí que o pareamento termina.
+
+Falha de rede nunca derruba o app: relay fora do ar é tentado de novo com espera crescente.
+"""
+
+import asyncio
+import contextlib
+import json
+import logging
+import threading
+import time
+from dataclasses import dataclass
+
+import websockets
+
+from app import db
+from app.config import settings
+from app.mobile import crypto, devices, snapshot
+
+log = logging.getLogger(__name__)
+
+BEAT_SECONDS = 5 * 60
+POLL_SECONDS = 60
+REPUBLISH_SECONDS = 6 * 3600  # caixa postal sem mudança: renovada para os relays não a perderem
+CHUNK = 16_000  # pedaço do canal direto (o Safari aceita mensagens de até 64 KB)
+MAILBOX_LIMIT = 60_000  # bytes de conteúdo por evento: alguns relays recusam mais que isso
+
+
+def mailbox_payload(data: dict) -> dict:
+    """A lista para a caixa postal, enxugada se passar do tamanho que os relays aceitam."""
+    payload = {"t": "snapshot", "data": data}
+    if len(crypto.encrypt(b"\0" * 32, payload)) <= MAILBOX_LIMIT:
+        return payload
+    slim = {**data, "products": [{**p, "history": []} for p in data["products"]]}
+    payload = {"t": "snapshot", "data": slim, "partial": True}
+    if len(crypto.encrypt(b"\0" * 32, payload)) <= MAILBOX_LIMIT:
+        return payload
+    slim["products"] = [{**p, "offers": p["offers"][:3]} for p in slim["products"]]
+    return payload
+
+
+@dataclass
+class Phone:
+    """O que a sincronização precisa de um celular pareado, fora da sessão do banco."""
+
+    name: str
+    pubkey: str
+    secret: bytes
+
+
+class Relays:
+    """Conexões com os relays. Cada uma se mantém sozinha; publicar vai para as que estão de pé."""
+
+    def __init__(self, urls: list[str], on_event):
+        self.urls = urls
+        self.on_event = on_event
+        self.sockets: dict[str, websockets.ClientConnection] = {}
+        self.filters: list[dict] = []
+        self.seen: set[str] = set()
+
+    async def run(self) -> None:
+        await asyncio.gather(*(self._keep(url) for url in self.urls))
+
+    async def _keep(self, url: str) -> None:
+        delay = 1.0
+        while True:
+            try:
+                async with websockets.connect(url, open_timeout=10, ping_interval=30) as ws:
+                    self.sockets[url] = ws
+                    delay = 1.0
+                    await self._subscribe(ws)
+                    async for raw in ws:
+                        await self._handle(url, raw)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                log.debug("Relay %s indisponível (%s); nova tentativa em %.0fs", url, exc, delay)
+            self.sockets.pop(url, None)
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 300)
+
+    async def _subscribe(self, ws) -> None:
+        await ws.send(json.dumps(["REQ", "pm", *self.filters]))
+
+    async def resubscribe(self) -> None:
+        for ws in list(self.sockets.values()):
+            with contextlib.suppress(Exception):
+                await ws.send(json.dumps(["CLOSE", "pm"]))
+                await self._subscribe(ws)
+
+    async def _handle(self, url: str, raw) -> None:
+        try:
+            msg = json.loads(raw)
+        except ValueError:
+            return
+        if msg[0] == "EVENT" and len(msg) == 3 and isinstance(msg[2], dict):
+            event = msg[2]
+            if event.get("id") in self.seen or not crypto.verify_event(event):
+                return
+            self.seen.add(event["id"])
+            if len(self.seen) > 5000:
+                self.seen.clear()
+            await self.on_event(event)
+        elif msg[0] == "OK" and len(msg) > 2 and not msg[2]:
+            log.info("Relay %s recusou um evento: %s", url, msg[3] if len(msg) > 3 else "")
+
+    async def publish(self, event: dict) -> int:
+        sent = 0
+        for ws in list(self.sockets.values()):
+            with contextlib.suppress(Exception):
+                await ws.send(json.dumps(["EVENT", event]))
+                sent += 1
+        return sent
+
+
+class Sync:
+    def __init__(self, beat_seconds: float = BEAT_SECONDS, poll_seconds: float = POLL_SECONDS):
+        self.beat_seconds = beat_seconds
+        self.poll_seconds = poll_seconds
+        self.loop: asyncio.AbstractEventLoop | None = None
+        self.thread: threading.Thread | None = None
+        self.relays: Relays | None = None
+        self.identity: devices.Identity | None = None
+        self.peers: set = set()
+        self._published: dict[int, tuple[str, float]] = {}  # aparelho → (digest, quando)
+        self._last_beat = 0.0
+        self._wake: asyncio.Event | None = None
+        self._ready = threading.Event()
+
+    # ---------------------------------------------------------------- chamado de outras threads
+
+    @property
+    def running(self) -> bool:
+        return self.thread is not None and self.thread.is_alive()
+
+    def start(self) -> None:
+        if self.running:
+            return
+        with db.new_session() as session:
+            self.identity = devices.identity(session)
+        self._ready.clear()
+        self.thread = threading.Thread(target=self._run, name="mobile-sync", daemon=True)
+        self.thread.start()
+        self._ready.wait(5)
+        log.info("Sincronização com o celular ligada (%d relays)", len(settings.mobile_relays))
+
+    def stop(self) -> None:
+        if not self.running or self.loop is None:
+            return
+        loop = self.loop
+        future = asyncio.run_coroutine_threadsafe(self._shutdown(), loop)
+        with contextlib.suppress(Exception):
+            future.result(10)
+        self.thread.join(10)
+        self.thread = None
+
+    def refresh(self) -> None:
+        """Aparelhos mudaram (pareamento novo ou removido): refaz os filtros e publica já."""
+        if self.running and self.loop is not None:
+            self.loop.call_soon_threadsafe(self._poke)
+
+    def subscribed_to_hellos(self) -> int:
+        if not self.relays or not self.relays.filters:
+            return 0
+        return len(self.relays.filters[0].get("#d", [])) if self.relays.sockets else 0
+
+    def status(self) -> dict:
+        connected = len(self.relays.sockets) if self.relays else 0
+        return {
+            "running": self.running,
+            "relays_connected": connected,
+            "relays_total": len(settings.mobile_relays),
+        }
+
+    # ---------------------------------------------------------------- dentro do loop
+
+    def _run(self) -> None:
+        self.loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(self.loop)
+        self._wake = asyncio.Event()
+        self.relays = Relays(list(settings.mobile_relays), self._on_event)
+        self._update_filters()
+        self._tasks = [
+            self.loop.create_task(self.relays.run()),
+            self.loop.create_task(self._publisher()),
+        ]
+        self._ready.set()
+        with contextlib.suppress(asyncio.CancelledError):
+            self.loop.run_until_complete(asyncio.gather(*self._tasks))
+        self.loop.close()
+
+    async def _shutdown(self) -> None:
+        for peer in list(self.peers):
+            with contextlib.suppress(Exception):
+                await peer.close()
+        for task in self._tasks:
+            task.cancel()
+
+    def _poke(self) -> None:
+        self._update_filters()
+        asyncio.ensure_future(self.relays.resubscribe())
+        self._wake.set()
+
+    def _update_filters(self) -> None:
+        with db.new_session() as session:
+            known = devices.paired(session) + devices.waiting(session)
+            hello_tags = [crypto.channel_tag(devices.secret_of(d), "hello") for d in known]
+        self.relays.filters = [
+            {"kinds": [devices.KIND_STORED], "#d": hello_tags or ["pm-none"]},
+            {
+                "kinds": [devices.KIND_SIGNAL],
+                "#p": [self.identity.keys.public],
+                "since": int(time.time()) - 60,
+            },
+        ]
+
+    async def _publisher(self) -> None:
+        while True:
+            try:
+                await self._publish_due()
+            except Exception:  # erro inesperado não para a sincronização
+                log.exception("Falha ao publicar para o celular")
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._wake.wait(), self.poll_seconds)
+            self._wake.clear()
+
+    async def _publish_due(self) -> None:
+        if not self.relays.sockets:
+            return
+        with db.new_session() as session:
+            devices.purge_expired(session)
+            phones = [(d.id, devices.secret_of(d)) for d in devices.paired(session)]
+            data = snapshot.build(session) if phones else None
+        now = time.time()
+        beat = now - self._last_beat >= self.beat_seconds
+        current = {device_id for device_id, _ in phones}
+        self._published = {k: v for k, v in self._published.items() if k in current}
+        if not phones:
+            return
+        digest = snapshot.digest(data)
+        payload = None
+        for device_id, secret in phones:
+            last = self._published.get(device_id)
+            if last is None or last[0] != digest or now - last[1] > REPUBLISH_SECONDS:
+                payload = payload or mailbox_payload(data)
+                await self._store(secret, "snapshot", payload)
+                self._published[device_id] = (digest, now)
+            if beat:
+                await self._store(secret, "beat", {"t": "beat", "at": now})
+        if beat:
+            self._last_beat = now
+
+    async def _store(self, secret: bytes, purpose: str, payload: dict) -> None:
+        tags = [["d", crypto.channel_tag(secret, purpose)]]
+        content = crypto.encrypt(secret, payload)
+        await self.relays.publish(
+            crypto.sign_event(self.identity.keys, devices.KIND_STORED, tags, content)
+        )
+
+    async def _send(self, phone: "Phone", payload: dict) -> None:
+        content = crypto.encrypt(phone.secret, payload)
+        tags = [["p", phone.pubkey]]
+        await self.relays.publish(
+            crypto.sign_event(self.identity.keys, devices.KIND_SIGNAL, tags, content)
+        )
+
+    async def _on_event(self, event: dict) -> None:
+        if event["kind"] == devices.KIND_STORED:
+            with db.new_session() as session:
+                device = devices.accept_hello(session, event)
+                device_id = device.id if device is not None else None
+            if device_id is not None:
+                self._published.pop(device_id, None)  # recém-pareado: manda a lista já
+                self._update_filters()
+                self._wake.set()
+            return
+        if event["kind"] != devices.KIND_SIGNAL:
+            return
+        with db.new_session() as session:
+            device = devices.by_pubkey(session, event["pubkey"])
+            if device is None:
+                return
+            phone = Phone(device.name, device.pubkey, devices.secret_of(device))
+            try:
+                message = crypto.decrypt(phone.secret, event["content"])
+            except crypto.DecryptError:
+                return
+            devices.seen(session, phone.pubkey)
+        if message.get("t") == "offer" and isinstance(message.get("sdp"), str):
+            try:
+                await self._answer(phone, message["sdp"])
+            except Exception as exc:
+                log.info("Conexão direta com %s não abriu: %s", phone.name, exc)
+
+    async def _answer(self, phone: "Phone", sdp: str) -> None:
+        from aiortc import (
+            RTCConfiguration,
+            RTCIceServer,
+            RTCPeerConnection,
+            RTCSessionDescription,
+        )
+
+        servers = [RTCIceServer(url) for url in settings.mobile_stun_servers]
+        peer = RTCPeerConnection(RTCConfiguration(servers))
+        self.peers.add(peer)
+
+        @peer.on("connectionstatechange")
+        async def _state():
+            if peer.connectionState in ("failed", "closed"):
+                self.peers.discard(peer)
+                await peer.close()
+
+        @peer.on("datachannel")
+        def _channel(channel):
+            @channel.on("message")
+            def _message(raw):
+                try:
+                    msg = json.loads(raw)
+                except (TypeError, ValueError):
+                    return
+                if msg.get("t") == "get":
+                    with db.new_session() as session:
+                        data = snapshot.build(session)
+                    self._send_chunks(channel, {"t": "snapshot", "data": data})
+                elif msg.get("t") == "ping":
+                    channel.send(json.dumps({"t": "pong", "at": time.time()}))
+
+        await peer.setRemoteDescription(RTCSessionDescription(sdp=sdp, type="offer"))
+        await peer.setLocalDescription(await peer.createAnswer())  # já com os candidatos
+        await self._send(phone, {"t": "answer", "sdp": peer.localDescription.sdp})
+
+    @staticmethod
+    def _send_chunks(channel, payload: dict) -> None:
+        text = json.dumps(payload, separators=(",", ":"))
+        parts = [text[i : i + CHUNK] for i in range(0, len(text), CHUNK)] or [""]
+        for index, part in enumerate(parts):
+            channel.send(json.dumps({"t": "part", "i": index, "of": len(parts), "data": part}))
+
+
+service = Sync()
