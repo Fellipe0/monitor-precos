@@ -1,0 +1,173 @@
+// Teste de ponta a ponta: o app do PC de verdade (com banco, tela Celular e sincronização), um
+// relay Nostr local e o app do celular no Chromium, com uma câmera de mentira mostrando o QR
+// code da tela do PC. Mede o fluxo que a pessoa faz: abrir o app, ler o QR code, ver os preços.
+//
+//   npm run build && npm run e2e      (precisa do uv e do Python do projeto)
+
+import { spawn, spawnSync } from "node:child_process";
+import { createServer } from "node:http";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { extname, join } from "node:path";
+import { createRequire } from "node:module";
+
+// require (e não import) para achar também o Playwright instalado globalmente (NODE_PATH).
+const { chromium } = createRequire(import.meta.url)("playwright");
+
+const ROOT = new URL("../..", import.meta.url).pathname;
+const MOBILE = new URL("..", import.meta.url).pathname;
+const PC_PORT = 18765;
+const APP_PORT = 18099;
+const work = mkdtempSync(join(tmpdir(), "pm-e2e-"));
+const children = [];
+let failures = 0;
+
+function check(ok, what) {
+  console.log(`${ok ? "ok    " : "FALHOU"} ${what}`);
+  if (!ok) failures++;
+}
+
+function run(args, { waitFor } = {}) {
+  const child = spawn("uv", ["run", "--no-sync", "python", ...args], { cwd: ROOT, env: { ...process.env, NO_PROXY: "127.0.0.1,localhost" } });
+  children.push(child);
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  child.stderr.on("data", (d) => process.stderr.write(d));
+  if (!waitFor) return { child };
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`não subiu: ${args.join(" ")}`)), 60000);
+    child.stdout.on("data", () => {
+      const m = waitFor.exec(out);
+      if (m) {
+        clearTimeout(timer);
+        resolve({ child, match: m });
+      }
+    });
+  });
+}
+
+async function waitHttp(url) {
+  for (let i = 0; i < 120; i++) {
+    try {
+      if ((await fetch(url)).ok) return;
+    } catch { /* ainda subindo */ }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error(`${url} não respondeu`);
+}
+
+function serveDist() {
+  const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webmanifest": "application/manifest+json" };
+  const server = createServer((req, res) => {
+    const path = new URL(req.url, "http://x").pathname;
+    const file = join(MOBILE, "dist", path === "/" ? "index.html" : path);
+    try {
+      const body = readFileSync(file);
+      res.writeHead(200, { "content-type": types[extname(file)] || "application/octet-stream" });
+      res.end(body);
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+  return new Promise((resolve) => server.listen(APP_PORT, "127.0.0.1", () => resolve(server)));
+}
+
+const launch = (args = []) =>
+  chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args });
+
+async function main() {
+  const { match } = await run([join(MOBILE, "e2e/relay.py")], { waitFor: /(ws:\/\/127\.0\.0\.1:\d+)/ });
+  const relayUrl = match[1];
+  const appUrl = `http://127.0.0.1:${APP_PORT}/`;
+  const server = await serveDist();
+  const pc = run([join(MOBILE, "e2e/pc.py"), join(work, "pc"), String(PC_PORT), relayUrl, appUrl]);
+  await waitHttp(`http://127.0.0.1:${PC_PORT}/health`);
+
+  // 1. No PC: tela Celular, "Conectar celular", QR code na tela.
+  const desktop = await launch();
+  const pcPage = await desktop.newPage({ baseURL: `http://127.0.0.1:${PC_PORT}` });
+  await pcPage.goto("/mobile");
+  check((await pcPage.locator(".qr svg").count()) >= 1, "tela Celular mostra o QR code para instalar o app");
+  await pcPage.getByRole("button", { name: "Conectar celular" }).click();
+  const link = await pcPage.locator("#pairing input").inputValue();
+  check(link.startsWith(`${appUrl}#p=`), "QR code de pareamento aponta para o app do celular");
+
+  // 2. No celular: abre o app e lê o QR code com a câmera.
+  const video = join(work, "qr.y4m");
+  spawnSync("uv", ["run", "--no-sync", "python", join(MOBILE, "e2e/qr_video.py"), link, video], { cwd: ROOT, stdio: "inherit" });
+  const phoneBrowser = await launch([
+    "--use-fake-ui-for-media-stream",
+    "--use-fake-device-for-media-stream",
+    `--use-file-for-fake-video-capture=${video}`,
+  ]);
+  const phoneCtx = await phoneBrowser.newContext({
+    viewport: { width: 390, height: 844 },
+    userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36",
+    permissions: ["camera"],
+  });
+  const phone = await phoneCtx.newPage();
+  phone.on("pageerror", (e) => check(false, `erro na página do celular: ${e.message}`));
+  await phone.goto(appUrl);
+  await phone.getByRole("button", { name: "Ler QR code" }).click();
+
+  // 3. Funciona: lista com os preços do PC e o status de conectado.
+  await phone.locator(".product").first().waitFor({ timeout: 30000 });
+  const titles = await phone.locator(".product .title").allTextContents();
+  check(titles.includes("Lava-louças 14 serviços") && titles.includes("Cooktop de indução 4 bocas"), `lista chegou no celular: ${titles.join(", ")}`);
+  check(/R\$\s?3\.299,00/.test(await phone.locator(".products").innerText()), "menor preço aparece na lista");
+  await phone.locator(".status.ok").waitFor({ timeout: 30000 });
+  check(/PC conectado/.test(await phone.locator(".status").innerText()), "status mostra o PC conectado");
+  await phone.screenshot({ path: join(work, "lista.png") });
+
+  // O PC passa a listar o celular.
+  await pcPage.locator(".device h3").first().waitFor({ timeout: 20000 });
+  check((await pcPage.locator(".device h3").first().innerText()) === "Android", "PC lista o celular conectado");
+
+  // 4. Conexão direta: o PC manda a lista pelo WebRTC (além da caixa postal nos relays).
+  const direct = await phone.waitForFunction(() => document.body.dataset.link === "direct", null, { timeout: 30000 })
+    .then(() => true, () => false);
+  check(direct, "conexão direta com o PC aberta");
+
+  // 5. Página do produto: ofertas, botão da loja e gráfico.
+  await phone.locator(".product").first().click();
+  await phone.locator(".offers li").first().waitFor();
+  check((await phone.locator(".offers li").count()) === 2, "produto mostra as duas lojas");
+  check((await phone.getByRole("link", { name: "Abrir loja" }).count()) === 1, "botão Abrir loja");
+  check((await phone.locator(".chart svg").count()) === 1, "gráfico do histórico");
+  await phone.screenshot({ path: join(work, "produto.png"), fullPage: true });
+  await pcPage.screenshot({ path: join(work, "pc-celular.png"), fullPage: true });
+  await phone.goto(appUrl + "#/");
+
+  // 6. PC desligado: o celular continua com a lista e avisa que não está atualizando. O relógio
+  // do celular é adiantado 20 minutos: o último sinal de vida do PC fica velho.
+  pc.child.kill();
+  await new Promise((r) => setTimeout(r, 1500));
+  await phone.clock.setFixedTime(new Date(Date.now() + 20 * 60 * 1000));
+  await phone.reload();
+  await phone.locator(".status.warn").waitFor({ timeout: 20000 });
+  const warn = await phone.locator(".status").innerText();
+  check(/PC desligado ou app fechado/.test(warn) && /não estão sendo atualizados/.test(warn), `aviso com o PC desligado: "${warn}"`);
+  check((await phone.locator(".product").count()) === 2, "lista da última sincronização continua visível");
+  await phone.screenshot({ path: join(work, "pc-desligado.png") });
+
+  // 7. Sem internet no celular: abre do cache.
+  await phoneCtx.setOffline(true);
+  await phone.reload();
+  check((await phone.locator(".product").count()) === 2, "abre sem internet, com a lista salva");
+  check(/Sem internet/.test(await phone.locator(".status").innerText()), "status diz que está sem internet");
+
+  await desktop.close();
+  await phoneBrowser.close();
+  server.close();
+  console.log(`\nCapturas em ${work}`);
+}
+
+main()
+  .catch((e) => {
+    console.error(e);
+    failures++;
+  })
+  .finally(() => {
+    for (const child of children) child.kill();
+    process.exit(failures ? 1 : 0);
+  });

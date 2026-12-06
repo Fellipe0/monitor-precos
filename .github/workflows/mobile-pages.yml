@@ -1,0 +1,45 @@
+# Publica o app do celular (mobile/) no GitHub Pages: https://fellipe0.github.io/monitor-precos/
+# É só o app (HTML, JS, ícones); os preços nunca passam por aqui, vão do PC direto ao celular.
+# Antes da primeira vez: Settings > Pages > Source: "GitHub Actions".
+name: App do celular
+
+on:
+  push:
+    branches: [main]
+    paths: ["mobile/**", "pyproject.toml", ".github/workflows/mobile-pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: mobile/dist
+      - id: deployment
+        uses: actions/deploy-pages@v5

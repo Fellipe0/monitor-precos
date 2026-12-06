@@ -1,0 +1,129 @@
+import { describe, expect, it, vi } from "vitest";
+import * as crypto from "../src/crypto.js";
+import { KIND_STORED, Store, Sync, mergeSnapshot, parsePairing } from "../src/sync.js";
+
+class MemoryStorage {
+  constructor() { this.items = new Map(); }
+  getItem(k) { return this.items.has(k) ? this.items.get(k) : null; }
+  setItem(k, v) { this.items.set(k, String(v)); }
+  removeItem(k) { this.items.delete(k); }
+}
+
+// Relay de mentira: guarda o que foi publicado e entrega eventos aos inscritos.
+function fakeRelay() {
+  const sockets = [];
+  const published = [];
+  class FakeWebSocket {
+    constructor(url) {
+      this.url = url;
+      this.readyState = 0;
+      sockets.push(this);
+      setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0);
+    }
+    send(raw) {
+      const msg = JSON.parse(raw);
+      if (msg[0] === "EVENT") published.push(msg[1]);
+      if (msg[0] === "REQ") this.filters = msg.slice(2);
+    }
+    close() { this.readyState = 3; }
+  }
+  const deliver = (ev) => sockets.forEach((s) => s.onmessage?.({ data: JSON.stringify(["EVENT", "pm", ev]) }));
+  return { FakeWebSocket, published, deliver, sockets };
+}
+
+const pcKey = crypto.newPrivateKey();
+const secret = new Uint8Array(32).fill(7);
+
+function pairing() {
+  const blob = { v: 1, pc: crypto.publicKey(pcKey), k: crypto.b64url(secret), r: ["wss://r1"], vapid: "x" };
+  const url = "https://app/#p=" + crypto.b64url(new TextEncoder().encode(JSON.stringify(blob)));
+  return { ...parsePairing(url), me: crypto.newPrivateKey() };
+}
+
+async function fromPc(kind, tagPurpose, payload, key = pcKey) {
+  const content = await crypto.encrypt(secret, payload);
+  return crypto.signEvent(key, kind, [["d", await crypto.channelTag(secret, tagPurpose)]], content);
+}
+
+async function started() {
+  const relay = fakeRelay();
+  const store = new Store(new MemoryStorage());
+  const onChange = vi.fn();
+  const sync = new Sync({ pairing: pairing(), store, onChange, WebSocketImpl: relay.FakeWebSocket, RTCImpl: null });
+  await sync.start();
+  await new Promise((r) => setTimeout(r, 5));
+  return { relay, store, sync, onChange };
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 20));
+
+describe("QR code de pareamento", () => {
+  it("lê o link do PC", () => {
+    const p = pairing();
+    expect(p.pc).toBe(crypto.publicKey(pcKey));
+    expect(p.r).toEqual(["wss://r1"]);
+  });
+
+  it("recusa o que não é do Price Monitor", () => {
+    expect(parsePairing("https://outro.site/")).toBeNull();
+    expect(parsePairing("https://x/#p=lixo")).toBeNull();
+    expect(parsePairing(null)).toBeNull();
+  });
+});
+
+describe("caixa postal", () => {
+  it("lista enviada pelo PC fica salva no celular", async () => {
+    const { relay, store, onChange } = await started();
+    relay.deliver(await fromPc(KIND_STORED, "snapshot", { t: "snapshot", data: { generated_at: 10, products: [{ id: 1, title: "Cooktop" }] } }));
+    await tick();
+    expect(store.snapshot.products[0].title).toBe("Cooktop");
+    expect(onChange).toHaveBeenCalled();
+  });
+
+  it("ignora quem não é o PC pareado e lista mais velha que a salva", async () => {
+    const { relay, store } = await started();
+    relay.deliver(await fromPc(KIND_STORED, "snapshot", { t: "snapshot", data: { generated_at: 50, products: [] } }));
+    await tick();
+    relay.deliver(await fromPc(KIND_STORED, "snapshot", { t: "snapshot", data: { generated_at: 99, products: [{ id: 9 }] } }, crypto.newPrivateKey()));
+    relay.deliver(await fromPc(KIND_STORED, "snapshot", { t: "snapshot", data: { generated_at: 20, products: [{ id: 2 }] } }));
+    await tick();
+    expect(store.snapshot.generated_at).toBe(50);
+  });
+
+  it("sinal de vida guarda a última hora em que o PC estava ligado", async () => {
+    const { relay, store } = await started();
+    relay.deliver(await fromPc(KIND_STORED, "beat", { t: "beat", at: 1234 }));
+    await tick();
+    expect(store.lastBeat).toBe(1234);
+  });
+
+  it("lista enxugada mantém o histórico que já estava salvo", () => {
+    const old = { generated_at: 1, products: [{ id: 1, history: [{ d: "2026-12-01" }] }] };
+    const slim = { generated_at: 2, products: [{ id: 1, history: [] }, { id: 2, history: [] }] };
+    const merged = mergeSnapshot(old, slim, true);
+    expect(merged.products[0].history).toEqual([{ d: "2026-12-01" }]);
+    expect(merged.products[1].history).toEqual([]);
+  });
+});
+
+describe("olá para o PC", () => {
+  it("vai cifrado com a chave do QR code e leva o nome e as notificações", async () => {
+    const { relay, sync } = await started();
+    await sync.hello("iPhone", { endpoint: "https://push/x" });
+    const ev = relay.published.at(-1);
+    expect(ev.kind).toBe(KIND_STORED);
+    expect(ev.tags).toEqual([["d", await crypto.channelTag(secret, "hello")]]);
+    expect(await crypto.decrypt(secret, ev.content)).toEqual({ t: "hello", name: "iPhone", push: { endpoint: "https://push/x" } });
+  });
+});
+
+describe("o que fica salvo", () => {
+  it("esquecer apaga o pareamento e os dados", () => {
+    const store = new Store(new MemoryStorage());
+    store.pairing = { pc: "x" };
+    store.snapshot = { products: [] };
+    store.lastBeat = 5;
+    store.forget();
+    expect([store.pairing, store.snapshot, store.lastBeat]).toEqual([null, null, 0]);
+  });
+});

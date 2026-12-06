@@ -61,6 +61,18 @@ class Settings(BaseSettings):
     # sempre passam.
     ml_min_reputation_level: int = 4
 
+    # App de celular (app/mobile): onde ele está publicado e os relays Nostr públicos que
+    # combinam a conexão e guardam a "caixa postal" cifrada. Vários, porque são de terceiros.
+    mobile_app_url: str = "https://fellipe0.github.io/monitor-precos/"
+    mobile_relays: list[str] = [
+        "wss://relay.damus.io",
+        "wss://nos.lol",
+        "wss://relay.primal.net",
+        "wss://relay.snort.social",
+    ]
+    # Descobre o endereço público do PC para a conexão direta (grátis, sem cadastro).
+    mobile_stun_servers: list[str] = ["stun:stun.l.google.com:19302"]
+
     request_min_delay_seconds: float = 4.0
     match_auto_threshold: float = 0.85
     match_pending_threshold: float = 0.6

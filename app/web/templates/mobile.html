@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% import "partials/ui.html" as ui with context %}
+{% block title %}Celular · Price Monitor{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Celular</h1>
+    <p>Veja a lista e os preços no Android ou no iPhone, inclusive fora de casa, e receba os
+      alertas de preço baixo. O celular conversa direto com este PC, com tudo criptografado.
+      Com o PC desligado ou o app fechado, ele mostra a última sincronização e avisa que os
+      preços não estão sendo atualizados.</p>
+  </div>
+</header>
+
+<section class="mobile-steps">
+  <article class="mobile-step">
+    <h2><span class="step-n">1</span> Instale o app no celular</h2>
+    <div class="qr" aria-hidden="true">{{ app_url|qr|safe }}</div>
+    <p>Aponte a câmera do celular para o código ou abra <a href="{{ app_url }}" target="_blank" rel="noopener">{{ app_url }}</a>.</p>
+    <ul class="hint-list">
+      <li><b>iPhone:</b> no Safari, toque em Compartilhar e em <b>Adicionar à Tela de Início</b>. Abra o app pelo ícone.</li>
+      <li><b>Android:</b> no Chrome, toque em <b>Instalar app</b> (ou no menu ⋮, <b>Adicionar à tela inicial</b>).</li>
+    </ul>
+  </article>
+
+  <article class="mobile-step">
+    <h2><span class="step-n">2</span> Conecte</h2>
+    <p>No app do celular, toque em <b>Ler QR code</b> e aponte para o código que aparece aqui.</p>
+    <div id="pairing">
+      <button type="button" class="btn btn-primary" hx-post="/mobile/pair" hx-target="#pairing">Conectar celular</button>
+    </div>
+  </article>
+</section>
+
+<section id="aparelhos" hx-get="/mobile" hx-trigger="mobile-devices-changed from:body" hx-select="#aparelhos" hx-target="this" hx-swap="outerHTML">
+  <div class="list-head">
+    <h2>Celulares conectados</h2>
+    <span class="count">{{ phones|length }}</span>
+    {% if phones %}
+      <span class="muted sync-state">
+        {% if sync.running %}Sincronizando · {{ sync.relays_connected }} de {{ sync.relays_total }} servidores de conexão no ar
+        {% else %}Sincronização parada{% endif %}</span>
+    {% endif %}
+  </div>
+  {% if phones %}
+    <ul class="device-list">
+      {% for phone in phones %}
+        <li class="device">
+          <span class="device-icon">{{ ui.icon("phone") }}</span>
+          <div class="device-info">
+            <h3>{{ phone.name }}</h3>
+            <p class="muted">Conectado em {{ phone.paired_at|localtime }} · último contato {{ phone.last_seen_at|localtime }}
+              · {{ "alertas ligados" if phone.push_subscription else "alertas desligados" }}</p>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" hx-post="/mobile/devices/{{ phone.id }}/delete"
+                  data-confirm-title="Remover {{ phone.name }}?" data-confirm-ok="Remover" data-confirm-tone="danger"
+                  hx-confirm="Ele deixa de receber os preços e os alertas. Para usar de novo, conecte pelo QR code.">Remover</button>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    {{ ui.empty("Nenhum celular conectado.") }}
+  {% endif %}
+</section>
+{% endblock %}

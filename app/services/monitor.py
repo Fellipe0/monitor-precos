@@ -7,6 +7,7 @@ from decimal import Decimal
 from sqlmodel import Session, col, select
 
 from app import db
+from app.mobile import alerts
 from app.models import (
     VALID_MATCH,
     Alert,
@@ -133,6 +134,11 @@ def _send_alerts(session: Session, product: Product, checked: list, notify) -> i
             notify(product.title, where, price, reference, pct_below, offer.url)
         except Exception:
             log.exception("Falha ao avisar do alerta %s", alert.id)
+        try:  # celulares: a notificação sai daqui do PC, direto para o celular
+            title, body = notifier.format_message(product.title, where, price, reference, pct_below)
+            alerts.notify_phones(session, title, body, product.id, offer.url)
+        except Exception:
+            log.exception("Falha ao avisar os celulares do alerta %s", alert.id)
         sent += 1
     return sent
 

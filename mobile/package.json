@@ -1,0 +1,20 @@
+{
+  "name": "price-monitor-mobile",
+  "private": true,
+  "type": "module",
+  "description": "App de celular do Price Monitor (PWA): lista e preços sincronizados com o PC.",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "vitest run",
+    "e2e": "node e2e/run.mjs"
+  },
+  "devDependencies": {
+    "@noble/curves": "^1.9.7",
+    "@noble/hashes": "^1.8.0",
+    "esbuild": "^0.25.0",
+    "jsdom": "^26.0.0",
+    "jsqr": "^1.4.0",
+    "playwright": "^1.63.0",
+    "vitest": "^3.2.0"
+  }
+}

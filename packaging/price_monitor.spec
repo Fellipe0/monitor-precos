@@ -5,10 +5,13 @@ import sys
 from importlib.metadata import version
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
 
 ROOT = Path(SPECPATH).parent
 NAME = "price-monitor" if sys.platform.startswith("linux") else "PriceMonitor"
+# coincurve (assinatura Nostr do celular) carrega o _cffi_backend por dentro: sem isso o app
+# instalado fecha ao abrir. /mobile/selftest confere no smoke_test.sh.
+CC_DATAS, CC_BINARIES, CC_HIDDEN = collect_all("coincurve")
 ICON = ROOT / "app" / "web" / "static" / ("icon.ico" if sys.platform == "win32" else "icon.png")
 
 a = Analysis(
@@ -21,9 +24,11 @@ a = Analysis(
         (str(ROOT / "app" / "web" / "static"), "app/web/static"),
     ]
     # O extruct importa o mf2py, que lê as regras (JSON) da própria pasta ao carregar.
-    + collect_data_files("mf2py"),
+    + collect_data_files("mf2py")
+    + CC_DATAS,
+    binaries=CC_BINARIES,
     # app.sources carrega os leitores das lojas por nome; o Alembic lê as migrations do disco.
-    hiddenimports=collect_submodules("app") + ["logging.config"],
+    hiddenimports=collect_submodules("app") + ["logging.config"] + CC_HIDDEN,
     excludes=["pytest", "ruff"],
 )
 # O hook do Playwright leva o driver (Node + JS) e também o Chromium que estiver no .venv: esse

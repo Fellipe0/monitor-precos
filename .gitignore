@@ -12,3 +12,7 @@ build/
 dist/
 .coverage
 htmlcov/
+
+# App do celular: dependências e o build (npm run build)
+node_modules/
+mobile/dist/
