@@ -149,6 +149,10 @@ async function main() {
   await pcPage.waitForURL(/msg=device_removed/);
   check((await pcPage.locator(".device-card").count()) === 0, "remover tira o aparelho da lista");
   check(/Nenhum aparelho conectado/.test(await pcPage.locator("main").innerText()), "lista vazia depois de remover");
+  await pcPage.getByRole("button", { name: "Adicionar aparelho" }).click();
+  const shown = await pcPage.locator("#pairing .qr svg").waitFor({ timeout: 10000 }).then(() => true, () => false);
+  check(shown, "Adicionar aparelho mostra o QR code em Aparelhos");
+  await pcPage.screenshot({ path: join(work, "pc-adicionar.png"), fullPage: true });
 
   // 6. PC desligado: o celular continua com a lista e avisa que não está atualizando. O relógio
   // do celular é adiantado 20 minutos: o último sinal de vida do PC fica velho.

@@ -731,7 +731,12 @@ tr.inactive td { color: var(--muted); }
 .sync-state { font-size: var(--fs-sm); }
 .devices-link { margin-top: var(--s5); }
 .devices-link .btn { display: inline-flex; align-items: center; gap: var(--s2); }
-.list-head-action { margin-left: auto; }
+.add-device {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: var(--s4) var(--s5); display: grid; gap: var(--s3);
+}
+.add-device .btn { display: inline-flex; align-items: center; gap: var(--s2); }
+.small-note { margin: 0; font-size: var(--fs-sm); }
 .device-cards {
   list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3);
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));

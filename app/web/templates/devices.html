@@ -11,6 +11,15 @@
   </div>
 </header>
 
+<section class="add-device">
+  <div id="pairing">
+    <button type="button" class="btn btn-primary" hx-post="/mobile/pair" hx-target="#pairing">{{ ui.icon("plus") }} Adicionar aparelho</button>
+  </div>
+  <p class="muted small-note">O celular precisa ter o app instalado. Ainda não tem?
+    Veja como instalar em <a href="/mobile">Celular</a>.</p>
+</section>
+
+<section id="aparelhos" hx-get="/devices" hx-trigger="mobile-devices-changed from:body" hx-select="#aparelhos" hx-target="this" hx-swap="outerHTML">
 <div class="list-head">
   <h2>Conectados</h2>
   <span class="count">{{ phones|length }}</span>
@@ -19,7 +28,6 @@
       {% if sync.running %}Sincronizando · {{ sync.relays_connected }} de {{ sync.relays_total }} servidores de conexão no ar
       {% else %}Sincronização parada{% endif %}</span>
   {% endif %}
-  <a href="/mobile" class="btn btn-ghost btn-sm list-head-action">Conectar celular</a>
 </div>
 
 {% if phones %}
@@ -44,7 +52,8 @@
     {% endfor %}
   </ul>
 {% else %}
-  <div class="empty">Nenhum aparelho conectado. Para conectar um celular, vá em
-    <a href="/mobile">Celular</a> e leia o QR code.</div>
+  <div class="empty">Nenhum aparelho conectado. Toque em <b>Adicionar aparelho</b> e leia o
+    QR code com o app do celular (como instalar: <a href="/mobile">Celular</a>).</div>
 {% endif %}
+</section>
 {% endblock %}

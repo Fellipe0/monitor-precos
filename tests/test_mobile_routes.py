@@ -258,3 +258,23 @@ def test_remove_button_reloads_the_devices_page(client, service, session):
 
     assert response.status_code == 204
     assert response.headers["HX-Redirect"] == "/devices?msg=device_removed"
+
+
+def test_devices_page_has_an_add_button_that_shows_the_pairing_qr_code(client, service):
+    page = LexborHTMLParser(client.get("/devices").text)
+
+    button = page.css_first("#pairing button")
+    assert "Adicionar aparelho" in button.text()
+    assert button.attributes["hx-post"] == "/mobile/pair"
+    assert button.attributes["hx-target"] == "#pairing"
+
+
+def test_cards_refresh_when_a_phone_is_added_from_the_devices_page(client, service, session):
+    _pair_phone(session, "iPhone")
+
+    page = LexborHTMLParser(client.get("/devices").text)
+    section = page.css_first("[hx-trigger='mobile-devices-changed from:body']")
+
+    assert section.attributes["hx-get"] == "/devices"
+    assert section.attributes["hx-select"] == f"#{section.attributes['id']}"
+    assert section.css_first(".device-card h3").text().strip() == "iPhone"
