@@ -51,9 +51,10 @@ comparar lojas do mesmo jeito.
 - **Lojas.** Lojas liberadas e bloqueadas. Uma loja bloqueada deixa de ser consultada, some de
   todos os produtos e sai do valor médio.
 - **Lixeira.** Produtos removidos. Dá para restaurar; depois de 30 dias são apagados de vez.
-- **Celular.** QR code para instalar o app do celular, botão **Conectar celular** (mostra o QR
-  code do pareamento, válido por 15 minutos), a lista de celulares conectados com o botão de
-  remover e o estado da conexão com os relays.
+- **Celular.** QR code para instalar o app do celular e botão **Conectar celular** (mostra o QR
+  code do pareamento, válido por 15 minutos).
+- **Aparelhos.** Um card por celular conectado (desde quando, último contato, alertas ligados ou
+  não) com o botão **Remover**, e o estado da conexão com os relays.
 
 ### App do celular
 

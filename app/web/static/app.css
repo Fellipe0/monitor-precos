@@ -154,7 +154,7 @@ img, svg { max-width: 100%; }
 /* Menu embaixo, fixo, para o polegar. */
 .sidenav {
   position: fixed; z-index: 20; left: 0; right: 0; bottom: 0;
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
   padding: var(--s1) var(--s1) calc(var(--s1) + env(safe-area-inset-bottom));
   background: var(--sidebar); border-top: 1px solid var(--border); box-shadow: var(--shadow-bar);
 }
@@ -729,16 +729,28 @@ tr.inactive td { color: var(--muted); }
 .pairing details { width: 100%; font-size: var(--fs-sm); }
 .pairing .input { width: 100%; margin-top: var(--s2); }
 .sync-state { font-size: var(--fs-sm); }
-.device-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
-.device {
-  display: flex; align-items: center; gap: var(--s3);
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-  padding: var(--s3) var(--s4);
+.devices-link { margin-top: var(--s5); }
+.devices-link .btn { display: inline-flex; align-items: center; gap: var(--s2); }
+.list-head-action { margin-left: auto; }
+.device-cards {
+  list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
 }
-.device-icon { display: grid; place-items: center; color: var(--muted); flex: none; }
-.device-info { flex: 1; min-width: 0; }
-.device-info h3 { margin: 0; font-size: var(--fs-md); }
-.device-info p { margin: var(--s1) 0 0; font-size: var(--fs-sm); }
+.device-card {
+  display: grid; gap: var(--s3); align-content: start; justify-items: start;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: var(--s4);
+}
+.device-card-head { display: flex; align-items: center; gap: var(--s3); }
+.device-card-head h3 { margin: 0; font-size: var(--fs-lg); }
+.device-icon {
+  display: grid; place-items: center; flex: none; width: 48px; height: 48px;
+  border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent);
+}
+.device-facts { display: grid; gap: var(--s2); margin: 0; width: 100%; font-size: var(--fs-sm); }
+.device-facts div { display: flex; justify-content: space-between; gap: var(--s3); }
+.device-facts dt { color: var(--muted); }
+.device-facts dd { margin: 0; text-align: right; }
 @media (min-width: 900px) {
   .mobile-steps { grid-template-columns: 1fr 1fr; align-items: start; }
 }

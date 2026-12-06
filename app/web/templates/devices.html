@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% import "partials/ui.html" as ui with context %}
+{% block title %}Aparelhos · Price Monitor{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Aparelhos</h1>
+    <p>Celulares conectados a este PC. Eles recebem a lista, os preços e os alertas. Remover um
+      aparelho corta a ligação na hora: ele para de receber e precisa ler um QR code novo.</p>
+  </div>
+</header>
+
+<div class="list-head">
+  <h2>Conectados</h2>
+  <span class="count">{{ phones|length }}</span>
+  {% if phones %}
+    <span class="muted sync-state">
+      {% if sync.running %}Sincronizando · {{ sync.relays_connected }} de {{ sync.relays_total }} servidores de conexão no ar
+      {% else %}Sincronização parada{% endif %}</span>
+  {% endif %}
+  <a href="/mobile" class="btn btn-ghost btn-sm list-head-action">Conectar celular</a>
+</div>
+
+{% if phones %}
+  <ul class="device-cards">
+    {% for phone in phones %}
+      <li class="device-card">
+        <div class="device-card-head">
+          <span class="device-icon">{{ ui.icon("phone", 28) }}</span>
+          <h3>{{ phone.name }}</h3>
+        </div>
+        <dl class="device-facts">
+          <div><dt>Conectado em</dt><dd>{{ phone.paired_at|localtime }}</dd></div>
+          <div><dt>Último contato</dt><dd>{{ phone.last_seen_at|localtime if phone.last_seen_at else "ainda não" }}</dd></div>
+          <div><dt>Alertas</dt><dd>
+            {% if phone.push_subscription %}<span class="tag tag-on">ligados</span>
+            {% else %}<span class="muted">desligados</span>{% endif %}</dd></div>
+        </dl>
+        <button type="button" class="btn btn-ghost btn-sm" hx-post="/mobile/devices/{{ phone.id }}/delete"
+                data-confirm-title="Remover {{ phone.name }}?" data-confirm-ok="Remover" data-confirm-tone="danger"
+                hx-confirm="Ele deixa de receber os preços e os alertas. Para usar de novo, conecte pelo QR code.">Remover</button>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <div class="empty">Nenhum aparelho conectado. Para conectar um celular, vá em
+    <a href="/mobile">Celular</a> e leia o QR code.</div>
+{% endif %}
+{% endblock %}

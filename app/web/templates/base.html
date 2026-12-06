@@ -4,6 +4,7 @@
 {# Seção do menu: a página de um produto conta como Produtos, ou Lixeira se ele estiver lá. #}
 {% if path.startswith("/stores") %}{% set section = "stores" %}
 {% elif path.startswith("/mobile") %}{% set section = "mobile" %}
+{% elif path.startswith("/devices") %}{% set section = "devices" %}
 {% elif path == "/trash" or (product is defined and product.status.value == "trashed") %}{% set section = "trash" %}
 {% else %}{% set section = "products" %}{% endif %}
 <html lang="pt-BR">
@@ -39,6 +40,8 @@
         {% if trash_count %}<span class="count">{{ trash_count }}</span>{% endif %}</a>
       <a href="/mobile" {% if section == "mobile" %}aria-current="page"{% endif %} title="Ver os preços no celular">
         <span class="nav-icon">{{ nav_ui.icon("phone") }}</span><span class="nav-label">Celular</span></a>
+      <a href="/devices" {% if section == "devices" %}aria-current="page"{% endif %} title="Aparelhos conectados a este PC">
+        <span class="nav-icon">{{ nav_ui.icon("devices") }}</span><span class="nav-label">Aparelhos</span></a>
     </nav>
 
     <dl class="side-meta">

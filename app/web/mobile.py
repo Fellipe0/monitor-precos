@@ -1,14 +1,13 @@
-"""Tela Celular: instalar o app, conectar pelo QR code e remover aparelhos."""
+"""Telas Celular (instalar o app e conectar pelo QR code) e Aparelhos (ver e remover)."""
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import RedirectResponse
 from sqlmodel import Session
 
 from app.config import settings
 from app.db import get_session
 from app.mobile import devices, selftest, sync
 from app.models import MobileDevice
-from app.web.routes import templates
+from app.web.routes import _redirect, templates
 
 router = APIRouter()
 
@@ -30,8 +29,16 @@ def mobile_page(request: Request, session: Session = Depends(get_session)):
         {
             "app_url": settings.mobile_app_url,
             "phones": devices.paired(session),
-            "sync": sync.service.status(),
         },
+    )
+
+
+@router.get("/devices")
+def devices_page(request: Request, session: Session = Depends(get_session)):
+    return templates.TemplateResponse(
+        request,
+        "devices.html",
+        {"phones": devices.paired(session), "sync": sync.service.status()},
     )
 
 
@@ -66,11 +73,11 @@ def pairing_status(request: Request, device_id: int, session: Session = Depends(
 
 
 @router.post("/mobile/devices/{device_id}/delete")
-def remove_device(device_id: int, session: Session = Depends(get_session)):
+def remove_device(request: Request, device_id: int, session: Session = Depends(get_session)):
     if devices.remove(session, device_id) is None:
         raise HTTPException(404, "Celular não encontrado")
     sync.service.refresh()
-    return RedirectResponse("/mobile?msg=device_removed", status_code=303)
+    return _redirect(request, "/devices?msg=device_removed")
 
 
 @router.get("/mobile/selftest")

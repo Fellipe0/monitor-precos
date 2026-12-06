@@ -2,6 +2,7 @@ import json
 from datetime import timedelta
 
 import pytest
+from selectolax.lexbor import LexborHTMLParser
 
 from app.config import settings
 from app.mobile import crypto, devices, sync
@@ -112,13 +113,49 @@ def test_expired_pairing_asks_for_a_new_qr_code(client, service, session):
     assert "venceu" in page.text
 
 
-def test_paired_phones_are_listed_with_a_remove_button(client, service, session):
+def test_menu_has_the_devices_page(client, service):
+    page = LexborHTMLParser(client.get("/").text)
+
+    link = page.css_first('.sidenav a[href="/devices"]')
+    assert link is not None
+    assert "Aparelhos" in link.text()
+
+
+def test_each_paired_phone_is_a_card_with_a_remove_button(client, service, session):
     _pair_phone(session, "iPhone do Felipe")
+    _pair_phone(session, "Android")
+    devices.start_pairing(session)  # QR code ainda não lido: não é aparelho
 
-    page = client.get("/mobile")
+    page = LexborHTMLParser(client.get("/devices").text)
 
-    assert "iPhone do Felipe" in page.text
-    assert "Remover" in page.text
+    cards = page.css(".device-card")
+    assert [c.css_first("h3").text().strip() for c in cards] == ["iPhone do Felipe", "Android"]
+    for card in cards:
+        assert card.css_first("button").text().strip() == "Remover"
+        assert "Conectado em" in card.text()
+
+
+def test_devices_page_without_phones_points_to_the_phone_page(client, service):
+    page = client.get("/devices")
+
+    assert page.status_code == 200
+    assert "Nenhum aparelho conectado" in page.text
+    assert 'href="/mobile"' in page.text
+
+
+def test_devices_page_is_highlighted_in_the_menu(client, service):
+    page = LexborHTMLParser(client.get("/devices").text)
+
+    assert page.css_first('.sidenav a[aria-current="page"]').attributes["href"] == "/devices"
+
+
+def test_phone_page_links_to_the_devices_list(client, service, session):
+    _pair_phone(session)
+
+    page = LexborHTMLParser(client.get("/mobile").text)
+
+    link = page.css_first('main a[href="/devices"]')
+    assert "1" in link.text()
 
 
 def test_removing_a_phone_forgets_it_and_updates_sync(client, service, session):
@@ -127,6 +164,7 @@ def test_removing_a_phone_forgets_it_and_updates_sync(client, service, session):
     response = client.post(f"/mobile/devices/{device.id}/delete", follow_redirects=False)
 
     assert response.status_code == 303
+    assert response.headers["location"] == "/devices?msg=device_removed"
     assert devices.paired(session) == []
     assert service.refreshed == 1
 
@@ -139,7 +177,7 @@ def test_page_shows_relay_status(client, service, session):
     _pair_phone(session)
     service.running = True
 
-    page = client.get("/mobile")
+    page = client.get("/devices")
 
     assert "3 de 4" in page.text
 
@@ -195,14 +233,28 @@ def test_pairing_link_in_page_opens_the_phone_app(client, service, monkeypatch, 
     assert _link_data(text)["pc"] == devices.identity(session).keys.public
 
 
-def test_list_refreshed_after_pairing_includes_the_phone_count(client, service, session):
-    from selectolax.lexbor import LexborHTMLParser
-
+def test_link_to_devices_refreshes_after_pairing(client, service, session):
     _pair_phone(session, "iPhone")
 
     page = LexborHTMLParser(client.get("/mobile").text)
     section = page.css_first("[hx-trigger='mobile-devices-changed from:body']")
 
     assert section.attributes["hx-select"] == f"#{section.attributes['id']}"
-    assert section.css_first(".count").text().strip() == "1"
-    assert "iPhone" in section.css_first(".device-list").text()
+    assert section.css_first('a[href="/devices"]') is not None
+
+
+def test_pairing_done_offers_the_devices_list(client, service, session):
+    device = _pair_phone(session, "iPhone")
+
+    page = client.get(f"/mobile/pair/{device.id}")
+
+    assert 'href="/devices"' in page.text
+
+
+def test_remove_button_reloads_the_devices_page(client, service, session):
+    device = _pair_phone(session)
+
+    response = client.post(f"/mobile/devices/{device.id}/delete", headers={"HX-Request": "true"})
+
+    assert response.status_code == 204
+    assert response.headers["HX-Redirect"] == "/devices?msg=device_removed"

@@ -119,9 +119,11 @@ async function main() {
   check(/PC conectado/.test(await phone.locator(".status").innerText()), "status mostra o PC conectado");
   await phone.screenshot({ path: join(work, "lista.png") });
 
-  // O PC passa a listar o celular.
-  await pcPage.locator(".device h3").first().waitFor({ timeout: 20000 });
-  check((await pcPage.locator(".device h3").first().innerText()) === "Android", "PC lista o celular conectado");
+  // O PC passa a listar o celular: menu Aparelhos, um card por aparelho.
+  await pcPage.getByRole("link", { name: "Ver aparelhos" }).waitFor({ timeout: 20000 });
+  await pcPage.locator(".sidenav").getByRole("link", { name: "Aparelhos" }).click();
+  await pcPage.locator(".device-card h3").first().waitFor({ timeout: 20000 });
+  check((await pcPage.locator(".device-card h3").first().innerText()) === "Android", "menu Aparelhos mostra o celular num card");
 
   // 4. Conexão direta: o PC manda a lista pelo WebRTC (além da caixa postal nos relays).
   const direct = await phone.waitForFunction(() => document.body.dataset.link === "direct", null, { timeout: 30000 })
@@ -135,8 +137,18 @@ async function main() {
   check((await phone.getByRole("link", { name: "Abrir loja" }).count()) === 1, "botão Abrir loja");
   check((await phone.locator(".chart svg").count()) === 1, "gráfico do histórico");
   await phone.screenshot({ path: join(work, "produto.png"), fullPage: true });
+  await pcPage.goto("/mobile");
   await pcPage.screenshot({ path: join(work, "pc-celular.png"), fullPage: true });
+  await pcPage.goto("/devices");
+  await pcPage.screenshot({ path: join(work, "pc-aparelhos.png"), fullPage: true });
   await phone.goto(appUrl + "#/");
+
+  // 5b. Remover o aparelho no PC: confirma na janela do app e o card some.
+  await pcPage.locator(".device-card").getByRole("button", { name: "Remover" }).click();
+  await pcPage.getByRole("dialog").getByRole("button", { name: "Remover" }).click();
+  await pcPage.waitForURL(/msg=device_removed/);
+  check((await pcPage.locator(".device-card").count()) === 0, "remover tira o aparelho da lista");
+  check(/Nenhum aparelho conectado/.test(await pcPage.locator("main").innerText()), "lista vazia depois de remover");
 
   // 6. PC desligado: o celular continua com a lista e avisa que não está atualizando. O relógio
   // do celular é adiantado 20 minutos: o último sinal de vida do PC fica velho.

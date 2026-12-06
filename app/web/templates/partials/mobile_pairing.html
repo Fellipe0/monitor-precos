@@ -7,7 +7,8 @@
   </div>
 {% elif state == "done" %}
   <div class="pairing pairing-done" role="status">
-    <p><b>{{ device.name }}</b> conectado. Os preços já estão indo para ele.</p>
+    <p><b>{{ device.name }}</b> conectado. Os preços já estão indo para ele.
+      <a href="/devices">Ver aparelhos</a></p>
     <button type="button" class="btn btn-ghost" hx-post="/mobile/pair" hx-target="#pairing">Conectar outro celular</button>
   </div>
 {% else %}
