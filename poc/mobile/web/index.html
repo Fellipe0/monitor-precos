@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f6f5c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Price Monitor">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<title>Price Monitor (teste)</title>
+<style>
+  :root { color-scheme: light dark; --ok:#1f7a4d; --warn:#9a6200; --off:#666; }
+  body { font: 16px/1.4 system-ui, sans-serif; margin: 0; padding: env(safe-area-inset-top) 0 2rem; }
+  header { padding: .8rem 1rem; font-weight: 600; }
+  .status { margin: 0 1rem 1rem; padding: .7rem .9rem; border-radius: .6rem; color: #fff; }
+  .status.ok { background: var(--ok); } .status.warn { background: var(--warn); } .status.off { background: var(--off); }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { padding: .8rem 1rem; border-bottom: 1px solid #8884; cursor: pointer; }
+  .title { font-weight: 500; } .ref, .store, #lastcheck, #route { font-size: .85rem; opacity: .75; }
+  .down { color: #2e9d62; font-weight: 600; } .up { color: #c0392b; font-weight: 600; }
+  section { padding: 0 1rem; } button { font: inherit; padding: .6rem 1rem; margin: .3rem .3rem .3rem 0; border-radius: .5rem; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 4rem; }
+  #diag { font: 12px ui-monospace, monospace; white-space: pre-wrap; background: #8881; padding: .5rem; max-height: 14rem; overflow: auto; }
+  video { width: 100%; border-radius: .5rem; } .hint { background: #fff3cd; color: #333; padding: .7rem; border-radius: .5rem; }
+</style>
+</head>
+<body>
+<header>Price Monitor · teste do app de celular</header>
+<section id="pairing">
+  <p id="ioshint" class="hint" hidden>No iPhone: toque em Compartilhar → <b>Adicionar à Tela de Início</b>, abra o app pela tela inicial e leia o QR code de lá (as notificações só funcionam assim).</p>
+  <p>Leia o QR code que aparece no PC.</p>
+  <button id="scan">Ler QR code</button>
+  <div id="scanner" hidden><video id="video" playsinline muted></video></div>
+  <p>Ou cole o link do pareamento:</p>
+  <textarea id="link"></textarea>
+  <button id="paste">Parear com o link</button>
+</section>
+<main id="main" hidden>
+  <div id="status" class="status off">Conectando…</div>
+  <ul id="list"></ul>
+  <section>
+    <p id="lastcheck"></p>
+    <p id="route"></p>
+    <button id="pushtest">Testar notificação</button>
+    <button id="reconnect">Reconectar</button>
+    <button id="unpair">Desparear</button>
+    <h3>Diagnóstico</h3>
+    <div id="diag"></div>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

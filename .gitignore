@@ -12,3 +12,7 @@ build/
 dist/
 .coverage
 htmlcov/
+
+# Prova de conceito do app de celular: app.js é gerado no build (npm run build)
+node_modules/
+poc/mobile/web/app.js

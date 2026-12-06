@@ -1,0 +1,45 @@
+# Publica a página de teste do app de celular (poc/mobile/web) no GitHub Pages:
+# https://fellipe0.github.io/monitor-precos/poc/
+# Só arquivos estáticos do app; nenhum dado de usuário passa por aqui.
+# Antes da primeira vez: Settings > Pages > Source: "GitHub Actions".
+name: Página de teste do app de celular
+
+on:
+  push:
+    branches: [main]
+    paths: ["poc/mobile/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}poc/
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Build
+        working-directory: poc/mobile
+        run: |
+          npm ci
+          npm run build
+      - name: Monta o site
+        run: |
+          mkdir -p _site/poc
+          cp -r poc/mobile/web/. _site/poc/
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+      - id: deployment
+        uses: actions/deploy-pages@v5
