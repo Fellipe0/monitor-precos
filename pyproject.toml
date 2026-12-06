@@ -50,6 +50,8 @@ packages = ["app"]
 testpaths = ["tests"]
 # Marcador com erro de digitação falha em vez de ser ignorado.
 addopts = "--strict-markers"
+# Teste travado por mais de 2 minutos: o pytest mostra onde está cada thread.
+faulthandler_timeout = 120
 
 [tool.coverage.run]
 source = ["app"]
