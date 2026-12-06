@@ -33,33 +33,34 @@
   </article>
 </section>
 
-<div class="list-head" id="aparelhos">
-  <h2>Celulares conectados</h2>
-  <span class="count">{{ phones|length }}</span>
+<section id="aparelhos" hx-get="/mobile" hx-trigger="mobile-devices-changed from:body" hx-select="#aparelhos" hx-target="this" hx-swap="outerHTML">
+  <div class="list-head">
+    <h2>Celulares conectados</h2>
+    <span class="count">{{ phones|length }}</span>
+    {% if phones %}
+      <span class="muted sync-state">
+        {% if sync.running %}Sincronizando · {{ sync.relays_connected }} de {{ sync.relays_total }} servidores de conexão no ar
+        {% else %}Sincronização parada{% endif %}</span>
+    {% endif %}
+  </div>
   {% if phones %}
-    <span class="muted sync-state">
-      {% if sync.running %}Sincronizando · {{ sync.relays_connected }} de {{ sync.relays_total }} servidores de conexão no ar
-      {% else %}Sincronização parada{% endif %}</span>
+    <ul class="device-list">
+      {% for phone in phones %}
+        <li class="device">
+          <span class="device-icon">{{ ui.icon("phone") }}</span>
+          <div class="device-info">
+            <h3>{{ phone.name }}</h3>
+            <p class="muted">Conectado em {{ phone.paired_at|localtime }} · último contato {{ phone.last_seen_at|localtime }}
+              · {{ "alertas ligados" if phone.push_subscription else "alertas desligados" }}</p>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" hx-post="/mobile/devices/{{ phone.id }}/delete"
+                  data-confirm-title="Remover {{ phone.name }}?" data-confirm-ok="Remover" data-confirm-tone="danger"
+                  hx-confirm="Ele deixa de receber os preços e os alertas. Para usar de novo, conecte pelo QR code.">Remover</button>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    {{ ui.empty("Nenhum celular conectado.") }}
   {% endif %}
-</div>
-{% if phones %}
-  <ul class="device-list" hx-get="/mobile" hx-trigger="mobile-devices-changed from:body" hx-select="#aparelhos-lista" hx-target="this" hx-swap="outerHTML" id="aparelhos-lista">
-    {% for phone in phones %}
-      <li class="device">
-        <span class="nav-icon">{{ ui.icon("phone") }}</span>
-        <div class="device-info">
-          <h3>{{ phone.name }}</h3>
-          <p class="muted">Conectado em {{ phone.paired_at|localtime }} · último contato {{ phone.last_seen_at|localtime }}
-            · {{ "alertas ligados" if phone.push_subscription else "alertas desligados" }}</p>
-        </div>
-        <button type="button" class="btn btn-ghost btn-sm" hx-post="/mobile/devices/{{ phone.id }}/delete"
-                data-confirm-title="Remover {{ phone.name }}?" data-confirm-ok="Remover" data-confirm-tone="danger"
-                hx-confirm="Ele deixa de receber os preços e os alertas. Para usar de novo, conecte pelo QR code.">Remover</button>
-      </li>
-    {% endfor %}
-  </ul>
-{% else %}
-  <div id="aparelhos-lista" hx-get="/mobile" hx-trigger="mobile-devices-changed from:body" hx-select="#aparelhos-lista" hx-target="this" hx-swap="outerHTML">
-    {{ ui.empty("Nenhum celular conectado.") }}</div>
-{% endif %}
+</section>
 {% endblock %}

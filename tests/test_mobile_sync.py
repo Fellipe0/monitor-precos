@@ -8,7 +8,7 @@ from mobile_relay import FakeRelay, Phone, wait_for
 
 from app import db
 from app.config import settings
-from app.mobile import devices, sync
+from app.mobile import crypto, devices, sync
 from helpers import make_offer, make_product
 
 
@@ -185,3 +185,64 @@ async def _direct(phone: Phone, request: dict) -> dict:
         return await asyncio.wait_for(done, 30)
     finally:
         await pc.close()
+
+
+def _product(n: int, history: int, offers: int) -> dict:
+    return {
+        "id": n,
+        "title": f"Produto {n} " + "nome comprido " * 5,
+        "offers": [
+            {"store": f"L{i}", "price": f"{i}.00", "url": f"https://l{i}/{n}"}
+            for i in range(offers)
+        ],
+        "history": [
+            {"d": f"2026-11-{d:02d}", "avg": f"{n}{d}.00", "low": "1.00"} for d in range(history)
+        ],
+    }
+
+
+def test_small_list_goes_whole_to_the_mailbox():
+    data = {"generated_at": 1, "products": [_product(1, 30, 3)]}
+
+    assert sync.mailbox_payload(data) == {"t": "snapshot", "data": data}
+
+
+def test_list_too_big_for_relays_goes_without_history_then_with_fewer_offers(monkeypatch):
+    data = {"generated_at": 1, "products": [_product(n, 30, 10) for n in range(40)]}
+
+    no_history_data = {**data, "products": [{**p, "history": []} for p in data["products"]]}
+    no_history_size = len(
+        crypto.encrypt(b"\0" * 32, {"t": "snapshot", "data": no_history_data, "partial": True})
+    )
+    monkeypatch.setattr(sync, "MAILBOX_LIMIT", no_history_size - 1)
+    slim = sync.mailbox_payload(data)
+    assert slim["partial"] is True
+    assert all(p["history"] == [] for p in slim["data"]["products"])
+    assert all(len(p["offers"]) <= 3 for p in slim["data"]["products"])
+
+    whole = len(crypto.encrypt(b"\0" * 32, {"t": "snapshot", "data": data}))
+    monkeypatch.setattr(sync, "MAILBOX_LIMIT", whole - 1)
+    no_history = sync.mailbox_payload(data)
+    assert all(p["history"] == [] for p in no_history["data"]["products"])
+    assert len(no_history["data"]["products"][0]["offers"]) == 10
+
+
+def test_garbage_from_a_relay_is_ignored():
+    received = []
+
+    async def on_event(event):
+        received.append(event)
+
+    relays = sync.Relays([], on_event)
+    good = crypto.sign_event(crypto.Keys(), 1, [], "x")
+
+    async def feed():
+        await relays._handle("r", "não é json")
+        await relays._handle("r", json.dumps(["EVENT", "pm", {**good, "sig": "00" * 64}]))
+        await relays._handle("r", json.dumps(["EVENT", "pm", good]))
+        await relays._handle("r", json.dumps(["EVENT", "pm", good]))  # repetido de outro relay
+        await relays._handle("r", json.dumps(["OK", "id", False, "bloqueado"]))
+
+    asyncio.run(feed())
+
+    assert received == [good]

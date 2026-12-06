@@ -1,0 +1,204 @@
+// O app do celular: telas, leitura do QR code, alertas e o ritmo da sincronização.
+
+import jsQR from "jsqr";
+import * as crypto from "./crypto.js";
+import { status } from "./status.js";
+import { Store, Sync, parsePairing } from "./sync.js";
+import * as views from "./views.js";
+
+const VERSION = globalThis.__APP_VERSION__ || "dev";
+const DIRECT_RETRY_MS = 60_000;
+const REFRESH_MS = 60_000;
+
+const $ = (id) => document.getElementById(id);
+const store = new Store();
+let sync = null;
+let scanning = null;
+
+const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+const standalone = () =>
+  matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const deviceName = () =>
+  ios ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android" : "Navegador";
+const pushSupported = () => "PushManager" in window && "Notification" in window && !!navigator.serviceWorker;
+const alertsOn = () => pushSupported() && Notification.permission === "granted" && !!store.pairing?.push;
+
+// ------------------------------------------------------------------ telas
+
+function render() {
+  const pairing = store.pairing;
+  const main = $("main");
+  const bar = $("status-bar");
+  if (!pairing) {
+    bar.innerHTML = "";
+    main.innerHTML = views.pairingScreen({ ios, standalone: standalone(), error: render.error });
+    $("scan").onclick = scanQr;
+    $("paste").onclick = () => pair($("link").value);
+    return;
+  }
+  document.body.dataset.link = sync?.direct ? "direct" : "relay";
+  bar.innerHTML = views.statusBar(status(sync ? sync.state() : { snapshot: store.snapshot, online: navigator.onLine }));
+  const route = location.hash;
+  const snapshot = store.snapshot;
+  if (route.startsWith("#/p/")) {
+    const id = Number(route.slice(4));
+    main.innerHTML = views.productScreen(snapshot?.products.find((p) => p.id === id));
+  } else if (route === "#/settings") {
+    main.innerHTML = views.settingsScreen({ pairedAt: pairing.pairedAt, alerts: alertsOn(), version: VERSION });
+    $("unpair").onclick = unpair;
+  } else {
+    main.innerHTML = views.listScreen(snapshot, {
+      alertsBanner: pushSupported() && !alertsOn() && Notification.permission !== "denied",
+    });
+  }
+  const enable = $("enable-alerts");
+  if (enable) enable.onclick = enableAlerts;
+}
+
+// ------------------------------------------------------------------ pareamento
+
+async function scanQr() {
+  render.error = null;
+  // Pedido aqui, no toque: o iPhone só pergunta das notificações em resposta a um toque.
+  if (pushSupported() && Notification.permission === "default") {
+    try { await Notification.requestPermission(); } catch { /* segue sem alertas */ }
+  }
+  const box = $("scanner");
+  const video = $("video");
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+  } catch {
+    render.error = "Não consegui abrir a câmera. Permita o acesso à câmera ou cole o link.";
+    render();
+    return;
+  }
+  box.hidden = false;
+  video.srcObject = stream;
+  await video.play();
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const stop = () => {
+    scanning = null;
+    stream.getTracks().forEach((t) => t.stop());
+    box.hidden = true;
+  };
+  $("scan-cancel").onclick = stop;
+  scanning = () => {
+    if (!scanning) return;
+    if (video.videoWidth) {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      ctx.drawImage(video, 0, 0);
+      const code = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
+      if (code && parsePairing(code.data)) {
+        stop();
+        pair(code.data);
+        return;
+      }
+    }
+    requestAnimationFrame(scanning);
+  };
+  scanning();
+}
+
+async function subscribePush(vapid) {
+  if (!pushSupported() || Notification.permission !== "granted") return null;
+  const reg = await navigator.serviceWorker.ready;
+  const existing = await reg.pushManager.getSubscription();
+  const sub = existing || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: crypto.unb64url(vapid) }));
+  return sub.toJSON();
+}
+
+async function pair(text) {
+  const data = parsePairing(text);
+  if (!data) {
+    render.error = "Esse código não é do Price Monitor. Gere um novo no PC, em Celular.";
+    render();
+    return;
+  }
+  let push = null;
+  try { push = await subscribePush(data.vapid); } catch { /* alertas ficam para depois */ }
+  store.forget();
+  store.pairing = { ...data, me: crypto.newPrivateKey(), push, pairedAt: Date.now() / 1000 };
+  history.replaceState(null, "", location.pathname + "#/");
+  await startSync();
+  await sendHello();
+}
+
+async function sendHello() {
+  const p = store.pairing;
+  // O relay pode demorar a conectar: tenta até alguém receber.
+  for (let i = 0; i < 20 && sync; i++) {
+    if ((await sync.hello(deviceName(), p.push)) > 0) return;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
+
+async function enableAlerts() {
+  try {
+    if (Notification.permission === "default") await Notification.requestPermission();
+    const push = await subscribePush(store.pairing.vapid);
+    if (!push) {
+      alert(ios && !standalone()
+        ? "No iPhone, os alertas só funcionam com o app adicionado à Tela de Início."
+        : "As notificações estão bloqueadas. Libere nas configurações do navegador.");
+      return;
+    }
+    store.pairing = { ...store.pairing, push };
+    await sendHello();
+  } catch {
+    alert("Não consegui ativar os alertas neste celular.");
+  }
+  render();
+}
+
+function unpair() {
+  if (!confirm("Desconectar este celular do PC? A lista salva aqui é apagada.")) return;
+  sync?.stop();
+  sync = null;
+  store.forget();
+  location.hash = "#/";
+  render();
+}
+
+// ------------------------------------------------------------------ sincronização
+
+async function startSync() {
+  sync?.stop();
+  sync = new Sync({ pairing: store.pairing, store, onChange: render });
+  await sync.start();
+  render();
+  sync.connectDirect().then(render);
+}
+
+function tick() {
+  if (!sync || document.hidden) return;
+  if (sync.direct) sync.refreshDirect();
+  else sync.connectDirect().then(render);
+}
+
+export async function boot() {
+  if (navigator.serviceWorker) navigator.serviceWorker.register("sw.js").catch(() => {});
+  // Câmera do Android abrindo o link do QR code direto no navegador.
+  if (location.hash.startsWith("#p=")) {
+    const link = location.href;
+    history.replaceState(null, "", location.pathname + "#/");
+    await pair(link);
+  } else if (store.pairing) {
+    await startSync();
+  }
+  render();
+  addEventListener("hashchange", render);
+  addEventListener("online", render);
+  addEventListener("offline", render);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) tick();
+    render();
+  });
+  setInterval(render, 30_000);
+  setInterval(tick, Math.min(DIRECT_RETRY_MS, REFRESH_MS));
+  navigator.serviceWorker?.addEventListener("message", (e) => {
+    if (e.data?.open) location.hash = `#/p/${e.data.open}`;
+  });
+}

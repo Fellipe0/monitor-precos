@@ -3,7 +3,7 @@
     <div class="qr">{{ url|qr|safe }}</div>
     <p class="muted">Esperando o celular ler o código… Ele vale por 15 minutos e serve para um celular só.</p>
     <details><summary>Não consegue ler? Copie o link</summary>
-      <input class="input" readonly value="{{ url }}" onclick="this.select()"></details>
+      <input type="text" class="input" readonly value="{{ url }}" onclick="this.select()"></details>
   </div>
 {% elif state == "done" %}
   <div class="pairing pairing-done" role="status">

@@ -193,3 +193,16 @@ def test_pairing_link_in_page_opens_the_phone_app(client, service, monkeypatch, 
 
     assert "https://exemplo.github.io/app/#p=" in text
     assert _link_data(text)["pc"] == devices.identity(session).keys.public
+
+
+def test_list_refreshed_after_pairing_includes_the_phone_count(client, service, session):
+    from selectolax.lexbor import LexborHTMLParser
+
+    _pair_phone(session, "iPhone")
+
+    page = LexborHTMLParser(client.get("/mobile").text)
+    section = page.css_first("[hx-trigger='mobile-devices-changed from:body']")
+
+    assert section.attributes["hx-select"] == f"#{section.attributes['id']}"
+    assert section.css_first(".count").text().strip() == "1"
+    assert "iPhone" in section.css_first(".device-list").text()
