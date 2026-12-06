@@ -159,6 +159,11 @@ com oferta nela. O alerta vale para qualquer loja fora da lista negra.
 módulo em `app/sources/stores/` (hoje: `amazon`). O seed mantém o `adapter` das 5 lojas igual ao
 código a cada subida e nunca mexe em `enabled`.
 
+Celular: `mobile_identity` (uma linha: chave Nostr do PC e chave VAPID dos alertas, criadas no
+primeiro uso) e `mobile_devices` (um por QR code de pareamento: nome, segredo próprio, chave
+pública do celular, assinatura de push, `expires_at` do QR, `paired_at`, `last_seen_at`). Um QR
+que não foi lido em 15 minutos vence e a linha é apagada.
+
 Fora do banco, em `data/`: `scheduler_state.json` (última verificação geral e última
 redescoberta) e `ml_token.json` (refresh token atual do Mercado Livre).
 
@@ -357,6 +362,41 @@ o app aberto (sobe e para com o servidor).
   `check_all` em 1 minuto; se a última redescoberta tem mais de 7 dias, roda em 5 minutos. Na
   primeira subida a semana só começa a contar (o cadastro já buscou ofertas).
 
+## App do celular
+
+PWA em `mobile/` (JavaScript puro, empacotado com esbuild), publicado no GitHub Pages pelo
+workflow `mobile-pages.yml` (<https://fellipe0.github.io/monitor-precos/>, `MOBILE_APP_URL`).
+Não tem servidor do projeto nem conta: cada PC é o servidor dos próprios celulares.
+
+- **Pareamento.** **Conectar celular** cria um `mobile_devices` com um segredo de 32 bytes e
+  mostra `MOBILE_APP_URL#p=<base64url de {v, pc, k, r, vapid}>`: chave pública do PC, segredo,
+  relays e chave VAPID. O que vem depois do `#` não sai do celular. O app lê o QR (jsQR na câmera,
+  ou a câmera do sistema abrindo o link), cria a própria chave e publica um "olá" assinado e
+  cifrado. O PC aceita o primeiro olá dentro dos 15 minutos; depois disso, só da mesma chave.
+- **Transporte.** Eventos Nostr (NIP-01) nos relays de `MOBILE_RELAYS`. Conteúdo sempre em
+  AES-256-GCM com o segredo do celular, sobre zlib. A tag `d` de cada caixa é um hash do segredo,
+  então quem lê o relay não sabe o que é nem de quem é.
+  - kind 30078 (substituível): `snapshot` (a lista, até 60 kB; acima disso vai sem histórico e
+    depois com até 3 lojas por produto), `beat` (sinal de vida a cada 5 min) e `hello`.
+  - kind 21059 (efêmero): oferta e resposta WebRTC.
+- **Conexão direta.** O celular manda a oferta WebRTC; o PC responde com aiortc (STUN de
+  `MOBILE_STUN_SERVERS`). Pelo canal de dados vem a lista inteira, com histórico, em pedaços de
+  16 000 caracteres. Sem conexão direta (NAT simétrico, por exemplo), vale a caixa postal.
+- **Ritmo** (`app/mobile/sync.py`, thread com loop asyncio próprio): o PC confere o banco a
+  cada 60 s e republica a lista quando ela muda (ou a cada 6 h). Só roda se houver celular
+  pareado ou QR esperando leitura.
+- **PC desligado.** O celular considera o PC ligado se o último sinal de vida tem menos de 12
+  minutos. Fora disso, mostra a lista salva (localStorage) com o aviso de que os preços não estão
+  sendo atualizados. Sem internet, o service worker abre o app do cache.
+- **Alertas.** Junto com a notificação do PC, `alerts.notify_phones` manda Web Push (VAPID,
+  aes128gcm) para cada celular com assinatura. Resposta 404/410 apaga a assinatura. No iPhone,
+  push só funciona com o app na Tela de Início (iOS 16.4+).
+- **Teste do pacote.** `GET /mobile/selftest` confere criptografia, QR code, push e WebRTC no
+  app instalado; o `smoke_test.sh` da release chama.
+- **Testes.** `tests/test_mobile_*.py` (relay Nostr falso em 127.0.0.1), `mobile/test/` (vitest,
+  com os mesmos vetores de `tests/fixtures/mobile/vectors.json`) e `mobile/e2e/run.mjs`: o app do
+  PC de verdade, um relay local e o celular no Chromium com uma câmera falsa mostrando o QR code.
+
 ## Segurança
 
 - O servidor nativo só sobe com `APP_HOST` = `127.0.0.1`/`localhost`.
@@ -366,3 +406,7 @@ o app aberto (sobe e para com o servidor).
 - Chaves no `.env`, fora do Git; o repositório tem `.env.example`. As chaves da SerpApi ficam
   no banco local (`data/`, fora do Git); a tela mostra só os 4 últimos caracteres.
 - Links externos abrem com `rel="noopener noreferrer"`; links de ofertas só `http`/`https`.
+- Celular: o PC continua sem porta aberta para fora; tudo sai por conexões que ele abre (relays,
+  WebRTC). Cada celular tem o próprio segredo; remover o celular na tela **Celular** apaga o
+  segredo e ele para de receber. O app do celular só lê e escapa todo texto vindo das lojas; a
+  CSP do PWA só deixa conectar em `wss:` (e no relay local do teste).

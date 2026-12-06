@@ -1,0 +1,75 @@
+"""O app do PC de verdade (FastAPI + sincronização) para o teste de ponta a ponta.
+
+Banco novo numa pasta temporária, com dois produtos, e o celular falando com um relay local.
+Uso: python e2e/pc.py <pasta> <porta> <relay ws://...> <url do app do celular>
+"""
+
+import json
+import sys
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+folder, port, relay, app_url = Path(sys.argv[1]), int(sys.argv[2]), sys.argv[3], sys.argv[4]
+folder.mkdir(parents=True, exist_ok=True)
+
+from app.config import settings  # noqa: E402
+
+settings.data_dir = folder
+settings.database_url = f"sqlite:///{(folder / 'monitor.db').as_posix()}"
+settings.mobile_relays = [relay]
+settings.mobile_app_url = app_url
+settings.mobile_stun_servers = []
+settings.app_port = port
+
+from app import db  # noqa: E402
+
+db.engine = db.make_engine(settings.database_url)
+
+from alembic import command  # noqa: E402
+from sqlmodel import select  # noqa: E402
+
+from app.models import (  # noqa: E402
+    MatchStatus,
+    Offer,
+    PriceSnapshot,
+    Product,
+    SerpApiKey,
+    Store,
+)
+
+command.upgrade(db.alembic_config(), "head")
+now = datetime.now(UTC)
+# O agendador acha que acabou de verificar: nada de buscar preços na internet durante o teste.
+(folder / "scheduler_state.json").write_text(
+    json.dumps({"check_all": now.isoformat(), "weekly_rediscovery": now.isoformat()})
+)
+with db.new_session() as session:
+    db.seed_stores(session)
+    session.add(SerpApiKey(key="e2e-sem-uso"))  # sem chave o app abre a janela que pede uma
+    stores = {s.slug: s.id for s in session.exec(select(Store)).all()}
+    for title, ref, prices in [
+        ("Lava-louças 14 serviços", "3599.00", {"kabum": "3299.00", "amazon": "3450.00"}),
+        ("Cooktop de indução 4 bocas", "1850.00", {"kabum": "1899.90"}),
+    ]:
+        product = Product(title=title, source_url="https://www.kabum.com.br/p/1",
+                          reference_price=Decimal(ref))  # fmt: skip
+        session.add(product)
+        session.commit()
+        for slug, price in prices.items():
+            offer = Offer(product_id=product.id, store_id=stores[slug],
+                          url=f"https://www.{slug}.com.br/{product.id}", title=title,
+                          match_status=MatchStatus.confirmed, last_price=Decimal(price),
+                          last_checked_at=now)  # fmt: skip
+            session.add(offer)
+            session.commit()
+            for days in (3, 2, 1, 0):
+                session.add(PriceSnapshot(offer_id=offer.id, price_cash=Decimal(price),
+                                          captured_at=now - timedelta(days=days)))  # fmt: skip
+            session.commit()
+
+import uvicorn  # noqa: E402
+
+from app.main import app  # noqa: E402
+
+uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")

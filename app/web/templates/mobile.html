@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% import "partials/ui.html" as ui with context %}
+{% block title %}Celular · Price Monitor{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Celular</h1>
+    <p>Veja a lista e os preços no Android ou no iPhone, inclusive fora de casa, e receba os
+      alertas de preço baixo. O celular conversa direto com este PC, com tudo criptografado.
+      Com o PC desligado ou o app fechado, ele mostra a última sincronização e avisa que os
+      preços não estão sendo atualizados.</p>
+  </div>
+</header>
+
+<section class="mobile-steps">
+  <article class="mobile-step">
+    <h2><span class="step-n">1</span> Instale o app no celular</h2>
+    <div class="qr" aria-hidden="true">{{ app_url|qr|safe }}</div>
+    <p>Aponte a câmera do celular para o código ou abra <a href="{{ app_url }}" target="_blank" rel="noopener">{{ app_url }}</a>.</p>
+    <ul class="hint-list">
+      <li><b>iPhone:</b> no Safari, toque em Compartilhar e em <b>Adicionar à Tela de Início</b>. Abra o app pelo ícone.</li>
+      <li><b>Android:</b> no Chrome, toque em <b>Instalar app</b> (ou no menu ⋮, <b>Adicionar à tela inicial</b>).</li>
+    </ul>
+  </article>
+
+  <article class="mobile-step">
+    <h2><span class="step-n">2</span> Conecte</h2>
+    <p>No app do celular, toque em <b>Ler QR code</b> e aponte para o código que aparece aqui.</p>
+    <div id="pairing">
+      <button type="button" class="btn btn-primary" hx-post="/mobile/pair" hx-target="#pairing">Conectar celular</button>
+    </div>
+  </article>
+</section>
+
+<section id="aparelhos" class="devices-link" hx-get="/mobile" hx-trigger="mobile-devices-changed from:body" hx-select="#aparelhos" hx-target="this" hx-swap="outerHTML">
+  <a href="/devices" class="btn btn-ghost">{{ ui.icon("devices") }} Ver aparelhos conectados <span class="count">{{ phones|length }}</span></a>
+</section>
+{% endblock %}

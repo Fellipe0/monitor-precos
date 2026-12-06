@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # CI: abre o app empacotado e confere que ele sobe de verdade: banco migrado, /health ok, página
-# inicial, Chromium baixado e janela ainda aberta no fim. Depois fecha o app.
+# inicial, tela Celular (com o que o app do celular precisa), Chromium baixado e janela ainda
+# aberta no fim. Depois fecha o app.
 #   bash packaging/smoke_test.sh <executável> <pasta de dados do app>
 set -uo pipefail
 APP="$1"
@@ -28,6 +29,11 @@ health="$(curl -fsS "$URL/health")" || fail "/health não respondeu"
 grep -q '"status":"ok"' <<<"$health" || fail "/health não respondeu ok"
 home="$(curl -fsS "$URL/")" || fail "página inicial não respondeu"
 grep -q "Price Monitor" <<<"$home" || fail "página inicial não abriu"
+# Celular: criptografia, QR code, notificação e conexão direta (bibliotecas nativas no pacote).
+mobile="$(curl -fsS "$URL/mobile/selftest")" || fail "/mobile/selftest não respondeu"
+grep -q '"ok":true' <<<"$mobile" || fail "app do celular sem o que precisa: $mobile"
+page="$(curl -fsS "$URL/mobile")" || fail "tela Celular não abriu"
+grep -q "<svg" <<<"$page" || fail "tela Celular sem QR code"
 
 for _ in $(seq 300); do
   grep -q "Chromium pronto" "$LOG" 2>/dev/null && break
@@ -36,4 +42,4 @@ for _ in $(seq 300); do
 done
 grep -q "Chromium pronto" "$LOG" || fail "Chromium não foi baixado"
 kill -0 $PID 2>/dev/null || fail "a janela fechou"
-echo "OK: app abriu, respondeu e baixou o Chromium"
+echo "OK: app abriu, respondeu, passou no teste do celular e baixou o Chromium"

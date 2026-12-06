@@ -1,0 +1,33 @@
+{
+  "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "nonce": "ZGVmZ2hpamtsbW5v",
+  "private_key": "1111111111111111111111111111111111111111111111111111111111111111",
+  "payload": {
+    "t": "snapshot",
+    "texto": "Lava-louças R$ 3.299,00",
+    "n": [
+      1,
+      2.5,
+      null
+    ]
+  },
+  "event": {
+    "id": "fb945662a2de33e8f90b071916f136af86ec03e7c328e6c1d42e03a70542013a",
+    "pubkey": "4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa",
+    "created_at": 1796576947,
+    "kind": 30078,
+    "tags": [
+      [
+        "d",
+        "pm-64953fe42fb60aee838cf1f62173cc2f"
+      ]
+    ],
+    "content": "ZGVmZ2hpamtsbW5vMMF1MFO45MwUrBTE8qui0hMQVyDCwdu7oNtVbG2GT65wfoZUVgo_ntrlUztUatIkAgLCDThSQb0f2PWT9Gu9Y5FmP5swr__TiW_CzgTZZNQKbzHYVgkEKg3beTLwRQ",
+    "sig": "8f32482e0beaab2abaaccbcf1bd19c4f5dd2a3571341aa00de55e06271d54001ae0c865044001d9cc9a7368275057b071067c7c37da1d59aa1fd27ce93d810a4"
+  },
+  "tags": {
+    "snapshot": "pm-64953fe42fb60aee838cf1f62173cc2f",
+    "hello": "pm-14796d62a2f701927ba8be0ec7c19a7f",
+    "beat": "pm-67de35654fd379bc15ad22d8254dd2f9"
+  }
+}

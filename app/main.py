@@ -16,7 +16,10 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import __version__, db, scheduler
 from app.config import LOCAL_HOSTS, settings, setup_logging
+from app.mobile import devices as mobile_devices
+from app.mobile import sync as mobile_sync
 from app.sources import serpapi_shopping
+from app.web import mobile as mobile_web
 from app.web.routes import router, templates
 
 log = logging.getLogger(__name__)
@@ -42,7 +45,13 @@ async def lifespan(_app: FastAPI):
     scheduler.start()
     # Contador da SerpApi com o uso real já ao abrir (em segundo plano: sem rede não atrasa).
     threading.Thread(target=_sync_serpapi_usage, daemon=True).start()
+    # Celular: só liga a sincronização se já tem celular pareado (ou quando pedirem um QR code).
+    with db.new_session() as session:
+        has_phones = bool(mobile_devices.paired(session))
+    if has_phones:
+        mobile_sync.service.start()
     yield
+    mobile_sync.service.stop()
     scheduler.shutdown()
 
 
@@ -51,6 +60,7 @@ app = FastAPI(title="Price Monitor", version=__version__, lifespan=lifespan)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(LOCAL_HOSTS))
 app.mount("/static", StaticFiles(directory=WEB / "static"), name="static")
 app.include_router(router)
+app.include_router(mobile_web.router)
 
 
 @app.middleware("http")

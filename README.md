@@ -10,6 +10,8 @@ própria, no seu navegador, e marca o produto como **comprado**.
 - Roda só no seu PC: não tem login, não tem nuvem e só aceita conexões do próprio computador.
 - É um app com janela própria (atalho "Price Monitor" no menu Iniciar). O monitor funciona
   **só enquanto o app está aberto**: fechar a janela para as verificações e os alertas.
+- Tem app de celular (Android e iPhone) para ver a lista e os preços fora de casa e receber os
+  alertas: você lê um QR code da tela do PC e pronto. Sem conta e sem servidor nosso.
 
 Detalhes de funcionamento, regras e decisões técnicas: [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
 
@@ -49,6 +51,25 @@ comparar lojas do mesmo jeito.
 - **Lojas.** Lojas liberadas e bloqueadas. Uma loja bloqueada deixa de ser consultada, some de
   todos os produtos e sai do valor médio.
 - **Lixeira.** Produtos removidos. Dá para restaurar; depois de 30 dias são apagados de vez.
+- **Celular.** QR code para instalar o app do celular e botão **Conectar celular** (mostra o QR
+  code do pareamento, válido por 15 minutos).
+- **Aparelhos.** Um card por celular conectado (desde quando, último contato, alertas ligados ou
+  não) com o botão **Remover**, e o estado da conexão com os relays.
+
+### App do celular
+
+1. No celular, leia o primeiro QR code da tela **Celular** (ou abra
+   <https://fellipe0.github.io/monitor-precos/>). No iPhone, toque em Compartilhar e em
+   **Adicionar à Tela de Início** e abra pelo ícone; no Android, **Instalar app**.
+2. No app do celular, toque em **Ler QR code** e aponte para o código de **Conectar celular**.
+3. A lista chega em segundos. Tocar num produto abre as lojas, o botão **Abrir loja** e o
+   gráfico dos últimos 30 dias.
+
+O celular só lê: não altera nada no PC. Com o PC desligado ou o app fechado, ele mostra a lista
+da última sincronização e avisa em cima que os preços não estão sendo atualizados. Os alertas
+de preço baixo chegam no celular como notificação (no iPhone, só com o app na Tela de Início).
+Funciona fora de casa, no 4G: o PC fala com o celular direto (WebRTC) quando dá, e deixa a lista
+cifrada numa caixa postal em relays Nostr públicos para quando não dá.
 
 O menu mostra quantos produtos estão sendo monitorados, as lojas bloqueadas, os itens na
 lixeira, se a SerpApi está ligada (tag verde "API ligada" ou vermelha "API desligada"), as
@@ -292,6 +313,15 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
+App do celular (precisa do Node 22):
+
+```powershell
+cd mobile
+npm ci
+npm test                    # testes de unidade (vitest)
+npm run build; npm run e2e  # PC de verdade + relay local + celular no Chromium lendo o QR code
+```
+
 No Docker: `docker compose run --rm app uv run pytest`. No GitHub, o workflow **Testes** roda
 tudo isso em Linux e Windows a cada push e pull request.
 
@@ -325,7 +355,10 @@ app/
                  history (gráfico e tabelas), products (lista, vagas, lixeira)
   sources/       fetcher, generic_jsonld, serpapi_shopping, mercadolivre,
                  stores/ (amazon, google_shopping)
-  web/           routes.py, templates/ (Jinja2 + HTMX), static/ (app.css, htmx.min.js)
+  mobile/        celular: crypto, devices (pareamento), snapshot (a lista), sync (relays e
+                 WebRTC), push (Web Push), alerts, selftest
+  web/           routes.py, mobile.py, templates/ (Jinja2 + HTMX), static/ (app.css, htmx.min.js)
+mobile/          app do celular (PWA, JavaScript): src/, public/, test/ (vitest), e2e/
 migrations/      Alembic
 scripts/         install.ps1, uninstall.ps1, run.bat, seed_stores.py, refresh_fixtures.py
 packaging/       PyInstaller (price_monitor.spec) e os instaladores: windows.iss,
@@ -338,7 +371,9 @@ docs/            ARQUITETURA.md
 
 Python 3.12 e uv · FastAPI e Uvicorn · Jinja2 e HTMX, sem CDN · SQLite, SQLModel e Alembic ·
 httpx, extruct e selectolax para ler as páginas, com Playwright como plano B · APScheduler ·
-pywebview (WebView2) · win11toast · rapidfuzz · pytest e ruff.
+pywebview (WebView2) · win11toast · rapidfuzz · pytest e ruff. Celular: aiortc (WebRTC),
+coincurve (Nostr), pywebpush, segno (QR code) e websockets no PC; PWA em JavaScript puro com
+@noble/curves, jsQR, esbuild e vitest.
 
 ## Licença
 

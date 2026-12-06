@@ -1,0 +1,19 @@
+{% if state == "waiting" %}
+  <div class="pairing" hx-get="/mobile/pair/{{ device.id }}" hx-trigger="every 2s" hx-swap="outerHTML" hx-target="#pairing">
+    <div class="qr">{{ url|qr|safe }}</div>
+    <p class="muted">Esperando o celular ler o código… Ele vale por 15 minutos e serve para um celular só.</p>
+    <details><summary>Não consegue ler? Copie o link</summary>
+      <input type="text" class="input" readonly value="{{ url }}" onclick="this.select()"></details>
+  </div>
+{% elif state == "done" %}
+  <div class="pairing pairing-done" role="status">
+    <p><b>{{ device.name }}</b> conectado. Os preços já estão indo para ele.
+      <a href="/devices">Ver aparelhos</a></p>
+    <button type="button" class="btn btn-ghost" hx-post="/mobile/pair" hx-target="#pairing">Conectar outro celular</button>
+  </div>
+{% else %}
+  <div class="pairing" role="status">
+    <p>O código venceu. Gere um novo para conectar.</p>
+    <button type="button" class="btn btn-primary" hx-post="/mobile/pair" hx-target="#pairing">Conectar celular</button>
+  </div>
+{% endif %}

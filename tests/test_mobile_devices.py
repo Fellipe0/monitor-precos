@@ -1,0 +1,148 @@
+import json
+from datetime import timedelta
+
+from sqlmodel import select
+
+from app.config import settings
+from app.mobile import crypto, devices
+from app.models import MobileDevice, utcnow
+
+
+def _pairing_data(url: str) -> dict:
+    return json.loads(crypto.unb64url(url.split("#p=")[1]))
+
+
+def _hello(device: MobileDevice, phone: crypto.Keys | None = None, **payload) -> dict:
+    """Evento que o app do celular publica depois de ler o QR code."""
+    phone = phone or crypto.Keys()
+    secret = crypto.unb64url(device.secret)
+    content = crypto.encrypt(secret, {"t": "hello", "name": "iPhone", "push": None, **payload})
+    tags = [["d", crypto.channel_tag(secret, "hello")]]
+    return crypto.sign_event(phone, devices.KIND_STORED, tags, content)
+
+
+def test_pc_identity_is_created_once_and_kept(session):
+    first = devices.identity(session)
+    again = devices.identity(session)
+
+    assert first.keys.public == again.keys.public
+    assert first.vapid_public == again.vapid_public
+    assert len(crypto.unb64url(first.vapid_public)) == 65  # ponto P-256 sem compressão
+
+
+def test_pairing_qr_carries_pc_key_device_secret_relays_and_alert_key(session, monkeypatch):
+    monkeypatch.setattr(settings, "mobile_app_url", "https://exemplo.github.io/app/")
+    monkeypatch.setattr(settings, "mobile_relays", ["wss://r1.example", "wss://r2.example"])
+
+    device, url = devices.start_pairing(session)
+
+    assert url.startswith("https://exemplo.github.io/app/#p=")
+    data = _pairing_data(url)
+    identity = devices.identity(session)
+    assert data["pc"] == identity.keys.public
+    assert data["k"] == device.secret
+    assert data["r"] == ["wss://r1.example", "wss://r2.example"]
+    assert data["vapid"] == identity.vapid_public
+    assert device.paired_at is None
+
+
+def test_each_pairing_gets_its_own_secret(session):
+    first, _ = devices.start_pairing(session)
+    second, _ = devices.start_pairing(session)
+
+    assert first.secret != second.secret
+
+
+def test_hello_from_the_qr_code_pairs_the_phone(session):
+    device, _ = devices.start_pairing(session)
+    phone = crypto.Keys()
+    push = {"endpoint": "https://push.example/abc", "keys": {"p256dh": "x", "auth": "y"}}
+
+    paired = devices.accept_hello(session, _hello(device, phone, name="Android", push=push))
+
+    assert paired.id == device.id
+    assert paired.pubkey == phone.public
+    assert paired.name == "Android"
+    assert json.loads(paired.push_subscription) == push
+    assert paired.paired_at is not None
+
+
+def test_hello_after_the_qr_code_expired_is_ignored(session):
+    device, _ = devices.start_pairing(session)
+    device.expires_at = utcnow() - timedelta(seconds=1)
+    session.add(device)
+    session.commit()
+
+    assert devices.accept_hello(session, _hello(device)) is None
+    assert session.get(MobileDevice, device.id).pubkey is None
+
+
+def test_hello_from_another_phone_with_a_leaked_secret_does_not_take_the_device(session):
+    device, _ = devices.start_pairing(session)
+    owner = crypto.Keys()
+    devices.accept_hello(session, _hello(device, owner))
+
+    assert devices.accept_hello(session, _hello(device, crypto.Keys())) is None
+    assert session.get(MobileDevice, device.id).pubkey == owner.public
+
+
+def test_paired_phone_can_update_its_alert_subscription(session):
+    device, _ = devices.start_pairing(session)
+    phone = crypto.Keys()
+    devices.accept_hello(session, _hello(device, phone))
+    push = {"endpoint": "https://push.example/novo", "keys": {"p256dh": "a", "auth": "b"}}
+
+    devices.accept_hello(session, _hello(device, phone, push=push))
+
+    assert json.loads(session.get(MobileDevice, device.id).push_subscription) == push
+
+
+def test_hello_with_bad_signature_or_wrong_key_is_ignored(session):
+    device, _ = devices.start_pairing(session)
+    stranger = MobileDevice(secret=crypto.b64url(b"z" * 32))
+
+    assert devices.accept_hello(session, {**_hello(device), "sig": "00" * 64}) is None
+    assert devices.accept_hello(session, _hello(stranger)) is None
+
+
+def test_removed_phone_is_forgotten(session):
+    device, _ = devices.start_pairing(session)
+    phone = crypto.Keys()
+    devices.accept_hello(session, _hello(device, phone))
+
+    devices.remove(session, device.id)
+
+    assert devices.paired(session) == []
+    assert devices.by_pubkey(session, phone.public) is None
+
+
+def test_paired_lists_only_finished_pairings(session):
+    pending, _ = devices.start_pairing(session)
+    done, _ = devices.start_pairing(session)
+    devices.accept_hello(session, _hello(done))
+
+    assert [d.id for d in devices.paired(session)] == [done.id]
+    assert pending.id in [d.id for d in devices.waiting(session)]
+
+
+def test_expired_unused_pairings_are_cleaned_up(session):
+    old, _ = devices.start_pairing(session)
+    old.expires_at = utcnow() - timedelta(hours=1)
+    session.add(old)
+    session.commit()
+    fresh, _ = devices.start_pairing(session)
+
+    devices.purge_expired(session)
+
+    ids = [d.id for d in session.exec(select(MobileDevice)).all()]
+    assert ids == [fresh.id]
+
+
+def test_seen_updates_last_contact(session):
+    device, _ = devices.start_pairing(session)
+    phone = crypto.Keys()
+    devices.accept_hello(session, _hello(device, phone))
+
+    devices.seen(session, phone.public)
+
+    assert session.get(MobileDevice, device.id).last_seen_at is not None
