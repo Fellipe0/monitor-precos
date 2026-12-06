@@ -1,11 +1,11 @@
 """Sincronização com o celular de ponta a ponta, por relays Nostr de mentira em 127.0.0.1."""
 
 import asyncio
+import contextlib
 import json
 
 import pytest
 from mobile_relay import FakeRelay, Phone, wait_for
-from sqlalchemy import create_engine
 from sqlmodel import SQLModel
 
 from app import db
@@ -16,13 +16,11 @@ from helpers import make_offer, make_product
 
 @pytest.fixture
 def engine(tmp_path, monkeypatch):
-    # A sincronização lê o banco na própria thread enquanto o teste escreve. O banco em memória
-    # dos outros testes é uma conexão só, e duas threads nela derrubam o Python no Windows
-    # (access violation). Aqui é um arquivo, com uma conexão por thread, como no app.
-    file_engine = create_engine(
-        f"sqlite:///{tmp_path / 'sync.db'}",
-        connect_args={"check_same_thread": False, "timeout": 30},
-    )
+    # A sincronização lê e grava o banco na própria thread enquanto o teste também usa. O banco
+    # em memória dos outros testes é uma conexão só, e duas threads nela derrubam o Python no
+    # Windows (access violation). Aqui é o mesmo banco do app: arquivo em WAL, uma conexão por
+    # thread, leitura sem travar gravação.
+    file_engine = db.make_engine(f"sqlite:///{tmp_path / 'sync.db'}")
     SQLModel.metadata.create_all(file_engine)
     monkeypatch.setattr(db, "engine", file_engine)
     yield file_engine
@@ -175,9 +173,20 @@ def test_status_tells_how_many_relays_are_connected(session, service, relay):
 
 async def _direct(phone: Phone, request: dict) -> dict:
     """O celular abre a conexão direta, pede a lista e junta os pedaços."""
-    from aiortc import RTCPeerConnection, RTCSessionDescription
+    from aiortc import RTCConfiguration, RTCPeerConnection
 
-    pc = RTCPeerConnection()
+    pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))  # sem STUN: tudo em 127.0.0.1
+    try:
+        return await asyncio.wait_for(_ask(pc, phone, request), 60)
+    finally:
+        # Fechar a conexão nunca segura o teste: se travar, o asyncio.run ficaria esperando.
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(pc.close(), 5)
+
+
+async def _ask(pc, phone: Phone, request: dict) -> dict:
+    from aiortc import RTCSessionDescription
+
     channel = pc.createDataChannel("pm")
     parts: dict[int, str] = {}
     done = asyncio.get_running_loop().create_future()
@@ -198,10 +207,7 @@ async def _direct(phone: Phone, request: dict) -> dict:
     await asyncio.to_thread(phone.signal, {"t": "offer", "sdp": pc.localDescription.sdp})
     answer = await asyncio.to_thread(wait_for, lambda: phone.answers())
     await pc.setRemoteDescription(RTCSessionDescription(answer[-1]["sdp"], "answer"))
-    try:
-        return await asyncio.wait_for(done, 30)
-    finally:
-        await pc.close()
+    return await done
 
 
 def _product(n: int, history: int, offers: int) -> dict:
