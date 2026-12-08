@@ -22,6 +22,11 @@ export function status(state, now = Date.now() / 1000) {
       text: `PC conectado · atualizado ${ago(Math.max(snapshot.generated_at, lastBeat || 0), now)}`,
     };
   }
+  // Logo depois de abrir (ou de voltar ao app) os relays ainda estão reconectando: o sinal de
+  // vida guardado chega em segundos. Antes disso, não dá para dizer que o PC está desligado.
+  if (snapshot && now - startedAt < GIVE_UP) {
+    return { tone: "off", text: "Procurando o PC…" };
+  }
   if (snapshot) {
     const since = Math.max(lastBeat || 0, snapshot.generated_at);
     return {

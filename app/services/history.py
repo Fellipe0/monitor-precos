@@ -163,15 +163,20 @@ def _extremes(
     }
 
 
+def best_offer(offers: list[Offer]) -> Offer | None:
+    """A loja mais barata hoje (preço por unidade): a linha azul do gráfico."""
+    return min((o for o in offers if o.last_price is not None),
+               key=lambda o: pricing.unit_price(o.title, o.last_price),
+               default=None)  # fmt: skip
+
+
 def build(session: Session, product: Product, store_id: int | None, period: str) -> dict:
     """Tudo que a seção de histórico mostra, já filtrado pelo período (e loja, na tabela)."""
     period = period if period in PERIODS else "all"
     since = _since(period)
     stores = {s.id: s for s in session.exec(select(Store)).all()}
     offers = pricing.valid_offers(session, product.id)
-    best = min((o for o in offers if o.last_price is not None),
-               key=lambda o: pricing.unit_price(o.title, o.last_price),
-               default=None)  # fmt: skip
+    best = best_offer(offers)
     days = [d for d in pricing.daily_history(session, product.id)
             if since is None or d.day >= since]  # fmt: skip
     site_offers = [o for o in offers if store_id is None or o.store_id == store_id]

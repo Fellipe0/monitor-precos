@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chart, esc, listScreen, pairingScreen, productScreen } from "../src/views.js";
+import { esc, listScreen, pairingScreen, productScreen } from "../src/views.js";
 
 const product = {
   id: 3,
@@ -16,8 +16,8 @@ const product = {
     { store: "Loja má", price: "2100.00", url: "javascript:alert(1)", deviation: "5.0", checked_at: null },
   ],
   history: [
-    { d: "2026-12-01", avg: "2000.00", low: "1950.00" },
-    { d: "2026-12-02", avg: "1990.00", low: "1899.90" },
+    { d: "2026-12-01", avg: "2000.00", best: "1950.00" },
+    { d: "2026-12-02", avg: "1990.00", best: "1899.90" },
   ],
 };
 
@@ -48,6 +48,24 @@ describe("página do produto", () => {
     expect(html).toContain("<svg");
   });
 
+  it("gráfico com os períodos do PC; Tudo vem marcado", () => {
+    const html = productScreen({ ...product, chart_store: "Kabum" }, 1_800_000_000);
+    expect(html).toContain('data-period="7"');
+    expect(html).toMatch(/class="period on" data-period="all"/);
+    expect(html).toMatch(/Kabum.*mais barata hoje/s);
+  });
+
+  it("período de 7 dias deixa de fora os dias antigos", () => {
+    const now = Date.parse("2026-12-08T12:00:00Z") / 1000;
+    const history = [
+      { d: "2026-11-01", avg: "2000.00", best: "1000.00" },
+      { d: "2026-12-07", avg: "2000.00", best: "1950.00" },
+      { d: "2026-12-08", avg: "1990.00", best: "1899.90" },
+    ];
+    expect(productScreen({ ...product, history }, now, "all")).toContain("R$ 1.000");
+    expect(productScreen({ ...product, history }, now, "7")).not.toContain("R$ 1.000");
+  });
+
   it("link que não é http(s) não vira botão", () => {
     expect(productScreen(product)).not.toContain("javascript:");
   });
@@ -65,11 +83,7 @@ describe("pareamento", () => {
   });
 });
 
-describe("gráfico e escape", () => {
-  it("precisa de 2 dias ou mais", () => {
-    expect(chart([{ d: "x", avg: "1", low: "1" }])).not.toContain("<svg");
-  });
-
+describe("escape", () => {
   it("escapa HTML", () => {
     expect(esc(`<a href="x">'&`)).toBe("&lt;a href=&quot;x&quot;&gt;&#39;&amp;");
   });

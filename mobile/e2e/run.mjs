@@ -136,6 +136,12 @@ async function main() {
   check((await phone.locator(".offers li").count()) === 2, "produto mostra as duas lojas");
   check((await phone.getByRole("link", { name: "Abrir loja" }).count()) === 1, "botão Abrir loja");
   check((await phone.locator(".chart svg").count()) === 1, "gráfico do histórico");
+  check((await phone.locator(".chart .line-best").count()) === 1 && (await phone.locator(".chart .line-avg").count()) === 1,
+    "gráfico com as duas linhas do PC (loja mais barata hoje e valor médio)");
+  await phone.getByRole("button", { name: "7 dias" }).click();
+  check(/class="period on" data-period="7"/.test(await phone.locator(".periods").innerHTML()), "período 7 dias escolhido");
+  await phone.locator(".chart svg").click();
+  check(await phone.locator(".chart-tip").isVisible(), "toque no gráfico mostra o dia");
   await phone.screenshot({ path: join(work, "produto.png"), fullPage: true });
   await pcPage.goto("/mobile");
   await pcPage.screenshot({ path: join(work, "pc-celular.png"), fullPage: true });
@@ -160,7 +166,10 @@ async function main() {
   await new Promise((r) => setTimeout(r, 1500));
   await phone.clock.setFixedTime(new Date(Date.now() + 20 * 60 * 1000));
   await phone.reload();
-  await phone.locator(".status.warn").waitFor({ timeout: 20000 });
+  check(/Procurando o PC/.test(await phone.locator(".status").innerText()), "ao abrir, procura o PC antes de acusar desligado");
+  // 40 segundos depois, sem nenhum sinal do PC: aí sim o aviso.
+  await phone.clock.setFixedTime(new Date(Date.now() + 20 * 60 * 1000 + 40 * 1000));
+  await phone.locator(".status.warn").waitFor({ timeout: 45000 });
   const warn = await phone.locator(".status").innerText();
   check(/PC desligado ou app fechado/.test(warn) && /não estão sendo atualizados/.test(warn), `aviso com o PC desligado: "${warn}"`);
   check((await phone.locator(".product").count()) === 2, "lista da última sincronização continua visível");

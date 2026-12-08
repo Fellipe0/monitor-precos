@@ -3,6 +3,7 @@
 import jsQR from "jsqr";
 import * as crypto from "./crypto.js";
 import { status } from "./status.js";
+import { wireChart } from "./chart.js";
 import { Store, Sync, parsePairing } from "./sync.js";
 import * as views from "./views.js";
 
@@ -14,6 +15,7 @@ const $ = (id) => document.getElementById(id);
 const store = new Store();
 let sync = null;
 let scanning = null;
+let period = "all"; // período do gráfico, como o padrão do PC
 
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
 const standalone = () =>
@@ -42,7 +44,14 @@ function render() {
   const snapshot = store.snapshot;
   if (route.startsWith("#/p/")) {
     const id = Number(route.slice(4));
-    main.innerHTML = views.productScreen(snapshot?.products.find((p) => p.id === id));
+    main.innerHTML = views.productScreen(snapshot?.products.find((p) => p.id === id), Date.now() / 1000, period);
+    main.querySelectorAll("[data-period]").forEach((b) => {
+      b.onclick = () => {
+        period = b.dataset.period;
+        render();
+      };
+    });
+    main.querySelectorAll("[data-chart]").forEach(wireChart);
   } else if (route === "#/settings") {
     main.innerHTML = views.settingsScreen({ pairedAt: pairing.pairedAt, alerts: alertsOn(), version: VERSION });
     $("unpair").onclick = unpair;
@@ -193,7 +202,10 @@ export async function boot() {
   addEventListener("online", render);
   addEventListener("offline", render);
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) tick();
+    if (!document.hidden) {
+      sync?.reconnect();
+      tick();
+    }
     render();
   });
   setInterval(render, 30_000);

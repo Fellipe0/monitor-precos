@@ -19,11 +19,19 @@ describe("faixa de status", () => {
 
   it("sem sinal de vida há tempo: avisa que os preços não estão sendo atualizados", () => {
     const lastBeat = NOW - ONLINE_WINDOW - 60;
-    const s = status({ direct: false, snapshot: snap, lastBeat, online: true }, NOW);
+    const s = status({ direct: false, snapshot: snap, lastBeat, online: true, startedAt: NOW - 60 }, NOW);
     expect(s.tone).toBe("warn");
     expect(s.text).toMatch(/PC desligado ou app fechado desde/);
     expect(s.text).toMatch(/não estão sendo atualizados/);
     expect(s.text).toMatch(/última sincronização/);
+  });
+
+  it("logo depois de abrir ou voltar ao app: procura o PC antes de dizer que está desligado", () => {
+    const lastBeat = NOW - ONLINE_WINDOW - 600; // o celular ficou um tempo sem receber nada
+    const s = status({ direct: false, snapshot: snap, lastBeat, online: true, startedAt: NOW - 5 }, NOW);
+    expect(s.tone).toBe("off");
+    expect(s.text).toMatch(/Procurando o PC/);
+    expect(s.text).not.toMatch(/desligado/);
   });
 
   it("sem internet no celular: diz isso, com a data dos dados salvos", () => {

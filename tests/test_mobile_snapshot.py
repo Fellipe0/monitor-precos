@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from app.mobile import snapshot as mobile_snapshot
 from app.models import MatchStatus, ProductStatus, utcnow
+from app.services import history
 from helpers import make_offer, make_product, snapshot, store
 
 
@@ -77,33 +78,56 @@ def test_product_without_prices_still_shows_up(session):
     assert item["deviation"] is None
 
 
-def test_history_has_one_point_per_day_with_average_and_cheapest(session):
+def test_history_is_the_same_chart_as_the_pc(session):
+    """Valor médio e a loja mais barata hoje, com o preço que valia nela em cada dia: as
+    mesmas duas linhas do gráfico da página do produto no PC."""
     product = make_product(session)
     today = utcnow()
-    offer = make_offer(session, product, "kabum", price="100.00", checked_at=today - timedelta(2))
-    other = make_offer(session, product, "amazon", price="120.00", checked_at=today - timedelta(2))
-    snapshot(session, offer, "90.00", at=today - timedelta(days=1))
-    snapshot(session, other, "130.00", at=today)
+    cheap = make_offer(session, product, "kabum", price="100.00", checked_at=today - timedelta(2))
+    other = make_offer(session, product, "amazon", price="80.00", checked_at=today - timedelta(2))
+    snapshot(session, cheap, "90.00", at=today - timedelta(days=1))
+    snapshot(session, other, "130.00", at=today)  # a Amazon subiu: a mais barata hoje é a Kabum
+    cheap.last_price, other.last_price = Decimal("90.00"), Decimal("130.00")
+    session.commit()
 
-    history = mobile_snapshot.build(session)["products"][0]["history"]
+    item = mobile_snapshot.build(session)["products"][0]
+    pc = history.build(session, product, None, "all")
 
-    assert [h["d"] for h in history] == [
+    assert item["chart_store"] == pc["best_store"] == "Kabum"
+    pc_lines = {s["key"]: s["values"] for s in pc["chart"]["series"]}
+    assert [h["d"] for h in item["history"]] == [
         (today - timedelta(days=n)).date().isoformat() for n in (2, 1, 0)
     ]
-    assert history[0]["low"] == "100.00"
-    assert history[1]["low"] == "90.00"
-    assert all(h["avg"] for h in history)
+    assert [h["best"] for h in item["history"]] == [str(v) for v in pc_lines["best"]]
+    assert [h["avg"] for h in item["history"]] == [str(v) for v in pc_lines["avg"]]
+    assert [h["best"] for h in item["history"]] == ["100.00", "90.00", "90.00"]
 
 
-def test_history_is_limited_to_the_last_30_days(session):
+def test_history_day_without_price_in_the_cheapest_store_has_no_point(session):
+    product = make_product(session)
+    today = utcnow()
+    old = make_offer(session, product, "amazon", price="120.00", checked_at=today - timedelta(3))
+    make_offer(session, product, "kabum", price="100.00", checked_at=today)
+    snapshot(session, old, "120.00", at=today - timedelta(days=3))
+
+    history_ = mobile_snapshot.build(session)["products"][0]["history"]
+
+    assert history_[0]["best"] is None  # a Kabum ainda não existia
+    assert history_[-1]["best"] == "100.00"
+
+
+def test_history_goes_back_a_year_like_the_pc_all_period(session):
     product = make_product(session)
     offer = make_offer(
-        session, product, "kabum", price="100.00", checked_at=utcnow() - timedelta(90)
+        session, product, "kabum", price="100.00", checked_at=utcnow() - timedelta(500)
     )
-    for days_ago in range(85, -1, -5):
+    for days_ago in range(495, -1, -5):
         snapshot(session, offer, "100.00", at=utcnow() - timedelta(days=days_ago))
 
-    assert len(mobile_snapshot.build(session)["products"][0]["history"]) == 31
+    history_ = mobile_snapshot.build(session)["products"][0]["history"]
+
+    assert len(history_) == 366
+    assert history_[-1]["d"] == utcnow().date().isoformat()
 
 
 def test_snapshot_has_check_time_typical_range_and_alert_trigger(session):

@@ -1,13 +1,12 @@
 // Telas do app do celular. HTML montado aqui, sempre com o texto escapado (nomes de produto e
 // de loja vêm de páginas de terceiros).
 
+import { chartSvg, PERIODS, sinceDay } from "./chart.js";
 import { ago, money, pct, when } from "./format.js";
 
-export const esc = (value) =>
-  String(value ?? "").replace(
-    /[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
-  );
+import { esc } from "./esc.js";
+
+export { esc };
 
 // Só links http(s) viram botão: nada de javascript: vindo de uma página de loja.
 const safeUrl = (url) => (/^https?:\/\//i.test(url || "") ? url : null);
@@ -82,7 +81,7 @@ export function listScreen(snapshot, { alertsBanner }) {
     <p class="center"><a href="#/settings" class="muted small">Configurações</a></p>`;
 }
 
-export function productScreen(product, now = Date.now() / 1000) {
+export function productScreen(product, now = Date.now() / 1000, period = "all") {
   if (!product) return `<p class="muted center">Produto não encontrado.</p><p class="center"><a href="#/">Voltar</a></p>`;
   const best = product.best;
   const trigger =
@@ -116,8 +115,14 @@ export function productScreen(product, now = Date.now() / 1000) {
       </dl>
       <h2>Lojas</h2>
       ${offers ? `<ul class="offers">${offers}</ul>` : `<p class="muted">Nenhuma oferta com preço ainda.</p>`}
-      <h2>Histórico (30 dias)</h2>
-      ${chart(product.history || [])}
+      <div class="history-head">
+        <h2>Histórico de preços</h2>
+        <div class="periods" role="group" aria-label="Período">
+          ${PERIODS.map((p) => `<button type="button" class="period${p.key === period ? " on" : ""}" data-period="${p.key}"
+            aria-pressed="${p.key === period}">${p.label}</button>`).join("")}
+        </div>
+      </div>
+      ${chartSvg(inPeriod(product.history, period, now), product.chart_store || best?.store)}
     </article>`;
 }
 
@@ -137,29 +142,8 @@ export function settingsScreen({ pairedAt, alerts, version }) {
     </section>`;
 }
 
-// Gráfico do histórico: valor médio e loja mais barata de cada dia, no mesmo eixo de R$.
-export function chart(history, width = 340, height = 160) {
-  const points = history.filter((h) => h.avg != null || h.low != null);
-  if (points.length < 2) return `<p class="muted">Ainda não há dias suficientes para o gráfico.</p>`;
-  const values = points.flatMap((h) => [h.avg, h.low]).filter((v) => v != null).map(Number);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const span = max - min || 1;
-  const pad = 6;
-  const x = (i) => pad + (i * (width - 2 * pad)) / (points.length - 1);
-  const y = (v) => height - pad - ((Number(v) - min) * (height - 2 * pad)) / span;
-  const line = (key) =>
-    points
-      .map((h, i) => (h[key] == null ? null : `${x(i).toFixed(1)},${y(h[key]).toFixed(1)}`))
-      .filter(Boolean)
-      .join(" ");
-  return `
-    <figure class="chart">
-      <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Histórico de preços">
-        <polyline class="avg" points="${line("avg")}" fill="none"/>
-        <polyline class="low" points="${line("low")}" fill="none"/>
-      </svg>
-      <figcaption><span class="key avg"></span>Valor médio <span class="key low"></span>Mais barato do dia
-        <span class="muted small">${money(min)} a ${money(max)}</span></figcaption>
-    </figure>`;
+// Os dias do período escolhido, contados a partir de hoje como no PC.
+function inPeriod(history, period, now) {
+  const since = sinceDay(period, new Date(now * 1000));
+  return (history || []).filter((h) => since === null || h.d >= since);
 }

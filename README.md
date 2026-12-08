@@ -63,7 +63,7 @@ comparar lojas do mesmo jeito.
    **Adicionar à Tela de Início** e abra pelo ícone; no Android, **Instalar app**.
 2. No app do celular, toque em **Ler QR code** e aponte para o código de **Conectar celular**.
 3. A lista chega em segundos. Tocar num produto abre as lojas, o botão **Abrir loja** e o
-   gráfico dos últimos 30 dias.
+   mesmo gráfico do PC (7 dias, 30 dias ou tudo, até um ano).
 
 O celular só lê: não altera nada no PC. Com o PC desligado ou o app fechado, ele mostra a lista
 da última sincronização e avisa em cima que os preços não estão sendo atualizados. Os alertas

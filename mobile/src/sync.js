@@ -73,6 +73,7 @@ class Relays {
     this.onEvent = onEvent;
     this.WebSocketImpl = WebSocketImpl;
     this.sockets = new Map();
+    this.all = new Set(); // inclusive os que ainda estão conectando
     this.filters = [];
     this.seen = new Set();
     this.closed = false;
@@ -85,6 +86,7 @@ class Relays {
     let ws;
     try {
       ws = new this.WebSocketImpl(url);
+      this.all.add(ws);
     } catch {
       setTimeout(() => this.#open(url, Math.min(delay * 2, 60000)), delay);
       return;
@@ -107,8 +109,9 @@ class Relays {
       }
     };
     ws.onclose = () => {
-      this.sockets.delete(url);
-      if (!this.closed) setTimeout(() => this.#open(url, Math.min(delay * 2, 60000)), delay);
+      this.all.delete(ws);
+      if (this.sockets.get(url) === ws) this.sockets.delete(url);
+      if (!this.closed && !ws.retired) setTimeout(() => this.#open(url, Math.min(delay * 2, 60000)), delay);
     };
     ws.onerror = () => {};
   }
@@ -121,6 +124,17 @@ class Relays {
       }
     }
     return sent;
+  }
+  // O celular volta do segundo plano com conexões mortas (o iPhone e o Android derrubam sem
+  // avisar): fecha todas e abre de novo na hora, o que pede de novo a lista e o sinal de vida.
+  reconnect() {
+    for (const ws of this.all) {
+      ws.retired = true;
+      try { ws.close(); } catch { /* já fechada */ }
+    }
+    this.all.clear();
+    this.sockets.clear();
+    for (const url of this.urls) this.#open(url, 1000);
   }
   connected() {
     return this.sockets.size;
@@ -160,6 +174,12 @@ export class Sync {
       { kinds: [KIND_SIGNAL], "#p": [crypto.publicKey(this.pairing.me)], since: Math.floor(this.now()) - 60 },
     ];
     this.relays.start();
+  }
+
+  // Voltou para o app: procura o PC de novo (relays novos e alguns segundos de "procurando").
+  reconnect() {
+    this.startedAt = this.now();
+    this.relays?.reconnect();
   }
 
   stop() {
@@ -210,6 +230,8 @@ export class Sync {
     const current = this.store.snapshot;
     if (current && current.generated_at > data.generated_at) return;
     this.store.snapshot = mergeSnapshot(current, data, partial);
+    // A lista é feita pelo PC na hora em que sai: também vale como sinal de vida.
+    if (data.generated_at > this.store.lastBeat) this.store.lastBeat = data.generated_at;
     this.onChange();
   }
 
