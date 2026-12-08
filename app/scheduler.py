@@ -46,7 +46,19 @@ def _save(key: str) -> None:
     )
 
 
+def _using_main_pc() -> bool:
+    """Este PC usa outro como principal: quem monitora é o principal, não este."""
+    from app.mobile import link
+
+    if link.service.active:
+        log.info("Este PC usa outro como principal: verificação local pulada")
+        return True
+    return False
+
+
 def run_check_all() -> None:
+    if _using_main_pc():
+        return
     log.info("Verificação geral iniciada")
     monitor.check_all()
     _save("check_all")
@@ -54,6 +66,8 @@ def run_check_all() -> None:
 
 
 def run_weekly_rediscovery() -> None:
+    if _using_main_pc():
+        return
     log.info("Redescoberta semanal iniciada")
     monitor.weekly_rediscovery()
     _save("weekly_rediscovery")

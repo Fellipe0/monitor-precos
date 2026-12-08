@@ -403,6 +403,27 @@ Não tem servidor do projeto nem conta: cada PC é o servidor dos próprios celu
   com os mesmos vetores de `tests/fixtures/mobile/vectors.json`) e `mobile/e2e/run.mjs`: o app do
   PC de verdade, um relay local e o celular no Chromium com uma câmera falsa mostrando o QR code.
 
+### Outro PC e modo servidor
+
+- **Pareamento.** O mesmo `mobile_devices` do celular, com `kind` = `pc`. **Adicionar aparelho**
+  mostra o QR code e, como texto, o código para outro PC (`PM1-` + o mesmo conteúdo do QR code
+  e o nome do PC). O outro PC manda o "olá" com `"kind": "pc"`; a partir daí ele não recebe a
+  caixa postal (que é dos celulares), só abre a conexão direta.
+- **Páginas** (`app/mobile/tunnel.py`): pelo canal de dados, o outro PC manda o pedido HTTP
+  (método, caminho, corpo e os cabeçalhos do HTMX, em pedaços "chunk" com o número do pedido) e o
+  principal (`Sync._fetch_page`) repassa para o próprio servidor em 127.0.0.1, sem Origin nem
+  Cookie, com `x-price-monitor-remote` = nome do PC (o principal esconde dele o próprio aviso de
+  atualização). Ficam só no principal `/update`, `/debug` e `/client`. A cada pedido o principal
+  confere se o PC ainda está pareado: removido, responde 401 e o outro PC mostra que foi removido.
+- **Outro PC** (`app/mobile/link.py` + `app/web/link.py`): a ligação fica em
+  `pc_principal.json` na pasta de dados. Com ela, um middleware manda toda página para o
+  principal, menos `/client`, `/static`, `/health` e `/update` (que são deste PC), e põe a faixa
+  "Você está usando ..." no topo do HTML. Sem resposta, mostra a página de aviso (ou recarrega,
+  num botão HTMX). O agendador deste PC não verifica os próprios produtos enquanto isso.
+- **Modo servidor** (`app/server.py`, `--servidor` ou `price-monitor-server`): sobe o mesmo
+  monitor sem janela e mostra no terminal o QR code (segno) e o código, trocando por outro quando
+  é usado ou vence. No Windows o app não tem console, então abre um.
+
 ## Segurança
 
 - O servidor nativo só sobe com `APP_HOST` = `127.0.0.1`/`localhost`.
@@ -417,3 +438,6 @@ Não tem servidor do projeto nem conta: cada PC é o servidor dos próprios celu
   segredo e ele para de receber. O app do celular só lê, fora o pedido de adicionar um link (que o PC valida como na tela
   **Adicionar**), e escapa todo texto vindo das lojas; a
   CSP do PWA só deixa conectar em `wss:` (e no relay local do teste).
+- Outro PC: tem o acesso completo do principal, por escolha (é a mesma pessoa em outro
+  computador), menos atualizar o principal e as rotas de diagnóstico. O código vale 15 minutos e
+  uma vez; o canal só aceita página de aparelho com `kind` = `pc` e que ainda esteja pareado.

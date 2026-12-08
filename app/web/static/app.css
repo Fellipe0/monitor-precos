@@ -850,3 +850,15 @@ tr.inactive td { color: var(--muted); }
 .update-notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
 .update-notice form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .update-notice .htmx-indicator { margin-top: 0; }
+
+/* Outro PC: ligação com o PC principal (app/web/link.py). */
+.link-box { max-width: 640px; }
+.link-form { display: grid; gap: var(--s2); }
+.link-form h2 { margin: 0; }
+.link-form label { font-weight: 600; margin-top: var(--s2); }
+.link-form .btn { justify-self: start; }
+.link-banner { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.link-actions { display: flex; gap: var(--s2); align-items: center; }
+.link-actions form { margin: 0; }
+.pairing-code { font-family: ui-monospace, monospace; font-size: var(--fs-sm); word-break: break-all; }
+.device-group { margin: var(--s4) 0 var(--s2); font-size: var(--fs-md, 1rem); }

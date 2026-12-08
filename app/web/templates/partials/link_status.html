@@ -1,0 +1,48 @@
+{% import "partials/ui.html" as ui %}
+{# Estado da ligação com o PC principal (app/web/link.py). #}
+{% set state = link.state %}
+{% if error or state == "off" %}
+  <form class="link-form" hx-post="/client/connect" hx-target="#link-status" hx-disabled-elt="find button">
+    <h2>Conectar a um PC principal</h2>
+    <ol class="hint-list">
+      <li>No PC principal, abra <b>Aparelhos</b> e clique em <b>Adicionar aparelho</b>.</li>
+      <li>Copie o <b>código para outro PC</b> (vale por 15 minutos) e cole aqui.</li>
+    </ol>
+    <label for="link-code">Código de conexão</label>
+    <textarea id="link-code" name="code" class="input" rows="3" required spellcheck="false"
+              placeholder="PM1-…"></textarea>
+    <label for="link-name">Nome deste PC <span class="muted">(aparece em Aparelhos, no principal)</span></label>
+    <input id="link-name" name="name" class="input" type="text" maxlength="40" placeholder="Ex.: Notebook da sala">
+    {% if error %}{{ ui.error_box(error) }}{% endif %}
+    <button type="submit" class="btn btn-primary">Conectar</button>
+    <p class="hint">Enquanto estiver conectado, este PC não verifica os próprios produtos: quem
+      monitora é o principal. Ao desconectar, os dados daqui voltam como estavam.</p>
+  </form>
+{% elif state == "connecting" %}
+  <div class="pairing" hx-get="/client/status" hx-trigger="every 2s" hx-target="#link-status">
+    <p>Conectando a <b>{{ link.server_name }}</b>… Pode levar alguns segundos.</p>
+  </div>
+{% elif state == "connected" %}
+  <div class="pairing pairing-done" role="status">
+    <p>Conectado a <b>{{ link.server_name }}</b>. Todas as telas agora mostram os dados dele.</p>
+    <div class="link-actions">
+      <a class="btn btn-primary" href="/">Abrir a lista do principal</a>
+      <button type="button" class="btn btn-ghost" hx-post="/client/disconnect"
+              data-confirm-title="Desconectar de {{ link.server_name }}?" data-confirm-ok="Desconectar"
+              hx-confirm="Este PC volta a mostrar os próprios dados. Para usar o principal de novo, peça um código novo lá.">Desconectar</button>
+    </div>
+  </div>
+{% elif state == "removed" %}
+  <div class="pairing" role="status">
+    <p><b>{{ link.server_name }}</b> removeu este PC em Aparelhos. Desconecte e peça um código novo lá.</p>
+    <button type="button" class="btn btn-primary" hx-post="/client/disconnect">Desconectar</button>
+  </div>
+{% else %}
+  <div class="pairing" role="status" hx-get="/client/status" hx-trigger="every 5s" hx-target="#link-status">
+    <p>Não consegui falar com <b>{{ link.server_name }}</b>. Ele precisa estar ligado, com o Price
+      Monitor aberto e com internet. Continuo tentando.</p>
+    <button type="button" class="btn btn-ghost" hx-post="/client/disconnect"
+            data-confirm-title="Desconectar de {{ link.server_name }}?" data-confirm-ok="Desconectar"
+            hx-confirm="Este PC volta a mostrar os próprios dados.">Desconectar</button>
+  </div>
+{% endif %}

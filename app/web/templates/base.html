@@ -5,6 +5,7 @@
 {% if path.startswith("/stores") %}{% set section = "stores" %}
 {% elif path.startswith("/mobile") %}{% set section = "mobile" %}
 {% elif path.startswith("/devices") %}{% set section = "devices" %}
+{% elif path.startswith("/client") %}{% set section = "client" %}
 {% elif path == "/trash" or (product is defined and product.status.value == "trashed") %}{% set section = "trash" %}
 {% else %}{% set section = "products" %}{% endif %}
 <html lang="pt-BR">
@@ -42,6 +43,8 @@
         <span class="nav-icon">{{ nav_ui.icon("phone") }}</span><span class="nav-label">Celular</span></a>
       <a href="/devices" {% if section == "devices" %}aria-current="page"{% endif %} title="Aparelhos conectados a este PC">
         <span class="nav-icon">{{ nav_ui.icon("devices") }}</span><span class="nav-label">Aparelhos</span></a>
+      <a href="/client" {% if section == "client" %}aria-current="page"{% endif %} title="Usar outro PC como principal">
+        <span class="nav-icon">{{ nav_ui.icon("monitor") }}</span><span class="nav-label">Outro PC</span></a>
     </nav>
 
     <dl class="side-meta">
@@ -99,7 +102,8 @@
 </dialog>
 
 {# Sem nenhuma chave: modal obrigatória, abre sozinha e só sai quando uma chave é salva. #}
-{% if not serpapi_on %}
+{# Telas de "Outro PC": este PC pode nem precisar de chave, se for usar o principal. #}
+{% if not serpapi_on and not link_page|default(false) %}
 <dialog class="modal" id="serpapi-required-modal" data-open-on-load
         aria-labelledby="required-title" aria-describedby="required-text">
   <div class="modal-box" id="required-body">{% include "partials/serpapi_required.html" %}</div>
