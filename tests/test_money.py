@@ -1,3 +1,5 @@
+"""Testes da leitura de preços e da formatação em reais (app/money.py)."""
+
 from decimal import Decimal
 
 import pytest
@@ -25,6 +27,7 @@ from app.money import brl, parse_price
     ],
 )
 def test_parse_price(raw, expected):
+    """Preços em texto BR, schema.org ou número viram Decimal; lixo vira None."""
     assert parse_price(raw) == (Decimal(expected) if expected else None)
 
 
@@ -38,4 +41,5 @@ def test_parse_price(raw, expected):
     ],
 )
 def test_brl(value, expected):
+    """Valores viram texto em reais com milhar e duas casas; None vira traço."""
     assert brl(value) == expected

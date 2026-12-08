@@ -1,5 +1,8 @@
-"""Histórico de preços do produto: valor médio dia a dia, mudanças de preço por loja e o
-gráfico (valor médio × a loja mais barata hoje)."""
+"""Histórico de preços do produto.
+
+Valor médio dia a dia, mudanças de preço por loja e o gráfico (valor médio × a loja
+mais barata hoje).
+"""
 
 import math
 from datetime import date, timedelta
@@ -20,16 +23,39 @@ TOP, BOTTOM = 16, 30
 
 
 def _since(period: str) -> date | None:
+    """Primeiro dia do período escolhido.
+
+    Args:
+        period: Chave de PERIODS ("7", "30" ou "all"); desconhecida vale "all".
+
+    Returns:
+        A data inicial, ou None para "Tudo".
+    """
     days = PERIODS.get(period, PERIODS["all"])[1]
     return utcnow().date() - timedelta(days=days - 1) if days else None
 
 
 def _short_brl(value: Decimal) -> str:
+    """Valor em reais sem ",00" no fim, para os rótulos do gráfico.
+
+    Args:
+        value: Valor em reais.
+
+    Returns:
+        O texto curto.
+    """
     return brl(value).removesuffix(",00")
 
 
 def _nice_step(span: float) -> Decimal:
-    """Passo "redondo" para ~3 linhas de grade: 1, 2, 2,5 ou 5 × 10^n."""
+    """Passo "redondo" para ~3 linhas de grade: 1, 2, 2,5 ou 5 × 10^n.
+
+    Args:
+        span: Diferença entre o maior e o menor valor do gráfico.
+
+    Returns:
+        O passo entre as linhas de grade.
+    """
     raw = max(span / 3, 0.01)
     magnitude = 10 ** math.floor(math.log10(raw))
     for factor in (1, 2, 2.5, 5, 10):
@@ -41,8 +67,19 @@ def _nice_step(span: float) -> Decimal:
 def chart(
     days: list[pricing.Day], best: Offer | None, best_name: str | None, size: str = "wide"
 ) -> dict | None:
-    """Duas linhas no mesmo eixo de R$: o valor médio e a loja mais barata hoje (o preço que
-    valia nela em cada dia). None quando não há dias para desenhar."""
+    """Monta o gráfico SVG: o valor médio e a loja mais barata hoje no mesmo eixo.
+
+    A linha da loja mostra o preço que valia nela em cada dia.
+
+    Args:
+        days: Dias do histórico.
+        best: Oferta mais barata hoje.
+        best_name: Nome da loja dessa oferta.
+        size: "wide" (PC) ou "narrow" (celular).
+
+    Returns:
+        Medidas, linhas, grade, rótulos e pontos do gráfico; None sem dias para desenhar.
+    """
     if not days:
         return None
     series = [
@@ -63,6 +100,14 @@ def chart(
     xs = [left + (i * plot_w / (n - 1) if n > 1 else plot_w / 2) for i in range(n)]
 
     def y(value: Decimal) -> float:
+        """Posição vertical de um valor no gráfico.
+
+        Args:
+            value: Valor em reais.
+
+        Returns:
+            A coordenada y no viewBox.
+        """
         return round(TOP + float((top - value) / (top - bottom)) * plot_h, 1)
 
     for s in series:
@@ -109,8 +154,22 @@ def price_changes(
     stores: dict[int, Store],
     since: date | None,
 ) -> list[dict]:
-    """Só as leituras em que o preço ou o estoque mudou, por oferta (as de 6 em 6h repetem).
-    O preço é o que a loja cobra; pack vem marcado com a quantidade."""
+    """Leituras em que o preço ou o estoque mudou, por oferta.
+
+    As leituras de 6 em 6 horas repetem o preço; só as mudanças entram. O preço é o que a
+    loja cobra; pack vem marcado com a quantidade.
+
+    Args:
+        session: Sessão do banco.
+        product: Produto.
+        offers: Ofertas a incluir.
+        stores: Lojas por id.
+        since: Primeiro dia do período; None para tudo.
+
+    Returns:
+        Linhas da mais recente para a mais antiga, com leitura, loja, oferta, variação
+        em % e tamanho do pack.
+    """
     rows = []
     for offer in offers:
         pack = pricing.pack_note(offer.title)
@@ -138,7 +197,17 @@ def price_changes(
 def _extremes(
     session: Session, product: Product, offers: list[Offer], stores: dict[int, Store]
 ) -> dict:
-    """Menor e maior preço já visto, por unidade (pack de 3 = preço ÷ 3)."""
+    """Menor e maior preço já visto, por unidade (pack de 3 = preço ÷ 3).
+
+    Args:
+        session: Sessão do banco.
+        product: Produto.
+        offers: Ofertas que contam.
+        stores: Lojas por id.
+
+    Returns:
+        {"lowest": ..., "highest": ...}, cada um com preço, momento e loja, ou None.
+    """
     snaps = session.exec(
         select(PriceSnapshot).where(
             col(PriceSnapshot.offer_id).in_([o.id for o in offers]), PriceSnapshot.in_stock
@@ -148,6 +217,14 @@ def _extremes(
     prices = [(pricing.unit_price(by_offer[s.offer_id].title, s.price), s) for s in snaps]
 
     def pick(found: tuple | None) -> dict | None:
+        """Formata um preço encontrado para a tela.
+
+        Args:
+            found: (preço por unidade, leitura), ou None.
+
+        Returns:
+            Preço, momento e loja; None se não houve leitura.
+        """
         if found is None:
             return None
         price, snap = found
@@ -155,6 +232,14 @@ def _extremes(
                 "store": stores[by_offer[snap.offer_id].store_id].name}  # fmt: skip
 
     def key(found: tuple) -> tuple:
+        """Ordena por preço e, no empate, pelo momento da leitura.
+
+        Args:
+            found: (preço por unidade, leitura).
+
+        Returns:
+            A chave de ordenação.
+        """
         return found[0], found[1].captured_at
 
     return {
@@ -164,14 +249,33 @@ def _extremes(
 
 
 def best_offer(offers: list[Offer]) -> Offer | None:
-    """A loja mais barata hoje (preço por unidade): a linha azul do gráfico."""
+    """A loja mais barata hoje (preço por unidade): a linha azul do gráfico.
+
+    Args:
+        offers: Ofertas que contam.
+
+    Returns:
+        A oferta mais barata com preço, ou None.
+    """
     return min((o for o in offers if o.last_price is not None),
                key=lambda o: pricing.unit_price(o.title, o.last_price),
                default=None)  # fmt: skip
 
 
 def build(session: Session, product: Product, store_id: int | None, period: str) -> dict:
-    """Tudo que a seção de histórico mostra, já filtrado pelo período (e loja, na tabela)."""
+    """Tudo que a seção de histórico mostra, já filtrado pelo período.
+
+    A loja filtra só a tabela de mudanças; o gráfico usa todas.
+
+    Args:
+        session: Sessão do banco.
+        product: Produto.
+        store_id: Loja escolhida no filtro; None para todas.
+        period: Período escolhido ("7", "30" ou "all").
+
+    Returns:
+        Filtros, gráficos (largo e estreito), dias, mudanças de preço e extremos.
+    """
     period = period if period in PERIODS else "all"
     since = _since(period)
     stores = {s.id: s for s in session.exec(select(Store)).all()}

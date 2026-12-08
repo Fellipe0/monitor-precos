@@ -1,9 +1,12 @@
-"""Cadastro de produto a partir de um link: o "Monitorar" da tela Produtos e o "Adicionar
-produto" do celular (app/mobile/sync.py) passam por aqui.
+"""Cadastro de produto a partir de um link.
 
-No PC são dois passos (prévia na tela, depois salvar). Do celular é um só: add_from_link lê a
-página, confere o que a tela do PC conferiria e salva, ou devolve o motivo para o celular
-mostrar. A busca nas outras lojas fica reservada; quem chamou roda discovery.run_reserved.
+O "Monitorar" da tela Produtos e o "Adicionar produto" do celular (app/mobile/sync.py)
+passam por aqui.
+
+No PC são dois passos (prévia na tela, depois salvar). Do celular é um só: add_from_link
+lê a página, confere o que a tela do PC conferiria e salva, ou devolve o motivo para o
+celular mostrar. A busca nas outras lojas fica reservada; quem chamou roda
+discovery.run_reserved.
 """
 
 import logging
@@ -39,7 +42,15 @@ NO_PRICE = "Achei o produto, mas a página não mostra o preço."
 
 
 def read_link(session: Session, url: str) -> tuple[PreviewResult | None, str | None]:
-    """Lê a página do link colado. Devolve (resultado, None) ou (None, mensagem de erro)."""
+    """Lê a página do link colado, transformando falhas em mensagem para a tela.
+
+    Args:
+        session: Sessão do banco.
+        url: Link colado.
+
+    Returns:
+        (prévia, None) se deu certo, ou (None, mensagem de erro).
+    """
     try:
         return preview(session, url), None
     except InvalidUrlError as exc:
@@ -67,7 +78,23 @@ def add_confirmed_offer(
     condition: str = "new",
     seller_name: str | None = None,
 ) -> None:
-    """Oferta do link que o próprio usuário colou: é o mesmo produto, sem comparar."""
+    """Salva a oferta do link que o próprio usuário colou, sem comparar.
+
+    É o mesmo produto por definição, então entra como confirmada. Com preço, já grava a
+    primeira leitura no histórico.
+
+    Args:
+        session: Sessão do banco.
+        product: Produto da oferta.
+        store: Loja da oferta.
+        url: Link da oferta.
+        title: Nome do anúncio.
+        price_cash: Preço à vista; None se a página não mostra.
+        price_card: Preço parcelado, se diferente.
+        in_stock: Se está disponível.
+        condition: Estado do produto; valor desconhecido vira "new".
+        seller_name: Nome do vendedor.
+    """
     snapshot = (
         PriceSnapshot(price_cash=price_cash, price_card=price_card, in_stock=in_stock)
         if price_cash
@@ -95,8 +122,18 @@ def add_confirmed_offer(
 def create(
     session: Session, data: ProductData, price_from_search: bool = False
 ) -> tuple[Product, Store]:
-    """Salva o produto com a oferta do link (se a loja não está na lista negra) e reserva a
-    busca nas outras lojas."""
+    """Salva o produto e reserva a busca nas outras lojas.
+
+    A oferta do link entra junto, se a loja não estiver bloqueada.
+
+    Args:
+        session: Sessão do banco.
+        data: Dados lidos do link.
+        price_from_search: A loja bloqueia leitura e o preço virá da busca do Google.
+
+    Returns:
+        (produto, loja do link).
+    """
     url = canonical_url(data.url)  # sem rastreio: a descoberta não duplica a oferta de origem
     product = Product(
         title=data.title.strip()[:500],
@@ -123,6 +160,17 @@ def create(
 
 @dataclass
 class Added:
+    """Resultado do "Adicionar produto" do celular.
+
+    Attributes:
+        ok: Se o produto está na lista (novo ou já existente).
+        product_id: Id do produto.
+        title: Nome do produto.
+        error: Motivo de não ter dado certo.
+        needs_title: A loja não mostra o nome: o celular pede para digitar.
+        already: O link já estava na lista: nada novo foi salvo.
+    """
+
     ok: bool
     product_id: int | None = None
     title: str | None = None
@@ -131,6 +179,11 @@ class Added:
     already: bool = False  # o link já estava na lista: nada novo foi salvo
 
     def message(self) -> dict:
+        """Resposta enviada ao celular.
+
+        Returns:
+            Os campos do resultado, com `product_id` como "id".
+        """
         return {
             "ok": self.ok, "id": self.product_id, "title": self.title, "error": self.error,
             "needs_title": self.needs_title, "already": self.already,
@@ -138,6 +191,15 @@ class Added:
 
 
 def _existing(session: Session, url: str) -> Product | None:
+    """Produto fora da lixeira já cadastrado com esse link.
+
+    Args:
+        session: Sessão do banco.
+        url: Link (comparado na forma canônica).
+
+    Returns:
+        O produto, ou None.
+    """
     return session.exec(
         select(Product).where(
             Product.source_url == canonical_url(url),
@@ -147,7 +209,16 @@ def _existing(session: Session, url: str) -> Product | None:
 
 
 def add_from_link(session: Session, url: str, title: str | None = None) -> Added:
-    """O "Adicionar produto" do celular: lê o link e salva, ou diz por que não deu."""
+    """O "Adicionar produto" do celular: lê o link e salva, ou diz por que não deu.
+
+    Args:
+        session: Sessão do banco.
+        url: Link enviado pelo celular.
+        title: Nome digitado no celular, quando a loja não mostra o nome.
+
+    Returns:
+        O resultado, com o produto salvo (ou já existente) ou a mensagem de erro.
+    """
     url = (url or "").strip()
     try:
         validate_url(url)

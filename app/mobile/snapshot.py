@@ -20,10 +20,26 @@ HISTORY_DAYS = 365  # o "Tudo" do gráfico do PC, até um ano
 
 
 def _money(value: Decimal | None) -> str | None:
+    """Valor em texto, como no banco, para não perder centavos no caminho.
+
+    Args:
+        value: Valor em reais.
+
+    Returns:
+        O valor em texto ("190.00"), ou None.
+    """
     return None if value is None else str(value)
 
 
 def _epoch(moment) -> float | None:
+    """Converte um momento em segundos desde 1970 (UTC).
+
+    Args:
+        moment: Momento; sem fuso, é tratado como UTC (o SQLite devolve sem fuso).
+
+    Returns:
+        Os segundos desde 1970, ou None.
+    """
     if moment is None:
         return None
     if moment.tzinfo is None:  # SQLite devolve sem fuso; gravamos sempre em UTC
@@ -32,6 +48,18 @@ def _epoch(moment) -> float | None:
 
 
 def _offers(session: Session, product: Product, stores: dict[int, Store]) -> list[dict]:
+    """Ofertas válidas e com preço do produto, da mais barata para a mais cara.
+
+    Lojas bloqueadas ficam de fora; pack conta pelo preço por unidade.
+
+    Args:
+        session: Sessão do banco.
+        product: Produto.
+        stores: Lojas por id.
+
+    Returns:
+        Uma linha por oferta: loja, preço, link, desvio do valor médio e última leitura.
+    """
     offers = session.exec(
         select(Offer).where(
             Offer.product_id == product.id,
@@ -59,8 +87,16 @@ def _offers(session: Session, product: Product, stores: dict[int, Store]) -> lis
 
 
 def _history(session: Session, product: Product, best: Offer | None) -> list[dict]:
-    """As duas linhas do gráfico do PC (app/services/history.py): valor médio e o preço que
-    valia, em cada dia, na loja mais barata hoje."""
+    """As duas linhas do gráfico do PC (app/services/history.py), até 1 ano.
+
+    Args:
+        session: Sessão do banco.
+        product: Produto.
+        best: Oferta mais barata hoje; None se não houver.
+
+    Returns:
+        Um ponto por dia: data, valor médio e o preço que valia na loja mais barata hoje.
+    """
     since = utcnow().date() - timedelta(days=HISTORY_DAYS)
     return [
         {
@@ -74,6 +110,17 @@ def _history(session: Session, product: Product, best: Offer | None) -> list[dic
 
 
 def _product(session: Session, card: dict, stores: dict[int, Store]) -> dict:
+    """Monta um produto da lista do celular a partir do card da tela.
+
+    Args:
+        session: Sessão do banco.
+        card: Card do produto (listing.card).
+        stores: Lojas por id.
+
+    Returns:
+        Dados do produto, melhor oferta, valor médio, faixa do Google, gatilho do alerta,
+        ofertas e histórico do gráfico.
+    """
     product: Product = card["product"]
     chart_best = history.best_offer(pricing.valid_offers(session, product.id))
     typical = (
@@ -103,6 +150,14 @@ def _product(session: Session, card: dict, stores: dict[int, Store]) -> dict:
 
 
 def build(session: Session) -> dict:
+    """Monta a lista que vai para o celular, sem os produtos da lixeira.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        Versão do formato, hora da montagem, última verificação e os produtos.
+    """
     stores = {s.id: s for s in session.exec(select(Store)).all()}
     context = listing.list_context(session)
     cards = context["active"] + context["inactive"]
@@ -119,6 +174,15 @@ def build(session: Session) -> dict:
 
 
 def digest(data: dict) -> str:
-    """Muda só quando o conteúdo muda (não a hora em que a lista foi montada)."""
+    """Resumo da lista que muda só quando o conteúdo muda.
+
+    A hora em que a lista foi montada não conta.
+
+    Args:
+        data: Lista montada por build().
+
+    Returns:
+        O SHA-256 do conteúdo, em hex.
+    """
     content = {k: v for k, v in data.items() if k != "generated_at"}
     return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()

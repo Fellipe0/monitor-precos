@@ -1,6 +1,9 @@
-"""Confere se o app (inclusive o instalado pelo PyInstaller) tem tudo o que o celular usa:
-criptografia, QR code, notificação e conexão direta. O teste do instalador (packaging/
-smoke_test.sh) chama GET /mobile/selftest e falha se algum item faltar."""
+"""Confere se o app tem tudo o que o celular usa.
+
+Inclusive o app instalado pelo PyInstaller: criptografia, QR code, notificação e conexão
+direta. O teste do instalador (packaging/smoke_test.sh) chama GET /mobile/selftest e
+falha se algum item faltar.
+"""
 
 import asyncio
 import os
@@ -9,6 +12,11 @@ from app.mobile import crypto
 
 
 def _crypto() -> None:
+    """Assina, cifra e decifra um evento Nostr de teste.
+
+    Raises:
+        RuntimeError: A assinatura ou a criptografia não confere.
+    """
     keys, secret = crypto.Keys(), os.urandom(32)
     event = crypto.sign_event(keys, 30078, [], crypto.encrypt(secret, {"ok": True}))
     if not crypto.verify_event(event) or crypto.decrypt(secret, event["content"]) != {"ok": True}:
@@ -16,6 +24,11 @@ def _crypto() -> None:
 
 
 def _qrcode() -> None:
+    """Gera um QR code de teste em SVG.
+
+    Raises:
+        RuntimeError: O QR code saiu vazio.
+    """
     import segno
 
     if "<svg" not in segno.make("https://exemplo/#p=teste").svg_inline():
@@ -23,6 +36,11 @@ def _qrcode() -> None:
 
 
 def _push() -> None:
+    """Cifra uma notificação Web Push para um celular de mentira.
+
+    Raises:
+        RuntimeError: A notificação não foi cifrada.
+    """
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ec
     from pywebpush import WebPusher
@@ -40,9 +58,19 @@ def _push() -> None:
 
 
 def _webrtc() -> None:
+    """Cria uma oferta WebRTC com canal de dados.
+
+    Raises:
+        RuntimeError: A oferta saiu sem canal de dados.
+    """
     from aiortc import RTCPeerConnection
 
     async def offer() -> str:
+        """Cria uma conexão WebRTC e devolve a oferta dela.
+
+        Returns:
+            O SDP da oferta.
+        """
         peer = RTCPeerConnection()
         peer.createDataChannel("pm")
         await peer.setLocalDescription(await peer.createOffer())
@@ -58,6 +86,11 @@ CHECKS = {"crypto": _crypto, "qrcode": _qrcode, "push": _push, "webrtc": _webrtc
 
 
 def run() -> dict:
+    """Roda todas as conferências sem derrubar o app quando uma falha.
+
+    Returns:
+        {"ok": tudo passou, "checks": {nome: "ok" ou "falhou: motivo"}}.
+    """
     checks = {}
     for name, check in CHECKS.items():
         try:

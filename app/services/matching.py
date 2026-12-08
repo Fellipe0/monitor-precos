@@ -75,14 +75,30 @@ MEASURE = re.compile(
 
 @dataclass
 class MatchResult:
+    """Resultado da comparação entre o produto e um candidato.
+
+    Attributes:
+        score: Nota de 0 a 1.
+        status: "auto", "pending" ou "rejected".
+        reasons: Motivos da decisão, para mostrar na tela.
+    """
+
     score: float
     status: str  # auto | pending | rejected
     reasons: list[str] = field(default_factory=list)
 
 
 def normalize(text: str | None) -> str:
-    """Minúsculas, sem acento e sem símbolo; aspas depois de número viram polegadas
-    ('55"' = "55pol")."""
+    """Normaliza o texto: minúsculas, sem acento e sem símbolo.
+
+    Aspas depois de número viram polegadas ('55"' = "55pol").
+
+    Args:
+        text: Texto a normalizar.
+
+    Returns:
+        O texto normalizado ("" para None).
+    """
     text = re.sub(r"(\d)\s*(?:\"|”|″|'')", r"\1pol ", (text or "").lower())
     text = unicodedata.normalize("NFKD", text)
     text = "".join(c for c in text if not unicodedata.combining(c))
@@ -90,28 +106,57 @@ def normalize(text: str | None) -> str:
 
 
 def _clean_words(norm: str) -> str:
-    """Texto para a similaridade: sem palavras genéricas, "128 gb" = "128gb", black = preto."""
+    """Texto para a similaridade: sem palavras genéricas, "128 gb" = "128gb", black = preto.
+
+    Args:
+        norm: Texto já normalizado.
+
+    Returns:
+        As palavras que importam, separadas por espaço.
+    """
     norm = re.sub(r"(\d+(?:[.,]\d+)?)\s+(gb|tb|v|l|w|mah|mp|pol)\b", r"\1\2", norm)
     words = (COLOR_ALIASES.get(w, w) for w in norm.replace(",", " ").split())
     return " ".join(w for w in words if w not in GENERIC_WORDS)
 
 
 def words(title: str | None) -> list[str]:
-    """Palavras que importam no nome: sem genéricas, "80 litros" = "80l", "128 gb" = "128gb"."""
+    """Palavras que importam no nome: sem genéricas, "80 litros" = "80l", "128 gb" = "128gb".
+
+    Args:
+        title: Nome do produto ou anúncio.
+
+    Returns:
+        As palavras, na ordem do nome.
+    """
     norm = re.sub(r"(\d+(?:[.,]\d+)?)\s*(?:litros?|lts?)\b", r"\1l", normalize(title))
     return _clean_words(norm).split()
 
 
 def _number(text: str) -> float:
-    """ "3,5" = 3.5, "2.4" = 2.4, "20.000" e "1,000" = milhar."""
+    """Lê um número do nome: "3,5" = 3.5, "2.4" = 2.4, "20.000" e "1,000" = milhar.
+
+    Args:
+        text: Número em texto.
+
+    Returns:
+        O número.
+    """
     if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", text):
         return float(re.sub(r"[.,]", "", text))
     return float(text.replace(",", "."))
 
 
 def measures(norm: str) -> dict[str, set[float]]:
-    """Medidas do nome por grandeza, na unidade base: {"volume": {500.0}, "peso": {1000.0}}.
-    "5g"/"4g" é rede de celular, não peso."""
+    """Medidas do nome por grandeza, na unidade base.
+
+    Exemplo: {"volume": {500.0}, "peso": {1000.0}}. "5g"/"4g" é rede de celular, não peso.
+
+    Args:
+        norm: Nome já normalizado.
+
+    Returns:
+        {grandeza: valores na unidade base}.
+    """
     found: dict[str, set[float]] = {}
     for number, unit in MEASURE_UNIT.findall(norm):
         kind, factor = UNITS[unit]
@@ -123,6 +168,15 @@ def measures(norm: str) -> dict[str, set[float]]:
 
 
 def _label(kind: str, value: float) -> str:
+    """Texto de uma medida para os motivos da comparação ("1.5L", "500g", '55"').
+
+    Args:
+        kind: Grandeza (volume, peso, potência...).
+        value: Valor na unidade base.
+
+    Returns:
+        A medida com a unidade.
+    """
     if kind == "volume":
         return f"{value / 1000:g}L" if value >= 1000 else f"{value:g}ml"
     if kind == "peso":
@@ -138,8 +192,17 @@ def _label(kind: str, value: float) -> str:
 
 
 def pack_size(title: str | None) -> int:
-    """Quantas unidades o anúncio vende: "Pack com 3 Unidades" = 3, "2-Pack" = 2, sem nada = 1,
-    "kit"/"pack" sem número = 0 (quantidade não informada)."""
+    """Quantas unidades o anúncio vende.
+
+    "Pack com 3 Unidades" = 3, "2-Pack" = 2, sem nada = 1, "kit"/"pack" sem número = 0
+    (quantidade não informada).
+
+    Args:
+        title: Nome do anúncio.
+
+    Returns:
+        O número de unidades.
+    """
     norm = normalize(title)
     for pattern in PACK:
         if found := pattern.search(norm):
@@ -150,8 +213,17 @@ def pack_size(title: str | None) -> int:
 
 
 def model_codes(title: str | None) -> set[str]:
-    """Códigos de modelo no nome: palavra com letra e número ("BE22", "IE60P", "G203"), fora
-    medidas e padrões ("wifi6", "hdr10", "usb3")."""
+    """Códigos de modelo no nome.
+
+    Palavra com letra e número ("BE22", "IE60P", "G203"), fora medidas e padrões ("wifi6",
+    "hdr10", "usb3").
+
+    Args:
+        title: Nome do produto ou anúncio.
+
+    Returns:
+        Os códigos encontrados, normalizados.
+    """
     return {
         w
         for w in re.split(r"[\s.,]+", normalize(title))
@@ -164,8 +236,18 @@ def model_codes(title: str | None) -> set[str]:
 
 
 def _same_model(a: str, b: str) -> bool:
-    """Os dois nomes trazem código de modelo e nenhum aparece no outro ("BE22" × "Archer BE230"):
-    é outro produto. Junto e sem símbolo, "SM-A155M" = "SMA155M"."""
+    """Diz se os nomes podem ser do mesmo modelo.
+
+    Os dois nomes trazem código de modelo e nenhum aparece no outro ("BE22" × "Archer
+    BE230"): é outro produto. Junto e sem símbolo, "SM-A155M" = "SMA155M".
+
+    Args:
+        a: Nome do produto.
+        b: Nome do candidato.
+
+    Returns:
+        False só quando os códigos de modelo não batem.
+    """
     codes_a, codes_b = model_codes(a), model_codes(b)
     if not codes_a or not codes_b:
         return True  # sem código num dos nomes: não dá para dizer
@@ -174,8 +256,16 @@ def _same_model(a: str, b: str) -> bool:
 
 
 def _singular(word: str) -> str:
-    """Mesma palavra no singular e no plural: "5 bocas" × "1 boca", "2 botões" × "1 botão",
-    "4 queimadores" × "1 queimador"."""
+    """Mesma palavra no singular e no plural.
+
+    "5 bocas" × "1 boca", "2 botões" × "1 botão", "4 queimadores" × "1 queimador".
+
+    Args:
+        word: Palavra normalizada.
+
+    Returns:
+        A palavra no singular.
+    """
     if word.endswith("oes"):
         return word[:-3] + "ao"
     if re.search(r"[rzl]es$", word):
@@ -184,6 +274,15 @@ def _singular(word: str) -> str:
 
 
 def attributes(title: str) -> dict:
+    """Atributos do nome que diferenciam produtos.
+
+    Args:
+        title: Nome do produto ou anúncio.
+
+    Returns:
+        Contagens ("5 bocas"), medidas, tipo (gás/indução), primeira palavra, voltagem,
+        cores, versões (pro/max...) e se é usado.
+    """
     norm = normalize(title)
     words = {COLOR_ALIASES.get(w, w) for w in norm.replace(",", " ").replace(".", " ").split()}
     voltages = set()
@@ -207,7 +306,15 @@ def attributes(title: str) -> dict:
 
 
 def _conflicts(a: dict, b: dict) -> list[str]:
-    """`a`: product_facts do produto; `b`: attributes do candidato."""
+    """Motivos para o candidato não ser o produto.
+
+    Args:
+        a: product_facts do produto.
+        b: attributes do candidato.
+
+    Returns:
+        Os conflitos encontrados (vazio se nenhum).
+    """
     reasons = []
     if b["lead"] in ACCESSORIES and b["lead"] not in a["words"]:
         reasons.append(f"acessório ({b['lead']})")
@@ -242,10 +349,19 @@ def _conflicts(a: dict, b: dict) -> list[str]:
 
 
 def product_facts(names: list) -> dict:
-    """O que os nomes do produto (o próprio e os links) dizem juntos: um nome sem voltagem não
-    deixa passar outra voltagem que outro nome diz. Também as primeiras palavras de cada nome (o
-    que o produto é, para achar "X para cooktop") e, com 2 nomes ou mais, as palavras que todos
-    têm (o que todo vendedor escreve)."""
+    """O que os nomes do produto (o próprio e os links) dizem juntos.
+
+    Um nome sem voltagem não deixa passar outra voltagem que outro nome diz. Também as
+    primeiras palavras de cada nome (o que o produto é, para achar "X para cooktop") e,
+    com 2 nomes ou mais, as palavras que todos têm (o que todo vendedor escreve).
+
+    Args:
+        names: Objetos com `title`: o produto e os links dele.
+
+    Returns:
+        Os atributos somados dos nomes, as versões que todos dizem, as categorias e as
+        palavras comuns.
+    """
     titles = [n.title for n in names]
     each = [attributes(t) for t in titles]
     counts: dict[str, set[str]] = {}
@@ -278,8 +394,16 @@ def product_facts(names: list) -> dict:
 
 
 def _after_brand(title: str, brand: str) -> str:
-    """Palavra logo depois da marca ("Dako Select" → "select"): a linha do produto. Vazio se a
-    marca não aparece ou vem número, medida ou palavra genérica depois."""
+    """Palavra logo depois da marca ("Dako Select" → "select"): a linha do produto.
+
+    Args:
+        title: Nome do produto ou anúncio.
+        brand: Marca normalizada.
+
+    Returns:
+        A palavra, ou "" se a marca não aparece ou vem número, medida ou palavra genérica
+        depois.
+    """
     tokens = normalize(title).replace(",", " ").split()
     brand_words = brand.split()
     for i in range(len(tokens)):
@@ -295,7 +419,18 @@ def _after_brand(title: str, brand: str) -> str:
 
 
 def _other_line(product, candidate_title: str, facts: dict) -> str | None:
-    """ "Dako Select" × "Dako Supreme": outra linha da marca, que a pessoa confirma."""
+    """Detecta outra linha da mesma marca ("Dako Select" × "Dako Supreme").
+
+    A pessoa confirma se é o mesmo produto.
+
+    Args:
+        product: Produto (com `title` e `brand`).
+        candidate_title: Nome do candidato.
+        facts: product_facts do produto.
+
+    Returns:
+        O motivo para mostrar, ou None se não é outra linha.
+    """
     brand = normalize(getattr(product, "brand", None))
     if not brand:
         return None
@@ -307,6 +442,14 @@ def _other_line(product, candidate_title: str, facts: dict) -> str | None:
 
 
 def _status(score: float) -> str:
+    """Converte a nota em decisão pelos limiares configurados.
+
+    Args:
+        score: Nota de 0 a 1.
+
+    Returns:
+        "auto", "pending" ou "rejected".
+    """
     if score >= settings.match_auto_threshold:
         return "auto"
     if score >= settings.match_pending_threshold:
@@ -315,8 +458,20 @@ def _status(score: float) -> str:
 
 
 def match(product, candidate, facts: dict | None = None) -> MatchResult:
-    """`product` e `candidate` só precisam de title, brand, model e gtin (candidate: condition).
-    `facts`: product_facts de todos os nomes do produto; sem ele, só o nome de `product`."""
+    """Diz se o candidato é o mesmo produto.
+
+    GTIN decide sozinho quando os dois têm. Senão, conflitos de atributos rejeitam; sem
+    conflito, a nota vem da similaridade dos nomes, ajustada pela marca e pelo modelo.
+
+    Args:
+        product: Objeto com title, brand, model e gtin.
+        candidate: Objeto com title, gtin e condition.
+        facts: product_facts de todos os nomes do produto; sem ele, só o nome de
+            `product`.
+
+    Returns:
+        A nota, a decisão e os motivos.
+    """
     gtin_a = re.sub(r"\D", "", getattr(product, "gtin", None) or "")
     gtin_b = re.sub(r"\D", "", getattr(candidate, "gtin", None) or "")
     if gtin_a and gtin_b:

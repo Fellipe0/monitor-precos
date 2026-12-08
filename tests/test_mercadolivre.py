@@ -1,3 +1,5 @@
+"""Testes da fonte Mercado Livre (API oficial)."""
+
 import json
 from decimal import Decimal
 
@@ -12,6 +14,14 @@ from helpers import FIXTURES, html
 
 @pytest.fixture
 def ml(monkeypatch):
+    """API do Mercado Livre simulada, com credenciais configuradas.
+
+    Args:
+        monkeypatch: Fixture do pytest para trocar configurações e cliente.
+
+    Returns:
+        Estado da simulação: requisições feitas e o status da busca.
+    """
     monkeypatch.setattr(settings, "ml_client_id", "app-id")
     monkeypatch.setattr(settings, "ml_client_secret", "segredo")
     monkeypatch.setattr(settings, "ml_refresh_token", "TG-refresh-1")
@@ -19,6 +29,14 @@ def ml(monkeypatch):
     state = {"requests": [], "search_status": 200}
 
     def handler(request: httpx.Request):
+        """Responde token, busca e anúncio de teste; o resto é 404.
+
+        Args:
+            request: Requisição feita.
+
+        Returns:
+            A resposta simulada.
+        """
         state["requests"].append(request)
         if request.url.path == "/oauth/token":
             return httpx.Response(
@@ -54,6 +72,7 @@ def ml(monkeypatch):
 
 
 def test_search_filters_condition_and_reputation(session, ml):
+    """A busca só traz anúncio novo de vendedor bem avaliado."""
     results = mercadolivre.search(session, "rtx 4060")
     assert [c.seller_name for c in results] == ["LOJA_OFICIAL", "BOM_VENDEDOR"]
     assert results[0].price == Decimal("1879.00")
@@ -61,6 +80,7 @@ def test_search_filters_condition_and_reputation(session, ml):
 
 
 def test_refresh_token_goes_in_body_and_new_one_is_saved(session, ml):
+    """O refresh token vai no corpo, e o novo é salvo."""
     mercadolivre.search(session, "rtx 4060")
     token_request = ml["requests"][0]
     assert token_request.method == "POST" and not token_request.url.query
@@ -71,24 +91,35 @@ def test_refresh_token_goes_in_body_and_new_one_is_saved(session, ml):
 
 
 def test_search_403_is_ignored(session, ml):
+    """Busca recusada com 403 é ignorada nesta rodada."""
     ml["search_status"] = 403
     assert mercadolivre.search(session, "rtx 4060") == []
 
 
 def test_fetch_item_price_from_api(ml):
+    """O preço do anúncio vem da API."""
     data = mercadolivre.fetch("https://produto.mercadolivre.com.br/MLB-1234567890-rtx-4060-_JM")
     assert data.price_cash == Decimal("1799.90")
     assert data.in_stock and data.brand == "Gigabyte"
 
 
 def test_disabled_without_credentials(session):
+    """Sem credenciais, a fonte fica desligada."""
     with pytest.raises(SourceDisabled):
         mercadolivre.search(session, "x")
     assert mercadolivre.fetch("https://produto.mercadolivre.com.br/MLB-1-x") is None
 
 
 def ml_api(monkeypatch, routes):
-    """ML com credenciais e respostas escolhidas pelo teste: {caminho: [respostas...]}."""
+    """ML com credenciais e respostas escolhidas pelo teste.
+
+    Args:
+        monkeypatch: Fixture do pytest para trocar configurações e cliente.
+        routes: {caminho: [respostas...]}; a última se repete.
+
+    Returns:
+        Lista com os caminhos chamados, em ordem.
+    """
     monkeypatch.setattr(settings, "ml_client_id", "app-id")
     monkeypatch.setattr(settings, "ml_client_secret", "segredo")
     monkeypatch.setattr(settings, "ml_refresh_token", "TG-refresh-1")
@@ -96,6 +127,14 @@ def ml_api(monkeypatch, routes):
     calls = []
 
     def handler(request: httpx.Request):
+        """Devolve a próxima resposta do caminho; sem resposta, 404.
+
+        Args:
+            request: Requisição feita.
+
+        Returns:
+            A resposta simulada.
+        """
         calls.append(request.url.path)
         answers = routes.get(request.url.path)
         if not answers:
@@ -112,6 +151,7 @@ TOKEN = httpx.Response(200, json={"access_token": "A", "expires_in": 21600})
 
 
 def test_access_token_is_reused_until_it_expires(session, monkeypatch):
+    """O token de acesso é reaproveitado até vencer."""
     calls = ml_api(monkeypatch, {
         "/oauth/token": [TOKEN], "/sites/MLB/search": [httpx.Response(200, json={})],
     })  # fmt: skip
@@ -121,6 +161,7 @@ def test_access_token_is_reused_until_it_expires(session, monkeypatch):
 
 
 def test_expired_token_is_renewed_once(session, monkeypatch):
+    """Token vencido (401) é renovado uma vez e a chamada se repete."""
     calls = ml_api(monkeypatch, {
         "/oauth/token": [TOKEN],
         "/sites/MLB/search": [httpx.Response(401), httpx.Response(200, json={"results": []})],
@@ -130,6 +171,7 @@ def test_expired_token_is_renewed_once(session, monkeypatch):
 
 
 def test_refused_refresh_token_disables_the_source(session, monkeypatch):
+    """Refresh token recusado desliga a fonte."""
     ml_api(monkeypatch, {"/oauth/token": [httpx.Response(400, json={"error": "invalid_grant"})]})
     with pytest.raises(SourceDisabled, match="refresh token"):
         mercadolivre.search(session, "a")
@@ -138,6 +180,7 @@ def test_refused_refresh_token_disables_the_source(session, monkeypatch):
 
 
 def test_saved_refresh_token_wins_over_env(monkeypatch):
+    """O refresh token salvo vale mais que o do .env."""
     monkeypatch.setattr(settings, "ml_refresh_token", "do-env")
     assert mercadolivre._stored_refresh_token() == "do-env"
     (settings.data_dir / "ml_token.json").write_text('{"refresh_token": "salvo"}')
@@ -156,10 +199,12 @@ def test_saved_refresh_token_wins_over_env(monkeypatch):
     ],
 )
 def test_seller_reputation(item, ok):
+    """Loja oficial, MercadoLíder e nível mínimo de reputação passam; o resto não."""
     assert mercadolivre._reputation_ok(item) is ok
 
 
 def test_fetch_catalog_product_uses_buy_box(monkeypatch):
+    """Produto de catálogo usa o preço do vendedor em destaque."""
     ml_api(monkeypatch, {
         "/oauth/token": [TOKEN],
         "/products/MLB123456": [httpx.Response(200, json={
@@ -175,6 +220,7 @@ def test_fetch_catalog_product_uses_buy_box(monkeypatch):
 
 
 def test_catalog_without_seller_is_out_of_stock(monkeypatch):
+    """Catálogo sem vendedor em destaque está fora de estoque."""
     ml_api(monkeypatch, {
         "/oauth/token": [TOKEN],
         "/products/MLB123456": [httpx.Response(200, json={"name": "Rtx"})],
@@ -192,11 +238,13 @@ def test_catalog_without_seller_is_out_of_stock(monkeypatch):
     ],
 )
 def test_fetch_without_api_answer_reads_page(monkeypatch, url):
+    """Sem resposta da API, o app lê a página."""
     ml_api(monkeypatch, {"/oauth/token": [TOKEN]})
     assert mercadolivre.fetch(url) is None
 
 
 def test_inactive_item_is_out_of_stock(monkeypatch):
+    """Anúncio inativo está fora de estoque."""
     ml_api(monkeypatch, {
         "/oauth/token": [TOKEN],
         "/items/MLB1234567890": [httpx.Response(200, json={
@@ -209,5 +257,6 @@ def test_inactive_item_is_out_of_stock(monkeypatch):
 
 
 def test_page_is_read_like_any_store():
+    """A página do Mercado Livre é lida como a de qualquer loja."""
     data = mercadolivre.parse(html("multi_offer_pix.html"), "https://www.mercadolivre.com.br/x")
     assert data.title

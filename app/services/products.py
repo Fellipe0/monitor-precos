@@ -1,4 +1,7 @@
-"""Ciclo de vida do produto: monitorar, pausar, comprado e lixeira (apagado de vez em 30 dias)."""
+"""Ciclo de vida do produto: monitorar, pausar, comprado e lixeira.
+
+O que fica 30 dias na lixeira é apagado de vez.
+"""
 
 import logging
 from datetime import datetime, timedelta
@@ -23,17 +26,43 @@ class LimitReachedError(Exception):
 
 
 def max_monitoring(session: Session) -> int:
+    """Máximo de produtos monitorados ao mesmo tempo.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        23 vagas por chave da SerpApi cadastrada (sem chave, as de uma).
+    """
     return MONITORING_PER_KEY * max(1, len(serpapi_shopping.keys(session)))
 
 
 def monitoring_count(session: Session) -> int:
+    """Quantos produtos estão sendo monitorados.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        O número de produtos com status "monitoring".
+    """
     return session.exec(
         select(func.count()).select_from(Product).where(Product.status == ProductStatus.monitoring)
     ).one()
 
 
 def set_status(session: Session, product: Product, status: ProductStatus) -> None:
-    """Monitorar, pausar ou marcar como comprado (também tira da lixeira)."""
+    """Monitora, pausa ou marca como comprado (também tira da lixeira).
+
+    Args:
+        session: Sessão do banco.
+        product: Produto a alterar.
+        status: Status novo.
+
+    Raises:
+        ValueError: Pediu "trashed"; para a lixeira use trash().
+        LimitReachedError: Voltar a monitorar passaria do máximo de vagas.
+    """
     if status == ProductStatus.trashed:
         raise ValueError("use trash()")
     starting = status == ProductStatus.monitoring and product.status != ProductStatus.monitoring
@@ -47,6 +76,12 @@ def set_status(session: Session, product: Product, status: ProductStatus) -> Non
 
 
 def trash(session: Session, product: Product) -> None:
+    """Manda o produto para a lixeira.
+
+    Args:
+        session: Sessão do banco.
+        product: Produto a mandar para a lixeira.
+    """
     product.status = ProductStatus.trashed
     product.trashed_at = utcnow()
     session.add(product)
@@ -54,14 +89,27 @@ def trash(session: Session, product: Product) -> None:
 
 
 def days_left(product: Product, now: datetime | None = None) -> int:
-    """Dias até a lixeira apagar o produto de vez."""
+    """Dias até a lixeira apagar o produto de vez.
+
+    Args:
+        product: Produto.
+        now: Momento de referência; padrão: agora.
+
+    Returns:
+        Os dias que faltam (30 se o produto não está na lixeira, nunca negativo).
+    """
     if product.trashed_at is None:
         return TRASH_DAYS
     return max(0, TRASH_DAYS - ((now or utcnow()) - product.trashed_at).days)
 
 
 def purge(session: Session, product_id: int) -> None:
-    """Apaga o produto com ofertas, histórico de preços e alertas. Não tem volta."""
+    """Apaga o produto com ofertas, links, histórico de preços e alertas. Não tem volta.
+
+    Args:
+        session: Sessão do banco.
+        product_id: Id do produto.
+    """
     offer_ids = select(Offer.id).where(Offer.product_id == product_id)
     session.exec(delete(Alert).where(col(Alert.product_id) == product_id))
     session.exec(delete(PriceSnapshot).where(col(PriceSnapshot.offer_id).in_(offer_ids)))
@@ -72,7 +120,15 @@ def purge(session: Session, product_id: int) -> None:
 
 
 def purge_expired(session: Session, now: datetime | None = None) -> int:
-    """Apaga de vez o que está na lixeira há 30 dias ou mais. Devolve quantos apagou."""
+    """Apaga de vez o que está na lixeira há 30 dias ou mais.
+
+    Args:
+        session: Sessão do banco.
+        now: Momento de referência; padrão: agora.
+
+    Returns:
+        Quantos produtos foram apagados.
+    """
     limit = (now or utcnow()) - timedelta(days=TRASH_DAYS)
     ids = session.exec(
         select(Product.id).where(

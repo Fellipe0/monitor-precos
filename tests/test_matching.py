@@ -1,3 +1,5 @@
+"""Testes da comparação de produtos (é o mesmo produto?)."""
+
 from types import SimpleNamespace as P
 
 import pytest
@@ -18,6 +20,16 @@ OVEN = P(title="Forno Elétrico de Embutir Midea Touch Smart 80 Litros", brand="
 
 
 def c(title, gtin=None, condition="new"):
+    """Candidato de teste.
+
+    Args:
+        title: Nome do anúncio.
+        gtin: Código de barras.
+        condition: Estado do produto.
+
+    Returns:
+        O candidato.
+    """
     return P(title=title, gtin=gtin, condition=condition)
 
 
@@ -50,22 +62,26 @@ def c(title, gtin=None, condition="new"):
     ],
 )
 def test_match_table(product, candidate, expected):
+    """Casos reais de anúncios: cada par tem a decisão esperada."""
     result = match(product, candidate)
     assert result.status == expected, (result.score, result.reasons)
 
 
 def test_same_gtin_wins_over_title():
+    """GTIN igual decide, mesmo com nomes diferentes."""
     product = P(title="Fone JBL", brand="JBL", model=None, gtin="06925281974571")
     result = match(product, c("Headphone qualquer nome", gtin="6925281974571"))
     assert (result.status, result.score) == ("auto", 1.0)
 
 
 def test_different_gtin_rejects():
+    """GTIN diferente rejeita, mesmo com o mesmo nome."""
     product = P(title="Fone JBL Tune 520BT", brand="JBL", model=None, gtin="6925281974571")
     assert match(product, c("Fone JBL Tune 520BT", gtin="6925281999999")).status == "rejected"
 
 
 def test_different_liters_is_not_the_same_oven():
+    """Forno de outra capacidade não é o mesmo produto."""
     product = P(title="Forno Elétrico de Embutir 80L Touch Smart Midea", brand="Midea",
                 model=None, gtin=None)  # fmt: skip
     result = match(product, P(title="Forno Elétrico de Embutir 68L Midea, 220V"))
@@ -89,10 +105,12 @@ def test_different_liters_is_not_the_same_oven():
     ],
 )
 def test_pack_size(title, units):
+    """A quantidade do anúncio sai do nome (pack, kit, unidades)."""
     assert pack_size(title) == units
 
 
 def test_model_codes_leave_out_measures():
+    """Códigos de modelo não incluem medidas e padrões."""
     title = "TV TCL 55P8K 4K 144Hz HDR10 Wi-Fi 6 128GB 220V 2.4GHz BE3600"
     assert model_codes(title) == {"55p8k", "be3600"}
     galaxy = P(title="Samsung Galaxy SM-A155M", brand="Samsung", model=None, gtin=None)
@@ -100,6 +118,7 @@ def test_model_codes_leave_out_measures():
 
 
 def test_singular_and_plural_count_as_the_same_word():
+    """Singular e plural contam como a mesma palavra ("1 boca" × "5 bocas")."""
     portable = c("Cooktop de Indução Dako Portátil 1 Boca Preto 220v")
     assert match(COOKTOP, portable).reasons == ["número diferente (5 × 1 boca)"]
     assert match(COOKTOP, c("Cooktop Indução Dako Select 5 Boca 220v Preto")).status == "auto"
@@ -108,6 +127,15 @@ def test_singular_and_plural_count_as_the_same_word():
 
 
 def named(title, brand=None):
+    """Produto de teste só com nome e marca.
+
+    Args:
+        title: Nome do produto.
+        brand: Marca.
+
+    Returns:
+        O produto.
+    """
     return P(title=title, brand=brand, model=None, gtin=None)
 
 
@@ -130,6 +158,7 @@ def named(title, brand=None):
     ],
 )
 def test_different_measure_is_another_product(product, candidate, reason):
+    """Medida diferente é outro produto."""
     result = match(named(product), c(candidate))
     assert result.status == "rejected", result.reasons
     assert any(reason in r for r in result.reasons), result.reasons
@@ -149,11 +178,13 @@ def test_different_measure_is_another_product(product, candidate, reason):
     ],
 )
 def test_same_measure_in_another_unit_still_matches(product, candidate):
+    """A mesma medida em outra unidade continua batendo."""
     result = match(named(product), c(candidate))
     assert result.status == "auto", result.reasons
 
 
 def test_gas_cooktop_is_not_the_induction_one():
+    """Cooktop a gás não é o de indução."""
     result = match(COOKTOP, c("Cooktop 5 Bocas a Gás Dako Select Preto 220v"))
     assert result.status == "rejected" and "gás × indução" in result.reasons
     electric = c("Cooktop de Indução Elétrico Dako Select 5 Bocas Preto 220v")
@@ -165,11 +196,13 @@ def test_gas_cooktop_is_not_the_induction_one():
     ["Capa Apple iPhone 15 Preto", "Película de Vidro iPhone 15", "Capinha iPhone 15 Preta"],
 )
 def test_accessory_named_first_is_not_the_product(candidate):
+    """Acessório nomeado primeiro ("Capa iPhone") não é o produto."""
     result = match(IPHONE, c(candidate))
     assert result.status == "rejected" and result.reasons[0].startswith("acessório")
 
 
 def test_accessory_word_the_product_also_has_is_fine():
+    """Palavra de acessório que o próprio produto tem não atrapalha."""
     case = named("Capa Apple iPhone 15 Silicone Preta", "Apple")
     assert match(case, c("Capa de Silicone Apple iPhone 15 Preta")).status == "auto"
 
@@ -183,10 +216,12 @@ def test_accessory_word_the_product_also_has_is_fine():
     ],
 )
 def test_display_open_box_or_broken_is_not_new(candidate):
+    """Vitrine, caixa aberta ou com defeito não é novo."""
     assert match(IPHONE, c(candidate)).status == "rejected"
 
 
 def test_variant_one_product_name_leaves_out_is_optional():
+    """Versão que só um dos nomes do produto diz é opcional."""
     names = [
         named("Lava Louças 14 Serviços Touch Plus Cinza Midea - 220v"),
         named("LAVA-LOUCAS MIDEA 14 SERVICOS CINZA 220V"),
@@ -199,11 +234,13 @@ def test_variant_one_product_name_leaves_out_is_optional():
 
 
 def test_galaxy_fe_is_another_version():
+    """Galaxy S23 FE é outra versão do S23."""
     s23 = named("Samsung Galaxy S23 128GB", "Samsung")
     assert match(s23, c("Samsung Galaxy S23 FE 128GB")).status == "rejected"
 
 
 def test_other_product_line_of_the_brand_needs_confirmation():
+    """Outra linha da mesma marca espera confirmação."""
     result = match(COOKTOP, c("Cooktop de Indução Dako Supreme 5 Bocas Preto 220v"))
     assert result.status == "pending" and "linha diferente (select × supreme)" in result.reasons
     assert match(COOKTOP, c("Dako Cooktop Indução Select 5 Bocas Preto 220v")).status == "auto"

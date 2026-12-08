@@ -24,6 +24,10 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    """Cria a tabela serpapi_keys e traz para ela a SERPAPI_KEY do .env, se houver.
+
+    O uso do mês da chave antiga passa a ser contado na chave 1.
+    """
     keys = op.create_table('serpapi_keys',
     sa.Column('id', sa.Integer(), nullable=False),
     sa.Column('key', sqlmodel.sql.sqltypes.AutoString(), nullable=False),
@@ -38,6 +42,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Volta o uso do mês para a chave única e apaga a tabela serpapi_keys."""
     op.execute(
         "UPDATE api_usage SET provider = 'serpapi' "
         "WHERE provider = 'serpapi:' || (SELECT min(id) FROM serpapi_keys)"

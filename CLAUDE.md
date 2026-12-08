@@ -13,8 +13,8 @@ nada no repositório pode depender de dados de uma máquina específica.
 Nenhuma mudança de comportamento entra sem teste. Antes de abrir PR:
 
 ```bash
-uv run ruff check . && uv run ruff format --check .
-uv run pytest --cov   # falha se a cobertura de app/ cair abaixo de 95%
+uv run ruff check . && uv run ruff format --check .   # ou: make check
+uv run pytest --cov   # ou: make cov; falha se a cobertura de app/ cair abaixo de 95%
 ```
 
 ## Como os testes ficam isolados (tests/conftest.py)
@@ -35,4 +35,7 @@ uv run pytest --cov   # falha se a cobertura de app/ cair abaixo de 95%
 
 - Textos de interface, logs e testes em português.
 - Nome de teste descreve o comportamento (`test_offer_the_user_rejected_never_comes_back`).
+- Toda função, classe e módulo tem docstring no formato Google (`Args:`, `Returns:`,
+  `Yields:`, `Raises:`, `Attributes:`), com o texto em português; o ruff (regras `D`) cobra.
+  Teste leva só o resumo do comportamento; helpers e fixtures levam as seções.
 - Atalhos para montar dados: `tests/helpers.py` (`make_product`, `make_offer`, `snapshot`).

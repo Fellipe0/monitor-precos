@@ -1,5 +1,6 @@
-"""Price Monitor, o app com janela própria (WebView2 no Windows, WebKit no Mac, Qt no Linux)
-com o monitor dentro dela.
+"""Price Monitor, o app com janela própria e o monitor dentro dela.
+
+A janela usa o WebView2 no Windows, o WebKit no Mac e o Qt no Linux.
 
 O monitor (servidor + agendador) vive enquanto a janela estiver aberta e para quando ela fecha.
 Ao abrir de novo, o agendador faz a verificação atrasada (ver app/scheduler.py).
@@ -35,7 +36,14 @@ _mutex = []  # mantém o handle vivo enquanto o app roda
 
 
 def first_instance() -> bool:
-    """Uma janela só: abrir de novo com o app aberto não sobe um segundo monitor."""
+    """Garante uma janela só: abrir de novo não sobe um segundo monitor.
+
+    No Windows usa um mutex nomeado; nos outros sistemas sempre deixa abrir (o servidor
+    já recusa a porta em uso).
+
+    Returns:
+        True se esta é a primeira instância.
+    """
     if sys.platform != "win32":
         return True
     import ctypes
@@ -53,7 +61,14 @@ def migrate() -> None:
 
 
 def start_monitor(timeout: float = 30) -> tuple[uvicorn.Server, threading.Thread] | None:
-    """Sobe servidor + agendador numa thread deste processo. None se não subir."""
+    """Sobe servidor + agendador numa thread deste processo.
+
+    Args:
+        timeout: Segundos para esperar o servidor ficar pronto.
+
+    Returns:
+        (servidor, thread) se subiu, ou None se não subiu a tempo (ex.: porta em uso).
+    """
     monitor = uvicorn.Server(
         uvicorn.Config(server.app, host=settings.app_host, port=settings.app_port, log_config=None)
     )
@@ -66,12 +81,26 @@ def start_monitor(timeout: float = 30) -> tuple[uvicorn.Server, threading.Thread
 
 
 def stop_monitor(monitor: uvicorn.Server, thread: threading.Thread) -> None:
+    """Para o servidor (o lifespan desliga o agendador) e espera a thread.
+
+    Args:
+        monitor: Servidor Uvicorn em execução.
+        thread: Thread em que ele roda.
+    """
     monitor.should_exit = True  # o lifespan desliga o agendador
     thread.join(timeout=15)
     log.info("Monitor parado junto com a janela")
 
 
 def _message(text: str, error: bool = False) -> None:
+    """Mostra um aviso para a pessoa.
+
+    No Windows, uma caixa de mensagem; no Mac e no Linux, uma notificação do sistema.
+
+    Args:
+        text: Texto do aviso.
+        error: Se é um erro (ícone de erro no Windows).
+    """
     if sys.platform != "win32":  # Mac e Linux: o aviso vai como notificação do sistema
         notifier.show("Price Monitor", text)
         return
@@ -81,6 +110,11 @@ def _message(text: str, error: bool = False) -> None:
 
 
 def main() -> None:
+    """Abre o app: prepara o banco, sobe o monitor e mostra a janela.
+
+    Bloqueia até a janela fechar; aí para o monitor e roda o instalador da atualização,
+    se houver um pendente.
+    """
     setup_logging()
     if not first_instance():
         _message("O Price Monitor já está aberto.")

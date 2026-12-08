@@ -1,3 +1,5 @@
+"""Testes da lista que vai para o celular."""
+
 import json
 from datetime import timedelta
 from decimal import Decimal
@@ -9,6 +11,7 @@ from helpers import make_offer, make_product, snapshot, store
 
 
 def test_list_brings_cheapest_store_and_deviation_from_average(session):
+    """A lista traz a loja mais barata e o desvio do valor médio."""
     product = make_product(session, title="Lava-louças", reference_price=Decimal("200.00"))
     make_offer(session, product, "kabum", price="190.00")
     make_offer(session, product, "amazon", price="250.00")
@@ -24,6 +27,7 @@ def test_list_brings_cheapest_store_and_deviation_from_average(session):
 
 
 def test_offers_cheapest_first_with_link_and_deviation(session):
+    """As ofertas vêm da mais barata para a mais cara, com link e desvio."""
     product = make_product(session, reference_price=Decimal("100.00"))
     make_offer(session, product, "amazon", price="120.00", url="https://www.amazon.com.br/x")
     make_offer(session, product, "kabum", price="95.00", url="https://www.kabum.com.br/x")
@@ -42,6 +46,7 @@ def test_offers_cheapest_first_with_link_and_deviation(session):
 
 
 def test_rejected_pending_inactive_and_blocked_store_offers_stay_out(session):
+    """Ofertas rejeitadas, pendentes, inativas ou de loja bloqueada ficam de fora."""
     product = make_product(session)
     make_offer(session, product, "kabum", price="100.00")
     make_offer(session, product, "amazon", price="50.00", status=MatchStatus.rejected)
@@ -59,6 +64,7 @@ def test_rejected_pending_inactive_and_blocked_store_offers_stay_out(session):
 
 
 def test_trashed_products_stay_out_and_monitoring_comes_first(session):
+    """Produtos da lixeira ficam de fora e os monitorados vêm primeiro."""
     make_product(session, title="Pausado", status=ProductStatus.paused)
     make_product(session, title="Na lixeira", status=ProductStatus.trashed)
     make_product(session, title="Monitorando")
@@ -69,6 +75,7 @@ def test_trashed_products_stay_out_and_monitoring_comes_first(session):
 
 
 def test_product_without_prices_still_shows_up(session):
+    """Produto sem preço aparece mesmo assim."""
     make_product(session, title="Sem ofertas")
 
     item = mobile_snapshot.build(session)["products"][0]
@@ -79,8 +86,11 @@ def test_product_without_prices_still_shows_up(session):
 
 
 def test_history_is_the_same_chart_as_the_pc(session):
-    """Valor médio e a loja mais barata hoje, com o preço que valia nela em cada dia: as
-    mesmas duas linhas do gráfico da página do produto no PC."""
+    """O histórico do celular é o mesmo gráfico do PC.
+
+    Valor médio e a loja mais barata hoje, com o preço que valia nela em cada dia: as
+    mesmas duas linhas do gráfico da página do produto no PC.
+    """
     product = make_product(session)
     today = utcnow()
     cheap = make_offer(session, product, "kabum", price="100.00", checked_at=today - timedelta(2))
@@ -104,6 +114,7 @@ def test_history_is_the_same_chart_as_the_pc(session):
 
 
 def test_history_day_without_price_in_the_cheapest_store_has_no_point(session):
+    """Dia sem preço na loja mais barata fica sem ponto no gráfico."""
     product = make_product(session)
     today = utcnow()
     old = make_offer(session, product, "amazon", price="120.00", checked_at=today - timedelta(3))
@@ -117,6 +128,7 @@ def test_history_day_without_price_in_the_cheapest_store_has_no_point(session):
 
 
 def test_history_goes_back_a_year_like_the_pc_all_period(session):
+    """O histórico vai até um ano atrás, como o "Tudo" do PC."""
     product = make_product(session)
     offer = make_offer(
         session, product, "kabum", price="100.00", checked_at=utcnow() - timedelta(500)
@@ -131,6 +143,7 @@ def test_history_goes_back_a_year_like_the_pc_all_period(session):
 
 
 def test_snapshot_has_check_time_typical_range_and_alert_trigger(session):
+    """A lista traz a última verificação, a faixa do Google e o gatilho do alerta."""
     product = make_product(
         session,
         typical_price_low=Decimal("80.00"),
@@ -151,6 +164,7 @@ def test_snapshot_has_check_time_typical_range_and_alert_trigger(session):
 
 
 def test_snapshot_never_carries_api_keys(session, monkeypatch):
+    """A lista nunca leva chaves de API."""
     from app.config import settings
 
     monkeypatch.setattr(settings, "serpapi_key", "chave-secreta-123")
@@ -160,6 +174,7 @@ def test_snapshot_never_carries_api_keys(session, monkeypatch):
 
 
 def test_digest_changes_only_when_content_changes(session):
+    """O resumo da lista só muda quando o conteúdo muda."""
     product = make_product(session)
     make_offer(session, product, "kabum", price="100.00")
     first = mobile_snapshot.build(session)

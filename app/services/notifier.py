@@ -20,6 +20,18 @@ log = logging.getLogger(__name__)
 def format_message(
     product_title: str, store_name: str, price: Decimal, reference_price: Decimal, pct_below
 ) -> tuple[str, str]:
+    """Monta o título e o texto da notificação de preço baixo.
+
+    Args:
+        product_title: Nome do produto.
+        store_name: Nome da loja.
+        price: Preço da oferta.
+        reference_price: Valor médio do produto.
+        pct_below: Quanto o preço está abaixo do valor médio, em %.
+
+    Returns:
+        (título, texto) da notificação.
+    """
     pct = f"{Decimal(str(pct_below)):.1f}".replace(".", ",")
     title = f"📉 {product_title}"
     body = f"{brl(price)} na {store_name} — {pct}% abaixo do valor médio ({brl(reference_price)})"
@@ -34,6 +46,19 @@ def notify(
     pct_below,
     offer_url: str,
 ) -> None:
+    """Avisa de preço baixo com uma notificação do sistema.
+
+    No Windows, o toast tem o botão "Abrir loja" e roda numa thread própria para não
+    travar o agendador. No Mac e no Linux, é uma notificação simples.
+
+    Args:
+        product_title: Nome do produto.
+        store_name: Nome da loja.
+        price: Preço da oferta.
+        reference_price: Valor médio do produto.
+        pct_below: Quanto o preço está abaixo do valor médio, em %.
+        offer_url: Link da oferta, aberto pelo botão.
+    """
     title, body = format_message(product_title, store_name, price, reference_price, pct_below)
     log.info("ALERTA %s | %s | %s", title, body, offer_url)
     if sys.platform != "win32":
@@ -44,6 +69,13 @@ def notify(
 
 
 def _show_toast(title: str, body: str, url: str) -> None:
+    """Mostra o toast do Windows; falhar só vai para o log.
+
+    Args:
+        title: Título da notificação.
+        body: Texto da notificação.
+        url: Link aberto ao clicar ou pelo botão "Abrir loja".
+    """
     try:
         from win11toast import toast
 
@@ -58,7 +90,14 @@ def _show_toast(title: str, body: str, url: str) -> None:
 
 
 def show(title: str, body: str) -> None:
-    """Mac e Linux: notificação simples do sistema. Falhar não derruba quem chamou."""
+    """Mostra uma notificação simples do sistema no Mac e no Linux.
+
+    Sem `osascript`/`notify-send`, não faz nada. Falhar não derruba quem chamou.
+
+    Args:
+        title: Título da notificação.
+        body: Texto da notificação.
+    """
     if sys.platform == "darwin":
         # Texto como argv, não dentro do script: o nome vem da loja e não pode virar AppleScript.
         script = "display notification (item 2 of argv) with title (item 1 of argv)"

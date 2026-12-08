@@ -38,7 +38,17 @@ MAILBOX_LIMIT = 60_000  # bytes de conteúdo por evento: alguns relays recusam m
 
 
 def mailbox_payload(data: dict) -> dict:
-    """A lista para a caixa postal, enxugada se passar do tamanho que os relays aceitam."""
+    """A lista para a caixa postal, enxugada se passar do tamanho que os relays aceitam.
+
+    Primeiro tira o histórico do gráfico; se ainda passar, deixa só as 3 ofertas mais
+    baratas de cada produto.
+
+    Args:
+        data: Lista montada por snapshot.build().
+
+    Returns:
+        O conteúdo da caixa postal; "partial" indica que foi enxugado.
+    """
     payload = {"t": "snapshot", "data": data}
     if len(crypto.encrypt(b"\0" * 32, payload)) <= MAILBOX_LIMIT:
         return payload
@@ -52,7 +62,13 @@ def mailbox_payload(data: dict) -> dict:
 
 @dataclass
 class Phone:
-    """O que a sincronização precisa de um celular pareado, fora da sessão do banco."""
+    """O que a sincronização precisa de um celular pareado, fora da sessão do banco.
+
+    Attributes:
+        name: Nome do celular.
+        pubkey: Chave pública Nostr do celular.
+        secret: Chave do aparelho (32 bytes).
+    """
 
     name: str
     pubkey: str
@@ -60,9 +76,25 @@ class Phone:
 
 
 class Relays:
-    """Conexões com os relays. Cada uma se mantém sozinha; publicar vai para as que estão de pé."""
+    """Conexões com os relays. Cada uma se mantém sozinha.
+
+    Publicar vai para as conexões que estão de pé.
+
+    Attributes:
+        urls: Endereços dos relays.
+        on_event: Corrotina chamada para cada evento novo e com assinatura válida.
+        sockets: Conexões abertas, por endereço.
+        filters: Filtros da assinatura (REQ) em cada relay.
+        seen: Ids de eventos já tratados (o mesmo evento chega de vários relays).
+    """
 
     def __init__(self, urls: list[str], on_event):
+        """Prepara as conexões, sem abrir nenhuma.
+
+        Args:
+            urls: Endereços dos relays.
+            on_event: Corrotina chamada para cada evento novo.
+        """
         self.urls = urls
         self.on_event = on_event
         self.sockets: dict[str, websockets.ClientConnection] = {}
@@ -70,9 +102,18 @@ class Relays:
         self.seen: set[str] = set()
 
     async def run(self) -> None:
+        """Mantém todas as conexões, até ser cancelado."""
         await asyncio.gather(*(self._keep(url) for url in self.urls))
 
     async def _keep(self, url: str) -> None:
+        """Mantém a conexão com um relay, reconectando com espera crescente (até 5 min).
+
+        Args:
+            url: Endereço do relay.
+
+        Raises:
+            asyncio.CancelledError: A sincronização foi desligada.
+        """
         delay = 1.0
         while True:
             try:
@@ -91,15 +132,27 @@ class Relays:
             delay = min(delay * 2, 300)
 
     async def _subscribe(self, ws) -> None:
+        """Envia a assinatura (REQ) com os filtros atuais.
+
+        Args:
+            ws: Conexão com o relay.
+        """
         await ws.send(json.dumps(["REQ", "pm", *self.filters]))
 
     async def resubscribe(self) -> None:
+        """Troca a assinatura em todos os relays conectados pelos filtros atuais."""
         for ws in list(self.sockets.values()):
             with contextlib.suppress(Exception):
                 await ws.send(json.dumps(["CLOSE", "pm"]))
                 await self._subscribe(ws)
 
     async def _handle(self, url: str, raw) -> None:
+        """Trata uma mensagem do relay: repassa eventos novos e registra recusas.
+
+        Args:
+            url: Endereço do relay.
+            raw: Mensagem recebida (JSON).
+        """
         try:
             msg = json.loads(raw)
         except ValueError:
@@ -116,6 +169,14 @@ class Relays:
             log.info("Relay %s recusou um evento: %s", url, msg[3] if len(msg) > 3 else "")
 
     async def publish(self, event: dict) -> int:
+        """Publica o evento em todos os relays conectados.
+
+        Args:
+            event: Evento Nostr assinado.
+
+        Returns:
+            Em quantos relays o envio deu certo.
+        """
         sent = 0
         for ws in list(self.sockets.values()):
             with contextlib.suppress(Exception):
@@ -125,7 +186,25 @@ class Relays:
 
 
 class Sync:
+    """Sincronização com os celulares, numa thread com loop asyncio próprio.
+
+    Attributes:
+        beat_seconds: Intervalo do sinal de vida.
+        poll_seconds: Intervalo para olhar se a lista mudou.
+        loop: Loop asyncio da thread.
+        thread: Thread da sincronização.
+        relays: Conexões com os relays.
+        identity: Identidade do PC.
+        peers: Conexões WebRTC abertas.
+    """
+
     def __init__(self, beat_seconds: float = BEAT_SECONDS, poll_seconds: float = POLL_SECONDS):
+        """Prepara a sincronização, sem ligar.
+
+        Args:
+            beat_seconds: Intervalo do sinal de vida.
+            poll_seconds: Intervalo para olhar se a lista mudou.
+        """
         self.beat_seconds = beat_seconds
         self.poll_seconds = poll_seconds
         self.loop: asyncio.AbstractEventLoop | None = None
@@ -142,9 +221,11 @@ class Sync:
 
     @property
     def running(self) -> bool:
+        """Se a thread da sincronização está rodando."""
         return self.thread is not None and self.thread.is_alive()
 
     def start(self) -> None:
+        """Liga a sincronização numa thread própria; se já está ligada, não faz nada."""
         if self.running:
             return
         with db.new_session() as session:
@@ -156,6 +237,7 @@ class Sync:
         log.info("Sincronização com o celular ligada (%d relays)", len(settings.mobile_relays))
 
     def stop(self) -> None:
+        """Fecha as conexões diretas, cancela as tarefas e espera a thread terminar."""
         if not self.running or self.loop is None:
             return
         loop = self.loop
@@ -171,11 +253,21 @@ class Sync:
             self.loop.call_soon_threadsafe(self._poke)
 
     def subscribed_to_hellos(self) -> int:
+        """Quantas etiquetas de "olá" estão assinadas nos relays.
+
+        Returns:
+            O número de etiquetas, ou 0 sem relay conectado.
+        """
         if not self.relays or not self.relays.filters:
             return 0
         return len(self.relays.filters[0].get("#d", [])) if self.relays.sockets else 0
 
     def status(self) -> dict:
+        """Estado da sincronização para a tela Aparelhos.
+
+        Returns:
+            Se está rodando e quantos relays estão conectados do total.
+        """
         connected = len(self.relays.sockets) if self.relays else 0
         return {
             "running": self.running,
@@ -186,6 +278,7 @@ class Sync:
     # ---------------------------------------------------------------- dentro do loop
 
     def _run(self) -> None:
+        """Corpo da thread: cria o loop, conecta aos relays e publica até ser desligado."""
         self.loop = asyncio.new_event_loop()
         asyncio.set_event_loop(self.loop)
         self._wake = asyncio.Event()
@@ -201,6 +294,7 @@ class Sync:
         self.loop.close()
 
     async def _shutdown(self) -> None:
+        """Fecha as conexões diretas e cancela as tarefas do loop."""
         for peer in list(self.peers):
             with contextlib.suppress(Exception):
                 await peer.close()
@@ -208,11 +302,13 @@ class Sync:
             task.cancel()
 
     def _poke(self) -> None:
+        """Refaz os filtros, renova a assinatura e acorda o publicador."""
         self._update_filters()
         asyncio.ensure_future(self.relays.resubscribe())
         self._wake.set()
 
     def _update_filters(self) -> None:
+        """Monta os filtros: "olás" dos aparelhos conhecidos e sinais para o PC."""
         with db.new_session() as session:
             known = devices.paired(session) + devices.waiting(session)
             hello_tags = [crypto.channel_tag(devices.secret_of(d), "hello") for d in known]
@@ -226,6 +322,10 @@ class Sync:
         ]
 
     async def _publisher(self) -> None:
+        """Publica o que estiver pendente a cada `poll_seconds` ou quando acordado.
+
+        Erros inesperados vão para o log sem parar a sincronização.
+        """
         while True:
             try:
                 await self._publish_due()
@@ -236,6 +336,10 @@ class Sync:
             self._wake.clear()
 
     async def _publish_due(self) -> None:
+        """Publica a lista de cada celular, se mudou, e o sinal de vida, se é hora.
+
+        A caixa postal sem mudança é renovada a cada 6 horas para os relays não a perderem.
+        """
         if not self.relays.sockets:
             return
         with db.new_session() as session:
@@ -262,6 +366,13 @@ class Sync:
             self._last_beat = now
 
     async def _store(self, secret: bytes, purpose: str, payload: dict) -> None:
+        """Publica um evento guardado (caixa postal ou sinal de vida) para um celular.
+
+        Args:
+            secret: Chave do aparelho.
+            purpose: Caixa a usar ("snapshot" ou "beat").
+            payload: Conteúdo, cifrado antes de publicar.
+        """
         tags = [["d", crypto.channel_tag(secret, purpose)]]
         content = crypto.encrypt(secret, payload)
         await self.relays.publish(
@@ -269,6 +380,12 @@ class Sync:
         )
 
     async def _send(self, phone: "Phone", payload: dict) -> None:
+        """Manda uma mensagem efêmera, cifrada, para um celular.
+
+        Args:
+            phone: Celular de destino.
+            payload: Conteúdo, cifrado antes de publicar.
+        """
         content = crypto.encrypt(phone.secret, payload)
         tags = [["p", phone.pubkey]]
         await self.relays.publish(
@@ -276,6 +393,14 @@ class Sync:
         )
 
     async def _on_event(self, event: dict) -> None:
+        """Trata um evento vindo dos relays.
+
+        Evento guardado: "olá" de celular (pareamento). Evento efêmero de celular pareado:
+        pedido de adicionar produto ou oferta de conexão direta.
+
+        Args:
+            event: Evento Nostr com assinatura válida.
+        """
         if event["kind"] == devices.KIND_STORED:
             with db.new_session() as session:
                 device = devices.accept_hello(session, event)
@@ -306,8 +431,15 @@ class Sync:
                 log.info("Conexão direta com %s não abriu: %s", phone.name, exc)
 
     async def _add(self, phone: "Phone", message: dict) -> None:
-        """ "Adicionar produto" do celular: o PC lê o link (rede, em outra thread), salva,
-        responde e já manda a lista nova. A busca nas outras lojas roda em segundo plano."""
+        """O "Adicionar produto" do celular.
+
+        O PC lê o link (rede, em outra thread), salva, responde e já manda a lista nova. A
+        busca nas outras lojas roda em segundo plano.
+
+        Args:
+            phone: Celular que pediu.
+            message: Pedido, com "url", "title" opcional e "req" (id da resposta).
+        """
         title = message.get("title") if isinstance(message.get("title"), str) else None
         loop = asyncio.get_running_loop()
         try:
@@ -323,6 +455,12 @@ class Sync:
         self._wake.set()
 
     async def _answer(self, phone: "Phone", sdp: str) -> None:
+        """Responde a oferta WebRTC do celular e serve a lista pelo canal de dados.
+
+        Args:
+            phone: Celular que pediu a conexão.
+            sdp: Oferta WebRTC do celular.
+        """
         from aiortc import (
             RTCConfiguration,
             RTCIceServer,
@@ -336,14 +474,26 @@ class Sync:
 
         @peer.on("connectionstatechange")
         async def _state():
+            """Esquece a conexão quando ela falha ou fecha."""
             if peer.connectionState in ("failed", "closed"):
                 self.peers.discard(peer)
                 await peer.close()
 
         @peer.on("datachannel")
         def _channel(channel):
+            """Atende o canal de dados aberto pelo celular.
+
+            Args:
+                channel: Canal de dados WebRTC.
+            """
+
             @channel.on("message")
             def _message(raw):
+                """Responde "get" com a lista (em pedaços) e "ping" com "pong".
+
+                Args:
+                    raw: Mensagem recebida (JSON).
+                """
                 try:
                     msg = json.loads(raw)
                 except (TypeError, ValueError):
@@ -361,6 +511,14 @@ class Sync:
 
     @staticmethod
     def _send_chunks(channel, payload: dict) -> None:
+        """Manda o conteúdo em pedaços, que o celular junta.
+
+        O Safari aceita mensagens de até 64 KB.
+
+        Args:
+            channel: Canal de dados WebRTC.
+            payload: Conteúdo a enviar.
+        """
         text = json.dumps(payload, separators=(",", ":"))
         parts = [text[i : i + CHUNK] for i in range(0, len(text), CHUNK)] or [""]
         for index, part in enumerate(parts):
@@ -368,6 +526,15 @@ class Sync:
 
 
 def _add_product(url: str, title: str | None) -> "adding.Added":
+    """Adiciona o produto do link numa sessão própria (roda fora do loop).
+
+    Args:
+        url: Link enviado pelo celular.
+        title: Nome digitado no celular, se houver.
+
+    Returns:
+        O resultado do cadastro.
+    """
     with db.new_session() as session:
         return adding.add_from_link(session, url, title)
 

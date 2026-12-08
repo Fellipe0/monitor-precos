@@ -29,12 +29,27 @@ SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 
 def _sync_serpapi_usage() -> None:
+    """Atualiza o contador de buscas da SerpApi com o uso real das contas."""
     with db.new_session() as session:
         serpapi_shopping.sync_usage(session)
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    """Ciclo de vida do servidor: prepara tudo ao subir e desliga ao parar.
+
+    Ao subir: logs, confere as migrations, cria as lojas, liga o agendador, atualiza o
+    uso da SerpApi em segundo plano e, se houver celular pareado, a sincronização.
+
+    Args:
+        _app: A aplicação FastAPI (não usada).
+
+    Yields:
+        Nada; o servidor atende requisições enquanto o gerador está suspenso.
+
+    Raises:
+        RuntimeError: O banco não está na última migration.
+    """
     setup_logging()
     if not db.is_migrated():
         message = "Banco de dados não está migrado. Rode: uv run alembic upgrade head"
@@ -65,7 +80,17 @@ app.include_router(mobile_web.router)
 
 @app.middleware("http")
 async def same_origin_only(request: Request, call_next):
-    """Sem login, qualquer site aberto no navegador poderia mandar formulários para cá."""
+    """Recusa formulários vindos de outros sites.
+
+    Sem login, qualquer site aberto no navegador poderia mandar formulários para cá.
+
+    Args:
+        request: Requisição atual.
+        call_next: Próximo passo da cadeia de middlewares.
+
+    Returns:
+        403 para método que altera dados vindo de outra origem; senão, a resposta normal.
+    """
     if request.method not in SAFE_METHODS:
         origin = request.headers.get("origin")
         if origin and urlsplit(origin).hostname not in LOCAL_HOSTS:
@@ -74,6 +99,14 @@ async def same_origin_only(request: Request, call_next):
 
 
 def _wants_json(request: Request) -> bool:
+    """Diz se a resposta de erro deve ser JSON em vez de página.
+
+    Args:
+        request: Requisição atual.
+
+    Returns:
+        True para /health, /debug, /api ou quando o cliente aceita JSON.
+    """
     return request.url.path.startswith(("/health", "/debug", "/api")) or (
         "application/json" in request.headers.get("accept", "")
     )
@@ -81,6 +114,15 @@ def _wants_json(request: Request) -> bool:
 
 @app.exception_handler(StarletteHTTPException)
 async def http_error(request: Request, exc: StarletteHTTPException):
+    """Mostra erros HTTP (404, 400...) como página ou JSON.
+
+    Args:
+        request: Requisição atual.
+        exc: O erro HTTP.
+
+    Returns:
+        A resposta de erro com o mesmo status.
+    """
     if _wants_json(request):
         return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
     message = "Página não encontrada." if exc.status_code == 404 else str(exc.detail)
@@ -92,6 +134,15 @@ async def http_error(request: Request, exc: StarletteHTTPException):
 
 @app.exception_handler(Exception)
 async def unexpected_error(request: Request, exc: Exception):
+    """Registra no log um erro inesperado e mostra uma mensagem amigável.
+
+    Args:
+        request: Requisição atual.
+        exc: O erro.
+
+    Returns:
+        Resposta 500: JSON, trecho de página (HTMX) ou página com o caminho do log.
+    """
     log.error("Erro inesperado em %s %s", request.method, request.url.path, exc_info=exc)
     if _wants_json(request):
         return JSONResponse({"detail": "Erro interno"}, status_code=500)
@@ -105,6 +156,11 @@ async def unexpected_error(request: Request, exc: Exception):
 
 @app.get("/health")
 def health():
+    """Estado do app, usado também para saber se já há um monitor no ar.
+
+    Returns:
+        Nome do app, status, se o banco responde, se o agendador roda e a versão.
+    """
     try:
         with db.engine.connect() as connection:
             connection.execute(text("SELECT 1"))
@@ -121,6 +177,11 @@ def health():
 
 
 def already_running() -> bool:
+    """Diz se já há um Price Monitor ouvindo na porta configurada.
+
+    Returns:
+        True se /health responde como o Price Monitor.
+    """
     try:
         response = httpx.get(f"http://127.0.0.1:{settings.app_port}/health", timeout=2)
         return response.json().get("app") == "price-monitor"
@@ -129,7 +190,10 @@ def already_running() -> bool:
 
 
 def run() -> None:
-    """Entrypoint `uv run price-monitor`. Uma instância só: se já estiver no ar, sai em paz."""
+    """Entrypoint `uv run price-monitor`: sobe só o servidor, sem janela.
+
+    Uma instância só: se já estiver no ar, sai em paz.
+    """
     setup_logging()
     if already_running():
         log.info("Price Monitor já está rodando na porta %s", settings.app_port)

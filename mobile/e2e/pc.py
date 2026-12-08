@@ -77,6 +77,15 @@ TEST_LINK = "https://www.kabum.com.br/produto/999/air-fryer-e2e"
 
 
 def _fake_preview(session, url):
+    """Prévia fixa da loja de teste, para adicionar produto sem internet.
+
+    Args:
+        session: Sessão do banco (não usada).
+        url: Link enviado pelo celular.
+
+    Returns:
+        A prévia de uma air fryer de R$ 399,90 na Kabum.
+    """
     data = ProductData(title="Air fryer 5 litros", url=url, store_domain="kabum.com.br",
                        price_cash=Decimal("399.90"))  # fmt: skip
     return PreviewResult(data=data, store=None)

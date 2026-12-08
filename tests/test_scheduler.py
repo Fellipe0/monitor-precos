@@ -8,6 +8,7 @@ from helpers import make_product
 
 
 def test_state_file_missing_or_corrupt_is_empty():
+    """Arquivo de estado ausente ou corrompido conta como nenhuma execução."""
     assert scheduler.read_state() == {}
     scheduler._state_file().write_text("{não é json", encoding="utf-8")
     assert scheduler.read_state() == {}
@@ -15,6 +16,7 @@ def test_state_file_missing_or_corrupt_is_empty():
 
 
 def test_check_all_job_runs_monitor_and_records_time(monkeypatch):
+    """A tarefa de verificação roda o monitor e grava a hora."""
     calls = []
     monkeypatch.setattr(scheduler.monitor, "check_all", lambda: calls.append("check"))
     scheduler.run_check_all()
@@ -23,6 +25,7 @@ def test_check_all_job_runs_monitor_and_records_time(monkeypatch):
 
 
 def test_weekly_rediscovery_job_records_time(monkeypatch):
+    """A tarefa de redescoberta semanal grava a hora."""
     calls = []
     monkeypatch.setattr(scheduler.monitor, "weekly_rediscovery", lambda: calls.append("weekly"))
     scheduler.run_weekly_rediscovery()
@@ -31,6 +34,7 @@ def test_weekly_rediscovery_job_records_time(monkeypatch):
 
 
 def test_purge_trash_job_uses_its_own_session(session):
+    """A limpeza da lixeira abre a própria sessão e apaga o que venceu."""
     from datetime import timedelta
 
     from app.models import utcnow
@@ -46,6 +50,7 @@ def test_purge_trash_job_uses_its_own_session(session):
 
 
 def test_start_registers_recurring_jobs_and_shutdown(monkeypatch):
+    """Ao ligar, o agendador registra as tarefas periódicas; depois desliga."""
     test_scheduler = BackgroundScheduler()
     monkeypatch.setattr(scheduler, "scheduler", test_scheduler)
     scheduler.start()
@@ -61,6 +66,7 @@ def test_start_registers_recurring_jobs_and_shutdown(monkeypatch):
 
 
 def test_installed_app_looks_for_new_version_on_start_and_every_half_hour(monkeypatch):
+    """Só o app instalado procura versão nova, ao abrir e a cada 30 minutos."""
     test_scheduler = BackgroundScheduler()
     monkeypatch.setattr(scheduler, "scheduler", test_scheduler)
     scheduler.start()  # código-fonte: atualiza com git pull, não consulta o GitHub

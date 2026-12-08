@@ -17,6 +17,7 @@ from app import config
     ],
 )  # fmt: skip
 def test_user_data_dir(monkeypatch, platform, env, expected):
+    """A pasta de dados do app instalado segue o padrão de cada sistema."""
     monkeypatch.setattr(config.sys, "platform", platform)
     for key, value in env.items():
         monkeypatch.setenv(key, value)
@@ -24,6 +25,7 @@ def test_user_data_dir(monkeypatch, platform, env, expected):
 
 
 def test_user_data_dir_mac_and_linux_default(monkeypatch, tmp_path):
+    """Sem variável de ambiente, Mac e Linux usam a pasta padrão do usuário."""
     monkeypatch.setattr(config.Path, "home", lambda: tmp_path)
     monkeypatch.setattr(config.sys, "platform", "darwin")
     assert config._user_data_dir() == tmp_path / "Library/Application Support/PriceMonitor"
@@ -33,11 +35,13 @@ def test_user_data_dir_mac_and_linux_default(monkeypatch, tmp_path):
 
 
 def test_in_container_looks_for_dockerenv(monkeypatch):
+    """Dentro do Docker é detectado pelo arquivo /.dockerenv."""
     monkeypatch.setattr(config.Path, "exists", lambda self: self.as_posix() == "/.dockerenv")
     assert config._in_container()
 
 
 def test_setup_logging_writes_to_data_dir_once(monkeypatch):
+    """O log vai para <data_dir>/logs/app.log e não duplica ao configurar de novo."""
     root = logging.getLogger()
     before = list(root.handlers)
     monkeypatch.setattr(config, "_logging_ready", False)

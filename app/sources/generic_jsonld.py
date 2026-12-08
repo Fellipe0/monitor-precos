@@ -1,6 +1,7 @@
-"""Leitor genérico: dados estruturados schema.org Product/Offer (JSON-LD, microdata, OpenGraph).
+"""Leitor genérico: dados estruturados schema.org Product/Offer.
 
-Resolve a maioria das lojas; só ganha módulo próprio em sources/stores a loja em que falhar.
+Lê JSON-LD, microdata e OpenGraph. Resolve a maioria das lojas; só ganha módulo próprio
+em sources/stores a loja em que falhar.
 """
 
 import re
@@ -20,13 +21,30 @@ GTIN_KEYS = ("gtin13", "gtin", "gtin12", "gtin14", "gtin8", "ean", "isbn")
 
 
 def _types(item: dict) -> set[str]:
+    """Tipos schema.org do item, em minúsculas e sem o prefixo de URL.
+
+    Args:
+        item: Objeto de dados estruturados.
+
+    Returns:
+        Os tipos do campo @type.
+    """
     value = item.get("@type") or []
     values = value if isinstance(value, list) else [value]
     return {str(v).rsplit("/", 1)[-1].lower() for v in values}
 
 
 def _walk(node: Any):
-    """Todos os dicts aninhados (JSON-LD usa @graph, listas e objetos dentro de objetos)."""
+    """Percorre todos os dicts aninhados.
+
+    JSON-LD usa @graph, listas e objetos dentro de objetos.
+
+    Args:
+        node: Dict, lista ou valor.
+
+    Yields:
+        Cada dict encontrado, inclusive o próprio `node`.
+    """
     if isinstance(node, dict):
         yield node
         for value in node.values():
@@ -37,12 +55,28 @@ def _walk(node: Any):
 
 
 def _first(value: Any) -> Any:
+    """Primeiro item, se for lista.
+
+    Args:
+        value: Valor ou lista de valores.
+
+    Returns:
+        O primeiro item da lista (None se vazia) ou o próprio valor.
+    """
     if isinstance(value, list):
         return value[0] if value else None
     return value
 
 
 def _text(value: Any) -> str | None:
+    """Texto de um campo que pode ser lista, objeto ou valor simples.
+
+    Args:
+        value: Valor do campo.
+
+    Returns:
+        O texto sem espaços nas pontas (de "name", "@value" ou "url" em objetos), ou None.
+    """
     value = _first(value)
     if isinstance(value, dict):
         value = value.get("name") or value.get("@value") or value.get("url")
@@ -53,6 +87,14 @@ def _text(value: Any) -> str | None:
 
 
 def _condition(value: Any) -> str:
+    """Normaliza o estado do produto (itemCondition).
+
+    Args:
+        value: Valor do campo itemCondition.
+
+    Returns:
+        "used", "refurbished" ou "new".
+    """
     text = (_text(value) or "").lower()
     if "used" in text or "usado" in text or "damaged" in text:
         return "used"
@@ -62,6 +104,14 @@ def _condition(value: Any) -> str:
 
 
 def _offer_prices(offer: dict) -> list[Decimal]:
+    """Preços de uma oferta: price, lowPrice e os de priceSpecification.
+
+    Args:
+        offer: Objeto Offer ou AggregateOffer.
+
+    Returns:
+        Os preços válidos encontrados.
+    """
     prices = [parse_price(offer.get(key)) for key in ("price", "lowPrice")]
     for spec in _walk(offer.get("priceSpecification")):
         prices.append(parse_price(spec.get("price")))
@@ -69,6 +119,14 @@ def _offer_prices(offer: dict) -> list[Decimal]:
 
 
 def _image(value: Any) -> str | None:
+    """Link da imagem, que pode vir como texto, lista ou ImageObject.
+
+    Args:
+        value: Valor do campo image.
+
+    Returns:
+        O link da imagem, ou None.
+    """
     value = _first(value)
     if isinstance(value, dict):
         value = value.get("url") or value.get("contentUrl")
@@ -76,6 +134,14 @@ def _image(value: Any) -> str | None:
 
 
 def _gtin(item: dict) -> str | None:
+    """Código de barras do produto, no primeiro campo GTIN preenchido.
+
+    Args:
+        item: Objeto Product.
+
+    Returns:
+        Só os dígitos do código, ou None.
+    """
     for key in GTIN_KEYS:
         digits = re.sub(r"\D", "", _text(item.get(key)) or "")
         if digits:
@@ -84,6 +150,18 @@ def _gtin(item: dict) -> str | None:
 
 
 def _from_product(item: dict, url: str) -> ProductData:
+    """Monta os dados a partir de um objeto schema.org Product.
+
+    O menor preço de produto novo é o à vista e o maior, o parcelado. Basta uma oferta
+    disponível para contar como em estoque.
+
+    Args:
+        item: Objeto Product.
+        url: Endereço da página.
+
+    Returns:
+        Os dados do produto.
+    """
     offers = [o for o in _walk(item.get("offers")) if _types(o) & {"offer", "aggregateoffer"}]
     if not offers:  # ofertas sem @type
         raw = item.get("offers")
@@ -122,7 +200,25 @@ def _from_product(item: dict, url: str) -> ProductData:
 
 
 def _from_opengraph(og: dict, url: str) -> ProductData:
+    """Monta os dados a partir das meta tags OpenGraph.
+
+    Args:
+        og: Meta tags OpenGraph da página.
+        url: Endereço da página.
+
+    Returns:
+        Os dados do produto.
+    """
+
     def get(*keys):
+        """Primeiro valor preenchido entre as meta tags dadas.
+
+        Args:
+            *keys: Nomes das meta tags, em ordem de preferência.
+
+        Returns:
+            O texto do valor, ou None.
+        """
         return next((_text(og.get(k)) for k in keys if og.get(k)), None)
 
     availability = (get("product:availability", "og:availability") or "instock").lower()
@@ -139,6 +235,21 @@ def _from_opengraph(og: dict, url: str) -> ProductData:
 
 
 def parse(html: str, url: str) -> ProductData:
+    """Lê os dados do produto dos dados estruturados da página.
+
+    Prefere o Product com preço; sem preço, completa com o OpenGraph. Sem nome nos dados,
+    usa o <h1> ou o og:title.
+
+    Args:
+        html: HTML da página.
+        url: Endereço da página.
+
+    Returns:
+        Os dados do produto.
+
+    Raises:
+        ParseError: A página não tem dados de produto ou não informa o nome.
+    """
     try:
         data = extruct.extract(
             html, base_url=url, syntaxes=["json-ld", "microdata", "opengraph"], uniform=True
@@ -172,6 +283,15 @@ def parse(html: str, url: str) -> ProductData:
 
 
 def _merge(main: ProductData, extra: ProductData) -> ProductData:
+    """Completa preço, imagem e marca que faltam em `main` com os de `extra`.
+
+    Args:
+        main: Dados principais (alterados no lugar).
+        extra: Dados de reserva.
+
+    Returns:
+        O próprio `main`.
+    """
     for field in ("price_cash", "image_url", "brand"):
         if getattr(main, field) is None:
             setattr(main, field, getattr(extra, field))

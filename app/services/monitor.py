@@ -30,6 +30,19 @@ REPEAT_AFTER = timedelta(hours=24)
 
 
 def _check_offer(session: Session, offer: Offer, store: Store) -> PriceSnapshot | None:
+    """Lê o preço atual da oferta na página da loja.
+
+    Qualquer falha fica na oferta, sem parar as outras; depois de 5 falhas seguidas, a
+    oferta é desativada.
+
+    Args:
+        session: Sessão do banco.
+        offer: Oferta a ler.
+        store: Loja da oferta.
+
+    Returns:
+        A leitura nova (ainda não gravada), ou None se falhou.
+    """
     try:
         data = load_product(offer.url, store.adapter)
         if data.price_cash is None:
@@ -60,6 +73,21 @@ def _check_offer(session: Session, offer: Offer, store: Store) -> PriceSnapshot 
 def should_alert(
     product: Product, offer: Offer, snapshot: PriceSnapshot, last_alert: Alert | None
 ) -> bool:
+    """Diz se a leitura merece alerta de preço baixo.
+
+    Alerta quando o produto está sendo monitorado, a oferta é válida e tem estoque e o
+    preço (por unidade, em pack) está pelo menos o gatilho abaixo do valor médio. A mesma
+    oferta só alerta de novo em 24 h se o preço cair mais.
+
+    Args:
+        product: Produto.
+        offer: Oferta lida.
+        snapshot: Leitura nova.
+        last_alert: Último alerta da oferta, se houver.
+
+    Returns:
+        True se deve alertar.
+    """
     if product.status != ProductStatus.monitoring or product.reference_price is None:
         return False
     if offer.match_status not in VALID_MATCH or not snapshot.in_stock:
@@ -74,13 +102,34 @@ def should_alert(
 
 
 def _last_alert(session: Session, offer_id: int) -> Alert | None:
+    """Último alerta enviado para a oferta.
+
+    Args:
+        session: Sessão do banco.
+        offer_id: Id da oferta.
+
+    Returns:
+        O alerta mais recente, ou None.
+    """
     return session.exec(
         select(Alert).where(Alert.offer_id == offer_id).order_by(col(Alert.sent_at).desc())
     ).first()
 
 
 def check_product(session: Session, product_id: int, notify=None) -> int:
-    """Verifica as ofertas válidas do produto. Devolve quantos alertas disparou."""
+    """Verifica as ofertas válidas do produto e alerta sobre preços baixos.
+
+    Antes, compara de novo as ofertas com as regras de hoje; lojas bloqueadas ou que
+    bloqueiam leitura ficam de fora. Depois, atualiza o valor médio.
+
+    Args:
+        session: Sessão do banco.
+        product_id: Id do produto.
+        notify: Função que mostra a notificação; padrão: notifier.notify.
+
+    Returns:
+        Quantos alertas disparou.
+    """
     notify = notify or notifier.notify
     product = session.get(Product, product_id)
     if product is None or product.status != ProductStatus.monitoring:
@@ -108,10 +157,21 @@ def check_product(session: Session, product_id: int, notify=None) -> int:
 
 
 def _send_alerts(session: Session, product: Product, checked: list, notify) -> int:
-    """Avalia o alerta para cada (oferta, loja, snapshot) recém-lido. Devolve quantos enviou.
+    """Avalia o alerta para cada (oferta, loja, leitura) recém-lido.
 
-    Compara com o valor médio de ANTES destas leituras (quem chama o atualiza depois): senão o
-    próprio preço baixo puxaria a média para baixo e esconderia o alerta."""
+    Compara com o valor médio de ANTES destas leituras (quem chama o atualiza depois):
+    senão o próprio preço baixo puxaria a média para baixo e esconderia o alerta. O aviso
+    vai para o PC e para os celulares; falhar ao avisar não impede o registro do alerta.
+
+    Args:
+        session: Sessão do banco.
+        product: Produto.
+        checked: Tuplas (oferta, loja, leitura).
+        notify: Função que mostra a notificação no PC.
+
+    Returns:
+        Quantos alertas enviou.
+    """
     sent = 0
     for offer, store, snapshot in checked:
         if not should_alert(product, offer, snapshot, _last_alert(session, offer.id)):
@@ -144,6 +204,13 @@ def _send_alerts(session: Session, product: Product, checked: list, notify) -> i
 
 
 def _each_monitoring(job) -> None:
+    """Roda a tarefa para cada produto monitorado, cada um com sessão própria.
+
+    Um produto com problema não para os outros.
+
+    Args:
+        job: Função (sessão, id do produto).
+    """
     with db.new_session() as session:
         ids = session.exec(
             select(Product.id).where(Product.status == ProductStatus.monitoring)
@@ -157,12 +224,24 @@ def _each_monitoring(job) -> None:
 
 
 def check_all() -> None:
+    """Verifica os preços de todos os produtos monitorados."""
     _each_monitoring(check_product)
 
 
 def rediscover(session: Session, product_id: int, notify=None) -> int:
-    """Busca semanal: novas ofertas, preços das lojas que bloqueiam e valor médio; depois alerta
-    sobre esses preços vindos da busca (os lidos da página já passam pelo check de 6h)."""
+    """Busca semanal de um produto, com alerta sobre os preços vindos da busca.
+
+    Acha ofertas novas, atualiza os preços das lojas que bloqueiam leitura e o valor
+    médio. Os preços lidos da página já passam pela verificação de 6 em 6 horas.
+
+    Args:
+        session: Sessão do banco.
+        product_id: Id do produto.
+        notify: Função que mostra a notificação; padrão: notifier.notify.
+
+    Returns:
+        Quantos alertas disparou.
+    """
     started = utcnow()
     discovery.discover(session, product_id)
     product = session.get(Product, product_id)
@@ -187,4 +266,5 @@ def rediscover(session: Session, product_id: int, notify=None) -> int:
 
 
 def weekly_rediscovery() -> None:
+    """Refaz a busca em outras lojas de todos os produtos monitorados."""
     _each_monitoring(rediscover)

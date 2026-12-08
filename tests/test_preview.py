@@ -1,3 +1,5 @@
+"""Testes da prévia do link colado."""
+
 import pytest
 
 from app.services import preview as preview_module
@@ -8,11 +10,16 @@ from helpers import FIXTURES
 
 @pytest.fixture(autouse=True)
 def _no_redirect(monkeypatch):
-    """Sem rede: o encurtador "não redireciona" (o endereço final é o próprio link)."""
+    """Sem rede: o encurtador "não redireciona" (o endereço final é o próprio link).
+
+    Args:
+        monkeypatch: Fixture do pytest para trocar fetcher.resolve.
+    """
     monkeypatch.setattr(preview_module.fetcher, "resolve", lambda url: url)
 
 
 def test_short_link_uses_reader_of_destination_store(session, monkeypatch):
+    """Link curto usa o leitor da loja de destino."""
     amazon = (FIXTURES / "html" / "real" / "amazon.com.br__1.html").read_text(encoding="utf-8")
     final = "https://www.amazon.com.br/dp/B082FQD17H?social_share=x"
     monkeypatch.setattr(
@@ -26,6 +33,7 @@ def test_short_link_uses_reader_of_destination_store(session, monkeypatch):
 
 
 def test_canonical_url_removes_tracking():
+    """O link canônico tira os parâmetros de rastreio."""
     from app.sources import canonical_url
 
     a = "https://www.amazon.com.br/dp/B082FQD17H?lv=shuf&social_share=x"
@@ -44,7 +52,18 @@ MAGALU_LINK = (
 
 
 def test_blocked_store_name_comes_from_the_link(session, monkeypatch):
+    """Em loja que bloqueia leitura, o nome vem do link e a página não é aberta."""
+
     def no_fetch(*args, **kwargs):
+        """Falha se alguém tentar abrir a página.
+
+        Args:
+            *args: Ignorados.
+            **kwargs: Ignorados.
+
+        Raises:
+            AssertionError: Sempre.
+        """
         raise AssertionError("a página da Magalu não deve ser aberta")
 
     monkeypatch.setattr(preview_module.fetcher, "fetch", no_fetch)
@@ -57,6 +76,7 @@ def test_blocked_store_name_comes_from_the_link(session, monkeypatch):
 
 
 def test_title_from_url():
+    """O nome do produto sai das palavras do link."""
     from app.sources import title_from_url
 
     assert (
@@ -69,7 +89,17 @@ def test_title_from_url():
 
 
 def test_new_site_that_blocks_uses_the_link_name(session, monkeypatch):
+    """Site novo que bloqueia usa o nome do link."""
+
     def blocked(url):
+        """Simula o site bloqueando a leitura.
+
+        Args:
+            url: Link (ignorado).
+
+        Raises:
+            fetcher.BlockedError: Sempre.
+        """
         raise preview_module.fetcher.BlockedError("A loja bloqueou a leitura desta página.")
 
     monkeypatch.setattr(preview_module.fetcher, "fetch", blocked)
@@ -93,6 +123,14 @@ def test_mercado_livre_short_link_goes_past_the_login_wall(session, monkeypatch)
     opened = []
 
     def fetch(url):
+        """Registra o link aberto e devolve a tela de verificação do ML.
+
+        Args:
+            url: Link aberto.
+
+        Returns:
+            A tela de verificação.
+        """
         opened.append(url)
         return FetchResult("<title>Mercado Libre</title>", ML_WALL, 200, True)
 
@@ -108,6 +146,7 @@ def test_mercado_livre_short_link_goes_past_the_login_wall(session, monkeypatch)
 def test_short_link_to_a_named_mercado_livre_page_takes_the_name_from_the_link(
     session, monkeypatch
 ):
+    """Link curto para página do ML com nome no link usa esse nome."""
     wall = (
         "https://www.mercadolivre.com.br/gz/account-verification?go=https%3A%2F%2Fproduto."
         "mercadolivre.com.br%2FMLB-3456789012-cooktop-inducao-midea-4-bocas-_JM"
@@ -120,16 +159,28 @@ def test_short_link_to_a_named_mercado_livre_page_takes_the_name_from_the_link(
 
 
 def test_store_that_blocks_and_link_without_name_asks_for_the_name(session, monkeypatch):
+    """Loja que bloqueia com link sem nome pede o nome à pessoa."""
     monkeypatch.setattr(preview_module, "load_product", None)
     result = preview(session, "https://www.mercadolivre.com.br/p/MLB70126958")
     assert result.needs_title and result.price_from_search
 
 
 def test_any_short_link_to_a_store_that_blocks_reading_uses_the_final_link(session, monkeypatch):
-    """bit.ly, amzn.to, tinyurl…: segue o redirecionamento e decide pela loja de destino,
-    sem abrir a página dela."""
+    """Link curto para loja que bloqueia leitura usa o link final.
+
+    bit.ly, amzn.to, tinyurl…: segue o redirecionamento e decide pela loja de destino, sem
+    abrir a página dela.
+    """
 
     def no_fetch(url):
+        """Falha se alguém tentar abrir a página.
+
+        Args:
+            url: Link (ignorado).
+
+        Raises:
+            AssertionError: Sempre.
+        """
         raise AssertionError("a página da Magalu não deve ser aberta")
 
     monkeypatch.setattr(preview_module.fetcher, "resolve", lambda url: MAGALU_LINK)
@@ -141,11 +192,20 @@ def test_any_short_link_to_a_store_that_blocks_reading_uses_the_final_link(sessi
 
 
 def test_short_link_to_a_readable_store_reads_the_final_page(session, monkeypatch):
+    """Link curto para loja legível lê a página final."""
     amazon = (FIXTURES / "html" / "real" / "amazon.com.br__1.html").read_text(encoding="utf-8")
     final = "https://www.amazon.com.br/dp/B082FQD17H"
     opened = []
 
     def fetch(url):
+        """Registra o link aberto e devolve a página da Amazon.
+
+        Args:
+            url: Link aberto.
+
+        Returns:
+            A página salva da Amazon.
+        """
         opened.append(url)
         return FetchResult(amazon, url, 200, False)
 
@@ -156,6 +216,7 @@ def test_short_link_to_a_readable_store_reads_the_final_page(session, monkeypatc
 
 
 def test_short_link_that_redirects_to_the_login_wall_skips_the_page(session, monkeypatch):
+    """Link curto que cai na tela de verificação não abre a página."""
     monkeypatch.setattr(preview_module.fetcher, "resolve", lambda url: ML_WALL)
     monkeypatch.setattr(preview_module.fetcher, "fetch", None)
     result = preview(session, "https://meli.la/2NqusLd")

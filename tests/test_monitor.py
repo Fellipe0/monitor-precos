@@ -1,3 +1,5 @@
+"""Testes da verificação periódica dos preços e da regra do alerta."""
+
 from datetime import timedelta
 from decimal import Decimal
 
@@ -16,10 +18,30 @@ class Page:
     """Substitui load_product: devolve o preço configurado, ou levanta erro."""
 
     def __init__(self, price="1000.00", in_stock=True, error=None, card=None):
+        """Configura a página.
+
+        Args:
+            price: Preço à vista em texto.
+            in_stock: Se está disponível.
+            error: Exceção levantada ao ler, se houver.
+            card: Preço parcelado em texto, se houver.
+        """
         self.price, self.in_stock, self.error, self.calls = price, in_stock, error, 0
         self.card = card
 
     def __call__(self, url, adapter="generic_jsonld"):
+        """Lê a página (substitui load_product).
+
+        Args:
+            url: Link da oferta.
+            adapter: Leitor da loja (ignorado).
+
+        Returns:
+            Os dados do produto configurados.
+
+        Raises:
+            Exception: A exceção configurada em `error`.
+        """
         self.calls += 1
         if self.error:
             raise self.error
@@ -32,19 +54,43 @@ class Page:
 
 @pytest.fixture
 def notified():
+    """Lista onde os alertas mostrados são registrados.
+
+    Returns:
+        Lista vazia.
+    """
     return []
 
 
 @pytest.fixture
 def product(session):
+    """Produto com valor médio de R$ 1.000.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        O produto.
+    """
     return make_product(session, reference_price=Decimal("1000.00"))
 
 
 def run(session, product, notified):
+    """Verifica o produto registrando os alertas.
+
+    Args:
+        session: Sessão do banco.
+        product: Produto.
+        notified: Lista onde os alertas são registrados.
+
+    Returns:
+        Quantos alertas dispararam.
+    """
     return monitor.check_product(session, product.id, notify=lambda *a: notified.append(a))
 
 
 def test_alert_fires_at_threshold(session, product, notified, monkeypatch):
+    """O alerta dispara exatamente no gatilho (5% abaixo do valor médio)."""
     offer = make_offer(session, product, "kabum", "1000.00")
     monkeypatch.setattr(monitor, "load_product", Page("950.00"))  # exatamente 5% abaixo
     assert run(session, product, notified) == 1
@@ -57,6 +103,7 @@ def test_alert_fires_at_threshold(session, product, notified, monkeypatch):
 
 
 def test_cash_discount_alone_does_not_alert(session, product, notified, monkeypatch):
+    """Desconto só à vista não dispara alerta."""
     offer = make_offer(session, product, "kabum", "1000.00")
     monkeypatch.setattr(monitor, "load_product", Page("900.00", card="1000.00"))  # só no Pix
     assert run(session, product, notified) == 0
@@ -64,18 +111,21 @@ def test_cash_discount_alone_does_not_alert(session, product, notified, monkeypa
 
 
 def test_no_alert_above_threshold(session, product, notified, monkeypatch):
+    """Preço acima do gatilho não dispara alerta."""
     make_offer(session, product, "kabum", "1000.00")
     monkeypatch.setattr(monitor, "load_product", Page("951.00"))
     assert run(session, product, notified) == 0
 
 
 def test_no_alert_when_out_of_stock(session, product, notified, monkeypatch):
+    """Sem estoque, não há alerta."""
     make_offer(session, product, "kabum", "1000.00")
     monkeypatch.setattr(monitor, "load_product", Page("800.00", in_stock=False))
     assert run(session, product, notified) == 0
 
 
 def test_no_repeat_within_24h_unless_price_drops(session, product, notified, monkeypatch):
+    """Em 24 h a mesma oferta só alerta de novo se o preço cair mais."""
     # 10 dias a R$ 1.000: o valor médio continua perto disso depois das leituras de hoje
     make_offer(session, product, "kabum", "1000.00", checked_at=utcnow() - timedelta(days=10))
     monkeypatch.setattr(monitor, "load_product", Page("900.00"))
@@ -86,6 +136,7 @@ def test_no_repeat_within_24h_unless_price_drops(session, product, notified, mon
 
 
 def test_repeats_after_24h(session, product, notified, monkeypatch):
+    """Depois de 24 h a oferta pode alertar de novo."""
     offer = make_offer(session, product, "kabum", "1000.00")
     session.add(
         Alert(
@@ -99,6 +150,7 @@ def test_repeats_after_24h(session, product, notified, monkeypatch):
 
 
 def test_purchased_product_is_not_checked(session, product, notified, monkeypatch):
+    """Produto comprado não é verificado."""
     make_offer(session, product, "kabum", "1000.00")
     product.status = ProductStatus.purchased
     session.commit()
@@ -109,6 +161,7 @@ def test_purchased_product_is_not_checked(session, product, notified, monkeypatc
 
 
 def test_pending_offers_are_not_checked(session, product, notified, monkeypatch):
+    """Ofertas pendentes não são verificadas."""
     make_offer(session, product, "kabum", "1000.00", status=MatchStatus.pending)
     page = Page("100.00")
     monkeypatch.setattr(monitor, "load_product", page)
@@ -117,6 +170,7 @@ def test_pending_offers_are_not_checked(session, product, notified, monkeypatch)
 
 
 def test_offer_deactivated_after_five_failures(session, product, notified, monkeypatch):
+    """A oferta é desativada depois de 5 falhas seguidas."""
     offer = make_offer(session, product, "kabum", "1000.00")
     monkeypatch.setattr(monitor, "load_product", Page(error=BlockedError("bloqueado")))
     for _ in range(4):
@@ -128,6 +182,7 @@ def test_offer_deactivated_after_five_failures(session, product, notified, monke
 
 
 def test_success_resets_failure_count(session, product, notified, monkeypatch):
+    """Uma leitura bem-sucedida zera a contagem de falhas."""
     offer = make_offer(session, product, "kabum", "1000.00")
     monkeypatch.setattr(monitor, "load_product", Page(error=BlockedError("bloqueado")))
     run(session, product, notified)
@@ -137,11 +192,21 @@ def test_success_resets_failure_count(session, product, notified, monkeypatch):
 
 
 def test_check_all_isolates_errors(session, monkeypatch):
+    """Erro num produto não para a verificação dos outros."""
     first = make_product(session, title="A")
     second = make_product(session, title="B")
     seen = []
 
     def flaky(s, product_id):
+        """Verificação que quebra no primeiro produto.
+
+        Args:
+            s: Sessão do banco (ignorada).
+            product_id: Id do produto.
+
+        Raises:
+            RuntimeError: Sempre.
+        """
         seen.append(product_id)
         if product_id == first.id:
             raise RuntimeError("quebrou")
@@ -154,6 +219,7 @@ def test_check_all_isolates_errors(session, monkeypatch):
 def test_blocked_store_is_skipped_without_counting_failures(
     session, product, notified, monkeypatch
 ):
+    """Loja que bloqueia leitura é pulada sem contar falha."""
     offer = make_offer(session, product, "magalu", "1000.00", status=MatchStatus.confirmed)
     page = Page("100.00")
     monkeypatch.setattr(monitor, "load_product", page)
@@ -163,6 +229,7 @@ def test_blocked_store_is_skipped_without_counting_failures(
 
 
 def test_weekly_search_price_can_alert(session, product, notified, monkeypatch):
+    """Preço vindo da busca semanal também pode alertar."""
     from app.services import discovery
     from app.sources.base import Candidate
 
@@ -183,6 +250,7 @@ def test_weekly_search_price_can_alert(session, product, notified, monkeypatch):
 
 
 def test_blocked_store_is_not_checked(session, product, notified, monkeypatch):
+    """Loja bloqueada pela pessoa não é verificada."""
     offer = make_offer(session, product, "kabum", "1000.00")
     store_row = session.get(Store, offer.store_id)
     store_row.enabled = False
@@ -193,6 +261,7 @@ def test_blocked_store_is_not_checked(session, product, notified, monkeypatch):
 
 
 def test_pack_alerts_by_unit_price_and_says_what_to_buy(session, product, notified, monkeypatch):
+    """Pack alerta pelo preço por unidade e diz o que é preciso comprar."""
     product.allow_packs = True
     make_offer(session, product, "kabum", "3000.00", title=f"{product.title} Pack com 3")
     monkeypatch.setattr(monitor, "load_product", Page("2850.00"))  # 950 por unidade: 5% abaixo
@@ -204,6 +273,7 @@ def test_pack_alerts_by_unit_price_and_says_what_to_buy(session, product, notifi
 
 
 def test_locked_product_keeps_checking_saved_packs(session, product, notified, monkeypatch):
+    """Com a trava de pack, os packs já salvos continuam sendo verificados."""
     product.allow_packs = False  # só barra pack novo na busca
     session.commit()
     make_offer(session, product, "kabum", "3000.00", title=f"{product.title} Pack com 3")
@@ -213,6 +283,7 @@ def test_locked_product_keeps_checking_saved_packs(session, product, notified, m
 
 
 def test_offer_that_no_longer_matches_does_not_alert(session, notified, monkeypatch):
+    """Oferta que deixou de bater com o produto não alerta."""
     product = make_product(session, title="Lava Louças 14 Serviços Midea 220V",
                            reference_price=Decimal("1000.00"))  # fmt: skip
     offer = make_offer(session, product, "kabum", "1000.00",

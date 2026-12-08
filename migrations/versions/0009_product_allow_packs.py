@@ -20,11 +20,13 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    """Adiciona products.allow_packs ("Aceitar packs"), ligado nos produtos que já existem."""
     with op.batch_alter_table('products', schema=None) as batch_op:
         batch_op.add_column(sa.Column('allow_packs', sa.Boolean(), server_default='1', nullable=False))
 
 
 def downgrade() -> None:
+    """Remove products.allow_packs."""
     # DROP COLUMN direto: com batch a tabela products seria recriada, e o DROP falha com as
     # chaves estrangeiras ligadas (ver 0004).
     op.execute("ALTER TABLE products DROP COLUMN allow_packs")

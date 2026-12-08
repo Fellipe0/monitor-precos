@@ -17,6 +17,18 @@ from helpers import make_offer, make_product
 
 @pytest.fixture
 def engine(tmp_path, monkeypatch):
+    """Banco em arquivo (WAL), como o do app, no lugar do banco em memória.
+
+    A sincronização lê e grava o banco na própria thread enquanto o teste também usa; o
+    banco em memória é uma conexão só, e duas threads nela derrubam o Python no Windows.
+
+    Args:
+        tmp_path: Pasta temporária do teste.
+        monkeypatch: Fixture do pytest para trocar o engine.
+
+    Yields:
+        O engine do teste.
+    """
     # A sincronização lê e grava o banco na própria thread enquanto o teste também usa. O banco
     # em memória dos outros testes é uma conexão só, e duas threads nela derrubam o Python no
     # Windows (access violation). Aqui é o mesmo banco do app: arquivo em WAL, uma conexão por
@@ -30,6 +42,11 @@ def engine(tmp_path, monkeypatch):
 
 @pytest.fixture
 def relay():
+    """Relay Nostr local, fechado no fim do teste.
+
+    Yields:
+        O relay.
+    """
     fake = FakeRelay()
     yield fake
     fake.close()
@@ -37,6 +54,16 @@ def relay():
 
 @pytest.fixture
 def service(engine, relay, monkeypatch):
+    """Sincronização apontando para o relay local, com tempos curtos.
+
+    Args:
+        engine: Engine do teste.
+        relay: Relay local.
+        monkeypatch: Fixture do pytest para trocar as configurações.
+
+    Yields:
+        A sincronização, ainda desligada; parada no fim do teste.
+    """
     monkeypatch.setattr(settings, "mobile_relays", [relay.url])
     monkeypatch.setattr(settings, "mobile_stun_servers", [])
     running = sync.Sync(beat_seconds=0.3, poll_seconds=0.1)
@@ -45,6 +72,17 @@ def service(engine, relay, monkeypatch):
 
 
 def _pair(service, relay, name="iPhone", push=None) -> Phone:
+    """Pareia um celular falso pelo relay, como o app do celular faria.
+
+    Args:
+        service: Sincronização ligada.
+        relay: Relay local.
+        name: Nome do celular.
+        push: Assinatura de notificação, se houver.
+
+    Returns:
+        O celular pareado.
+    """
     with db.new_session() as session:
         _, url = devices.start_pairing(session)
     service.refresh()
@@ -56,11 +94,17 @@ def _pair(service, relay, name="iPhone", push=None) -> Phone:
 
 
 def _paired_names():
+    """Nomes dos celulares pareados.
+
+    Returns:
+        Os nomes, do mais antigo para o mais novo.
+    """
     with db.new_session() as session:
         return [d.name for d in devices.paired(session)]
 
 
 def test_phone_reading_the_qr_code_gets_paired_and_receives_the_list(session, service, relay):
+    """O celular que lê o QR code é pareado e recebe a lista."""
     make_offer(session, make_product(session, title="Cooktop"), "kabum", price="1899.90")
     service.start()
 
@@ -73,6 +117,7 @@ def test_phone_reading_the_qr_code_gets_paired_and_receives_the_list(session, se
 
 
 def test_pc_keeps_sending_a_sign_of_life_while_open(session, service, relay):
+    """Com o app aberto, o PC manda sinal de vida."""
     service.start()
     phone = _pair(service, relay)
 
@@ -83,6 +128,7 @@ def test_pc_keeps_sending_a_sign_of_life_while_open(session, service, relay):
 
 
 def test_new_price_reaches_the_phone_without_any_action(session, service, relay):
+    """Preço novo chega ao celular sem ninguém fazer nada."""
     product = make_product(session, title="Lava-louças")
     service.start()
     phone = _pair(service, relay)
@@ -99,6 +145,7 @@ def test_new_price_reaches_the_phone_without_any_action(session, service, relay)
 
 
 def test_removed_phone_stops_receiving_updates(session, service, relay):
+    """Celular removido para de receber atualizações."""
     service.start()
     phone = _pair(service, relay)
     wait_for(lambda: phone.mailbox("beat"))
@@ -112,6 +159,7 @@ def test_removed_phone_stops_receiving_updates(session, service, relay):
 
 
 def test_direct_connection_delivers_the_list(session, service, relay):
+    """A conexão direta entrega a lista."""
     make_offer(session, make_product(session, title="Notebook"), "kabum", price="4999.00")
     service.start()
     phone = _pair(service, relay)
@@ -123,6 +171,7 @@ def test_direct_connection_delivers_the_list(session, service, relay):
 
 
 def test_big_list_arrives_whole_over_the_direct_connection(session, service, relay):
+    """Lista grande chega inteira pela conexão direta, em pedaços."""
     for n in range(40):
         make_offer(session, make_product(session, title=f"Produto {n} " + "x" * 200), "kabum")
     service.start()
@@ -134,6 +183,7 @@ def test_big_list_arrives_whole_over_the_direct_connection(session, service, rel
 
 
 def test_connection_request_from_unpaired_phone_gets_no_answer(session, service, relay):
+    """Pedido de conexão de celular não pareado fica sem resposta."""
     service.start()
     with db.new_session() as s:
         _, url = devices.start_pairing(s)
@@ -146,6 +196,7 @@ def test_connection_request_from_unpaired_phone_gets_no_answer(session, service,
 
 
 def test_one_relay_down_does_not_stop_the_others(session, relay, engine, monkeypatch):
+    """Um relay fora do ar não para os outros."""
     monkeypatch.setattr(settings, "mobile_relays", ["ws://127.0.0.1:9", relay.url])
     monkeypatch.setattr(settings, "mobile_stun_servers", [])
     running = sync.Sync(beat_seconds=0.3, poll_seconds=0.1)
@@ -158,6 +209,7 @@ def test_one_relay_down_does_not_stop_the_others(session, relay, engine, monkeyp
 
 
 def test_stop_is_quick_and_safe_twice(service):
+    """Parar é rápido e pode ser chamado duas vezes."""
     service.start()
     service.stop()
     service.stop()
@@ -166,6 +218,7 @@ def test_stop_is_quick_and_safe_twice(service):
 
 
 def test_status_tells_how_many_relays_are_connected(session, service, relay):
+    """O estado diz quantos relays estão conectados."""
     service.start()
 
     wait_for(lambda: service.status()["relays_connected"] == 1)
@@ -173,7 +226,15 @@ def test_status_tells_how_many_relays_are_connected(session, service, relay):
 
 
 async def _direct(phone: Phone, request: dict) -> dict:
-    """O celular abre a conexão direta, pede a lista e junta os pedaços."""
+    """O celular abre a conexão direta, pede a lista e junta os pedaços.
+
+    Args:
+        phone: Celular pareado.
+        request: Pedido enviado pelo canal de dados.
+
+    Returns:
+        A mensagem recebida, já juntada.
+    """
     from aiortc import RTCConfiguration, RTCPeerConnection
 
     pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))  # sem STUN: tudo em 127.0.0.1
@@ -186,6 +247,16 @@ async def _direct(phone: Phone, request: dict) -> dict:
 
 
 async def _ask(pc, phone: Phone, request: dict) -> dict:
+    """Negocia a conexão WebRTC pelo relay e espera a resposta completa.
+
+    Args:
+        pc: Conexão WebRTC do celular.
+        phone: Celular pareado.
+        request: Pedido enviado ao abrir o canal.
+
+    Returns:
+        A mensagem recebida, já juntada.
+    """
     from aiortc import RTCSessionDescription
 
     channel = pc.createDataChannel("pm")
@@ -194,10 +265,16 @@ async def _ask(pc, phone: Phone, request: dict) -> dict:
 
     @channel.on("open")
     def _open():
+        """Manda o pedido assim que o canal abre."""
         channel.send(json.dumps(request))
 
     @channel.on("message")
     def _message(raw):
+        """Junta os pedaços; com todos, entrega a mensagem.
+
+        Args:
+            raw: Pedaço recebido (JSON).
+        """
         msg = json.loads(raw)
         if msg["t"] == "part":
             parts[msg["i"]] = msg["data"]
@@ -212,6 +289,16 @@ async def _ask(pc, phone: Phone, request: dict) -> dict:
 
 
 def _product(n: int, history: int, offers: int) -> dict:
+    """Produto da lista com tamanho controlado.
+
+    Args:
+        n: Id do produto.
+        history: Quantos dias de histórico.
+        offers: Quantas ofertas.
+
+    Returns:
+        O produto como vai na lista do celular.
+    """
     return {
         "id": n,
         "title": f"Produto {n} " + "nome comprido " * 5,
@@ -226,12 +313,14 @@ def _product(n: int, history: int, offers: int) -> dict:
 
 
 def test_small_list_goes_whole_to_the_mailbox():
+    """Lista pequena vai inteira para a caixa postal."""
     data = {"generated_at": 1, "products": [_product(1, 30, 3)]}
 
     assert sync.mailbox_payload(data) == {"t": "snapshot", "data": data}
 
 
 def test_list_too_big_for_relays_goes_without_history_then_with_fewer_offers(monkeypatch):
+    """Lista grande demais vai sem histórico e, se preciso, com menos ofertas."""
     data = {"generated_at": 1, "products": [_product(n, 30, 10) for n in range(40)]}
 
     no_history_data = {**data, "products": [{**p, "history": []} for p in data["products"]]}
@@ -252,15 +341,22 @@ def test_list_too_big_for_relays_goes_without_history_then_with_fewer_offers(mon
 
 
 def test_garbage_from_a_relay_is_ignored():
+    """Lixo, assinatura falsa e evento repetido vindos do relay são ignorados."""
     received = []
 
     async def on_event(event):
+        """Registra o evento repassado.
+
+        Args:
+            event: Evento recebido.
+        """
         received.append(event)
 
     relays = sync.Relays([], on_event)
     good = crypto.sign_event(crypto.Keys(), 1, [], "x")
 
     async def feed():
+        """Entrega ao tratador mensagens ruins, um evento válido repetido e uma recusa."""
         await relays._handle("r", "não é json")
         await relays._handle("r", json.dumps(["EVENT", "pm", {**good, "sig": "00" * 64}]))
         await relays._handle("r", json.dumps(["EVENT", "pm", good]))
@@ -275,10 +371,21 @@ def test_garbage_from_a_relay_is_ignored():
 def test_phone_adds_a_product_by_link_and_the_pc_starts_tracking_it(
     session, service, relay, monkeypatch
 ):
+    """O celular adiciona produto por link e o PC passa a monitorá-lo."""
     searched = []
     monkeypatch.setattr(sync.discovery, "run_reserved", searched.append)
 
     def add_from_link(s, url, title=None):
+        """Salva um produto de teste no lugar de ler o link.
+
+        Args:
+            s: Sessão do banco.
+            url: Link enviado (ignorado).
+            title: Nome digitado (ignorado).
+
+        Returns:
+            O resultado com o produto salvo.
+        """
         product = make_product(s, title="Cooktop do celular")
         make_offer(s, product, "kabum", price="1500.00")
         return adding.Added(ok=True, product_id=product.id, title=product.title)
@@ -303,6 +410,7 @@ def test_phone_adds_a_product_by_link_and_the_pc_starts_tracking_it(
 
 
 def test_refused_link_answers_the_reason(session, service, relay, monkeypatch):
+    """Link recusado responde o motivo ao celular."""
     monkeypatch.setattr(
         sync.adding,
         "add_from_link",
@@ -318,6 +426,7 @@ def test_refused_link_answers_the_reason(session, service, relay, monkeypatch):
 
 
 def test_add_from_a_phone_that_is_not_paired_is_ignored(session, service, relay, monkeypatch):
+    """Pedido de celular não pareado é ignorado."""
     called = []
     monkeypatch.setattr(sync.adding, "add_from_link", lambda *a, **k: called.append(a))
     service.start()

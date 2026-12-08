@@ -1,3 +1,5 @@
+"""Testes da notificação Web Push enviada do PC ao celular."""
+
 import base64
 import json
 import os
@@ -13,12 +15,24 @@ from app.mobile import devices, push
 
 
 def _b64(data: bytes) -> str:
+    """Codifica em base64 para URL, sem o "=" do fim.
+
+    Args:
+        data: Bytes a codificar.
+
+    Returns:
+        O texto em base64url.
+    """
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
 @pytest.fixture
 def phone():
-    """O que o navegador do celular gera ao assinar as notificações."""
+    """O que o navegador do celular gera ao assinar as notificações.
+
+    Returns:
+        {"key": chave privada do celular, "auth": segredo, "subscription": assinatura}.
+    """
     key = ec.generate_private_key(ec.SECP256R1())
     auth = os.urandom(16)
     point = key.public_key().public_bytes(
@@ -32,14 +46,31 @@ def phone():
 
 
 def _client(handler) -> httpx.Client:
+    """Cliente HTTP que responde com o `handler` dado.
+
+    Args:
+        handler: Função que recebe a requisição e devolve a resposta.
+
+    Returns:
+        O cliente.
+    """
     return httpx.Client(transport=httpx.MockTransport(handler))
 
 
 def test_alert_reaches_the_push_service_encrypted_for_that_phone(session, phone):
+    """O alerta chega ao serviço de push cifrado para aquele celular."""
     me = devices.identity(session)
     sent = {}
 
     def handler(request):
+        """Guarda a requisição e aceita.
+
+        Args:
+            request: Requisição feita.
+
+        Returns:
+            Resposta 201.
+        """
         sent["request"] = request
         return httpx.Response(201)
 
@@ -62,10 +93,19 @@ def test_alert_reaches_the_push_service_encrypted_for_that_phone(session, phone)
 
 
 def test_request_is_signed_with_the_pc_alert_key_for_that_push_service(session, phone):
+    """A entrega é assinada com a chave VAPID do PC para aquele serviço de push."""
     me = devices.identity(session)
     sent = {}
 
     def handler(request):
+        """Guarda a assinatura e aceita.
+
+        Args:
+            request: Requisição feita.
+
+        Returns:
+            Resposta 201.
+        """
         sent["auth"] = request.headers["authorization"]
         return httpx.Response(201)
 
@@ -88,6 +128,7 @@ def test_request_is_signed_with_the_pc_alert_key_for_that_push_service(session, 
 
 
 def test_subscription_gone_is_reported_so_the_device_loses_it(session, phone):
+    """Assinatura cancelada (410) é informada para o aparelho perdê-la."""
     me = devices.identity(session)
 
     result = push.send(
@@ -101,9 +142,18 @@ def test_subscription_gone_is_reported_so_the_device_loses_it(session, phone):
 
 
 def test_push_service_down_is_a_failure_that_does_not_raise(session, phone):
+    """Serviço de push fora do ar é falha, sem levantar erro."""
     me = devices.identity(session)
 
     def boom(request):
+        """Simula o serviço fora do ar.
+
+        Args:
+            request: Requisição feita.
+
+        Raises:
+            httpx.ConnectError: Sempre.
+        """
         raise httpx.ConnectError("sem rede")
 
     assert push.send(phone["subscription"], {"t": 1}, me.vapid_private, client=_client(boom)) is (
@@ -121,6 +171,7 @@ def test_push_service_down_is_a_failure_that_does_not_raise(session, phone):
 
 
 def test_broken_subscription_is_a_failure(session):
+    """Assinatura quebrada é falha, sem levantar erro."""
     me = devices.identity(session)
 
     assert push.send({"endpoint": "x"}, {"t": 1}, me.vapid_private) is push.Result.failed

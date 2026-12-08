@@ -1,3 +1,5 @@
+"""Testes das telas Celular e Aparelhos."""
+
 import json
 from datetime import timedelta
 
@@ -10,33 +12,67 @@ from app.models import MobileDevice, utcnow
 
 
 class FakeService:
+    """Sincronização falsa que só conta as chamadas.
+
+    Attributes:
+        started: Quantas vezes foi ligada.
+        refreshed: Quantas vezes pediram para publicar de novo.
+        running: Se está ligada.
+    """
+
     def __init__(self):
+        """Começa desligada e sem chamadas."""
         self.started = 0
         self.refreshed = 0
         self.running = False
 
     def start(self):
+        """Conta e liga."""
         self.started += 1
         self.running = True
 
     def refresh(self):
+        """Conta o pedido para publicar de novo."""
         self.refreshed += 1
 
     def stop(self):
+        """Desliga."""
         self.running = False
 
     def status(self):
+        """Estado fixo para a tela Aparelhos.
+
+        Returns:
+            Ligada ou não, com 3 de 4 relays conectados.
+        """
         return {"running": self.running, "relays_connected": 3, "relays_total": 4}
 
 
 @pytest.fixture
 def service(monkeypatch):
+    """Sincronização falsa no lugar da do app.
+
+    Args:
+        monkeypatch: Fixture do pytest para trocar o serviço.
+
+    Returns:
+        O serviço falso.
+    """
     fake = FakeService()
     monkeypatch.setattr(sync, "service", fake)
     return fake
 
 
 def _pair_phone(session, name="iPhone") -> MobileDevice:
+    """Pareia um celular de teste.
+
+    Args:
+        session: Sessão do banco.
+        name: Nome do celular.
+
+    Returns:
+        O aparelho pareado.
+    """
     device, _ = devices.start_pairing(session)
     phone = crypto.Keys()
     secret = devices.secret_of(device)
@@ -48,17 +84,27 @@ def _pair_phone(session, name="iPhone") -> MobileDevice:
 
 
 def _link_data(html: str) -> dict:
+    """Dados do pareamento do link que está na página.
+
+    Args:
+        html: HTML da página com o QR code.
+
+    Returns:
+        Os dados decodificados do fragmento #p=.
+    """
     link = html[html.index("#p=") + 3 :].split('"')[0]
     return json.loads(crypto.unb64url(link))
 
 
 def test_menu_has_the_phone_page(client, service):
+    """O menu tem a tela Celular."""
     page = client.get("/")
 
     assert 'href="/mobile"' in page.text
 
 
 def test_phone_page_shows_how_to_install_the_app(client, service, monkeypatch):
+    """A tela Celular mostra como instalar o app."""
     monkeypatch.setattr(settings, "mobile_app_url", "https://exemplo.github.io/app/")
 
     page = client.get("/mobile")
@@ -70,6 +116,7 @@ def test_phone_page_shows_how_to_install_the_app(client, service, monkeypatch):
 
 
 def test_connect_button_shows_a_pairing_qr_code_and_starts_sync(client, service, session):
+    """O botão "Conectar celular" mostra o QR code e liga a sincronização."""
     response = client.post("/mobile/pair")
 
     assert response.status_code == 200
@@ -82,6 +129,7 @@ def test_connect_button_shows_a_pairing_qr_code_and_starts_sync(client, service,
 
 
 def test_pairing_status_says_waiting_then_connected(client, service, session):
+    """A situação do pareamento diz "esperando" e depois "conectado"."""
     client.post("/mobile/pair")
     device = devices.waiting(session)[0]
 
@@ -103,6 +151,7 @@ def test_pairing_status_says_waiting_then_connected(client, service, session):
 
 
 def test_expired_pairing_asks_for_a_new_qr_code(client, service, session):
+    """Pareamento vencido pede um QR code novo."""
     device, _ = devices.start_pairing(session)
     device.expires_at = utcnow() - timedelta(minutes=1)
     session.add(device)
@@ -114,6 +163,7 @@ def test_expired_pairing_asks_for_a_new_qr_code(client, service, session):
 
 
 def test_menu_has_the_devices_page(client, service):
+    """O menu tem a tela Aparelhos."""
     page = LexborHTMLParser(client.get("/").text)
 
     link = page.css_first('.sidenav a[href="/devices"]')
@@ -122,6 +172,7 @@ def test_menu_has_the_devices_page(client, service):
 
 
 def test_each_paired_phone_is_a_card_with_a_remove_button(client, service, session):
+    """Cada celular pareado é um card com o botão Remover."""
     _pair_phone(session, "iPhone do Felipe")
     _pair_phone(session, "Android")
     devices.start_pairing(session)  # QR code ainda não lido: não é aparelho
@@ -136,6 +187,7 @@ def test_each_paired_phone_is_a_card_with_a_remove_button(client, service, sessi
 
 
 def test_devices_page_without_phones_points_to_the_phone_page(client, service):
+    """Sem celulares, a tela Aparelhos aponta para a tela Celular."""
     page = client.get("/devices")
 
     assert page.status_code == 200
@@ -144,12 +196,14 @@ def test_devices_page_without_phones_points_to_the_phone_page(client, service):
 
 
 def test_devices_page_is_highlighted_in_the_menu(client, service):
+    """A tela Aparelhos fica marcada no menu."""
     page = LexborHTMLParser(client.get("/devices").text)
 
     assert page.css_first('.sidenav a[aria-current="page"]').attributes["href"] == "/devices"
 
 
 def test_phone_page_links_to_the_devices_list(client, service, session):
+    """A tela Celular leva à lista de aparelhos."""
     _pair_phone(session)
 
     page = LexborHTMLParser(client.get("/mobile").text)
@@ -159,6 +213,7 @@ def test_phone_page_links_to_the_devices_list(client, service, session):
 
 
 def test_removing_a_phone_forgets_it_and_updates_sync(client, service, session):
+    """Remover um celular o esquece e atualiza a sincronização."""
     device = _pair_phone(session)
 
     response = client.post(f"/mobile/devices/{device.id}/delete", follow_redirects=False)
@@ -170,10 +225,12 @@ def test_removing_a_phone_forgets_it_and_updates_sync(client, service, session):
 
 
 def test_removing_unknown_phone_is_404(client, service):
+    """Remover um celular que não existe dá 404."""
     assert client.post("/mobile/devices/999/delete").status_code == 404
 
 
 def test_page_shows_relay_status(client, service, session):
+    """A tela mostra o estado da conexão com os relays."""
     _pair_phone(session)
     service.running = True
 
@@ -183,6 +240,7 @@ def test_page_shows_relay_status(client, service, session):
 
 
 def test_selftest_checks_everything_the_installed_app_needs(client, service):
+    """O autoteste confere tudo o que o app instalado precisa."""
     response = client.get("/mobile/selftest")
 
     assert response.status_code == 200
@@ -193,7 +251,18 @@ def test_selftest_checks_everything_the_installed_app_needs(client, service):
 
 
 def test_selftest_reports_what_failed(client, service, monkeypatch):
+    """O autoteste informa o que falhou."""
+
     def broken(*args, **kwargs):
+        """Simula uma biblioteca faltando.
+
+        Args:
+            *args: Ignorados.
+            **kwargs: Ignorados.
+
+        Raises:
+            RuntimeError: Sempre.
+        """
         raise RuntimeError("faltou a biblioteca")
 
     monkeypatch.setattr(crypto, "sign_event", broken)
@@ -205,6 +274,7 @@ def test_selftest_reports_what_failed(client, service, monkeypatch):
 
 
 def test_app_start_turns_sync_on_only_with_paired_phones(engine, session, service, monkeypatch):
+    """Ao abrir, o app só liga a sincronização se há celular pareado."""
     from fastapi.testclient import TestClient
 
     from app import db, scheduler
@@ -225,6 +295,7 @@ def test_app_start_turns_sync_on_only_with_paired_phones(engine, session, servic
 
 
 def test_pairing_link_in_page_opens_the_phone_app(client, service, monkeypatch, session):
+    """O link do pareamento na página abre o app do celular."""
     monkeypatch.setattr(settings, "mobile_app_url", "https://exemplo.github.io/app/")
 
     text = client.post("/mobile/pair").text
@@ -234,6 +305,7 @@ def test_pairing_link_in_page_opens_the_phone_app(client, service, monkeypatch, 
 
 
 def test_link_to_devices_refreshes_after_pairing(client, service, session):
+    """O link para Aparelhos se atualiza depois do pareamento."""
     _pair_phone(session, "iPhone")
 
     page = LexborHTMLParser(client.get("/mobile").text)
@@ -244,6 +316,7 @@ def test_link_to_devices_refreshes_after_pairing(client, service, session):
 
 
 def test_pairing_done_offers_the_devices_list(client, service, session):
+    """Pareamento concluído oferece a lista de aparelhos."""
     device = _pair_phone(session, "iPhone")
 
     page = client.get(f"/mobile/pair/{device.id}")
@@ -252,6 +325,7 @@ def test_pairing_done_offers_the_devices_list(client, service, session):
 
 
 def test_remove_button_reloads_the_devices_page(client, service, session):
+    """O botão Remover recarrega a tela Aparelhos."""
     device = _pair_phone(session)
 
     response = client.post(f"/mobile/devices/{device.id}/delete", headers={"HX-Request": "true"})
@@ -261,6 +335,7 @@ def test_remove_button_reloads_the_devices_page(client, service, session):
 
 
 def test_devices_page_has_an_add_button_that_shows_the_pairing_qr_code(client, service):
+    """A tela Aparelhos tem um botão que mostra o QR code do pareamento."""
     page = LexborHTMLParser(client.get("/devices").text)
 
     button = page.css_first("#pairing button")
@@ -270,6 +345,7 @@ def test_devices_page_has_an_add_button_that_shows_the_pairing_qr_code(client, s
 
 
 def test_cards_refresh_when_a_phone_is_added_from_the_devices_page(client, service, session):
+    """Os cards se atualizam quando um celular é adicionado pela tela Aparelhos."""
     _pair_phone(session, "iPhone")
 
     page = LexborHTMLParser(client.get("/devices").text)

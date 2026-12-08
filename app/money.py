@@ -7,7 +7,16 @@ CENTS = Decimal("0.01")
 
 
 def parse_price(value: object) -> Decimal | None:
-    """Converte 1299.9, "1299.90" (schema.org) ou "R$ 1.299,90" (texto BR) em Decimal."""
+    """Converte um preço em Decimal com duas casas.
+
+    Aceita 1299.9, "1299.90" (schema.org) ou "R$ 1.299,90" (texto BR).
+
+    Args:
+        value: Número ou texto com o preço.
+
+    Returns:
+        O preço arredondado em centavos, ou None se não houver preço positivo e válido.
+    """
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, int | float | Decimal):
@@ -32,7 +41,14 @@ def parse_price(value: object) -> Decimal | None:
 
 
 def brl(value: Decimal | float | int | None) -> str:
-    """Decimal("1299.9") -> "R$ 1.299,90"."""
+    """Formata um valor em reais: Decimal("1299.9") vira "R$ 1.299,90".
+
+    Args:
+        value: Valor a formatar.
+
+    Returns:
+        O texto em reais, ou "—" quando o valor é None.
+    """
     if value is None:
         return "—"
     text = f"{Decimal(str(value)).quantize(CENTS):,.2f}"

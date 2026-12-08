@@ -9,10 +9,26 @@ from helpers import make_offer, make_product, snapshot
 
 
 def days_ago(n: int):
+    """Momento de N dias atrás.
+
+    Args:
+        n: Número de dias.
+
+    Returns:
+        Agora menos N dias, em UTC.
+    """
     return utcnow() - timedelta(days=n)
 
 
 def setup(session):
+    """Produto com histórico em duas lojas: Amazon cai de 1000 para 900; Magalu a 1200.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        (produto, oferta da Amazon, oferta da Magalu).
+    """
     product = make_product(session, title="Forno Midea 80L")
     amazon = make_offer(session, product, "amazon", price=None)
     magalu = make_offer(session, product, "magalu", price=None)
@@ -26,6 +42,7 @@ def setup(session):
 
 
 def test_valor_medio_day_by_day(session):
+    """O valor médio é a média das medianas diárias das lojas."""
     product, *_ = setup(session)
     days = pricing.daily_history(session, product.id)
     assert [d.stores_median for d in days] == [Decimal("1100.00"), Decimal("1100.00"),
@@ -36,6 +53,7 @@ def test_valor_medio_day_by_day(session):
 
 
 def test_chart_has_the_average_and_todays_cheapest_store(session):
+    """O gráfico tem o valor médio e a loja mais barata hoje."""
     product, *_ = setup(session)
     data = history.build(session, product, None, "all")
     assert data["best_store"] == "Amazon"
@@ -46,6 +64,7 @@ def test_chart_has_the_average_and_todays_cheapest_store(session):
 
 
 def test_site_history_lists_only_changes(session):
+    """A tabela por site lista só as mudanças de preço, com a variação."""
     product, amazon, _ = setup(session)
     data = history.build(session, product, amazon.store_id, "all")
     prices = [(r["snapshot"].price, r["delta"]) for r in data["changes"]]
@@ -55,6 +74,7 @@ def test_site_history_lists_only_changes(session):
 
 
 def test_period_filter(session):
+    """O filtro de período limita os dias mostrados."""
     product, *_ = setup(session)
     data = history.build(session, product, None, "7")
     assert len(data["days"]) == 3
@@ -70,6 +90,7 @@ def test_period_filter(session):
 
 
 def test_history_route_filters_by_store(client, session):
+    """A rota do histórico filtra a tabela pela loja escolhida."""
     product, amazon, _ = setup(session)
     html = client.get(f"/products/{product.id}/history?store={amazon.store_id}&period=30").text
     table = html.split("Por site")[1]

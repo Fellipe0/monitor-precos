@@ -317,6 +317,13 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
+Com o `make` instalado, os mesmos comandos têm atalho: `make check` (lint e formatação, como
+no CI), `make format` (formata), `make test`, `make cov` e `make help` para ver todos.
+
+O lint também confere as docstrings: toda função, classe e módulo tem docstring no formato
+[Google](https://google.github.io/styleguide/pyguide.html#38-comments-and-docstrings), com o
+texto em português e as seções `Args:`, `Returns:`, `Yields:`, `Raises:` e `Attributes:`.
+
 App do celular (precisa do Node 22):
 
 ```powershell
