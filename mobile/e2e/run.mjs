@@ -119,6 +119,20 @@ async function main() {
   check(/PC conectado/.test(await phone.locator(".status").innerText()), "status mostra o PC conectado");
   await phone.screenshot({ path: join(work, "lista.png") });
 
+  // 3b. Adicionar produto pelo celular: o PC lê o link, salva e a lista do celular já traz.
+  await phone.getByRole("link", { name: "+ Adicionar produto" }).click();
+  await phone.locator("#add-url").fill("https://www.kabum.com.br/produto/999/air-fryer-e2e");
+  await phone.getByRole("button", { name: "Adicionar" }).click();
+  const added = await phone.locator(".notice").waitFor({ timeout: 30000 }).then(() => true, () => false);
+  check(added && /Air fryer 5 litros.*entrou na lista/.test(await phone.locator(".notice").innerText()),
+    "produto adicionado pelo celular entra na lista do PC");
+  await phone.locator(".product .title", { hasText: "Air fryer 5 litros" }).waitFor({ timeout: 30000 });
+  check(true, "lista do celular já mostra o produto novo");
+  await phone.screenshot({ path: join(work, "adicionado.png") });
+  await pcPage.goto("/");
+  check(/Air fryer 5 litros/.test(await pcPage.locator("main").innerText()), "PC mostra o produto que veio do celular");
+  await pcPage.goto("/mobile");
+
   // O PC passa a listar o celular: menu Aparelhos, um card por aparelho.
   await pcPage.getByRole("link", { name: "Ver aparelhos" }).waitFor({ timeout: 20000 });
   await pcPage.locator(".sidenav").getByRole("link", { name: "Aparelhos" }).click();
@@ -172,13 +186,13 @@ async function main() {
   await phone.locator(".status.warn").waitFor({ timeout: 45000 });
   const warn = await phone.locator(".status").innerText();
   check(/PC desligado ou app fechado/.test(warn) && /não estão sendo atualizados/.test(warn), `aviso com o PC desligado: "${warn}"`);
-  check((await phone.locator(".product").count()) === 2, "lista da última sincronização continua visível");
+  check((await phone.locator(".product").count()) === 3, "lista da última sincronização continua visível");
   await phone.screenshot({ path: join(work, "pc-desligado.png") });
 
   // 7. Sem internet no celular: abre do cache.
   await phoneCtx.setOffline(true);
   await phone.reload();
-  check((await phone.locator(".product").count()) === 2, "abre sem internet, com a lista salva");
+  check((await phone.locator(".product").count()) === 3, "abre sem internet, com a lista salva");
   check(/Sem internet/.test(await phone.locator(".status").innerText()), "status diz que está sem internet");
 
   await desktop.close();

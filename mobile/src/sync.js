@@ -7,6 +7,8 @@ export const KIND_SIGNAL = 21059;
 export const KIND_STORED = 30078;
 const STUN = [{ urls: "stun:stun.l.google.com:19302" }];
 const ANSWER_TIMEOUT_MS = 12000;
+// O PC lê a página da loja antes de responder: pode levar quase um minuto.
+const ADD_TIMEOUT_MS = 90000;
 
 // ------------------------------------------------------------------ pareamento
 
@@ -22,6 +24,17 @@ export function parsePairing(text) {
   } catch {
     return null;
   }
+}
+
+// Compartilhar no Android (share_target do manifest): o app da loja manda o link no "url" ou
+// no meio do texto ("Olha esse produto https://…").
+export function sharedLink(search) {
+  const params = new URLSearchParams(search || "");
+  for (const value of [params.get("url"), params.get("text"), params.get("title")]) {
+    const match = /https?:\/\/[^\s"'<>]+/.exec(value || "");
+    if (match) return match[0];
+  }
+  return null;
 }
 
 // ------------------------------------------------------------------ o que fica no celular
@@ -160,6 +173,7 @@ export class Sync {
     this.startedAt = this.now();
     this.peer = null;
     this.channel = null;
+    this.pendingAdds = new Map(); // pedido → função que entrega a resposta do PC
   }
 
   async start() {
@@ -205,6 +219,31 @@ export class Sync {
     return this.relays.publish(ev);
   }
 
+  // "Adicionar produto": o PC lê o link, salva e responde { ok, id, title, error, needs_title }.
+  async addProduct(url, title) {
+    const req = crypto.newPrivateKey().slice(0, 16);
+    const content = await crypto.encrypt(this.secret, { t: "add", req, url, title: title || null });
+    const ev = crypto.signEvent(this.pairing.me, KIND_SIGNAL, [["p", this.pairing.pc]], content);
+    const answer = new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.pendingAdds.delete(req);
+        resolve({
+          ok: false,
+          error: "O PC não respondeu. Ele precisa estar ligado, com o Price Monitor aberto.",
+        });
+      }, ADD_TIMEOUT_MS);
+      this.pendingAdds.set(req, (msg) => {
+        clearTimeout(timer);
+        resolve(msg);
+      });
+    });
+    if (!this.relays.publish(ev)) {
+      this.pendingAdds.get(req)?.({ ok: false, error: "Sem conexão com a internet agora. Tente de novo." });
+      this.pendingAdds.delete(req);
+    }
+    return answer;
+  }
+
   async #onEvent(ev) {
     if (ev.pubkey !== this.pairing.pc) return;
     let msg;
@@ -220,6 +259,10 @@ export class Sync {
         this.store.lastBeat = msg.at;
         this.onChange();
       }
+    } else if (msg.t === "added" && this.pendingAdds.has(msg.req)) {
+      const deliver = this.pendingAdds.get(msg.req);
+      this.pendingAdds.delete(msg.req);
+      deliver(msg);
     } else if (msg.t === "answer" && this.peer && this.awaitingAnswer) {
       this.awaitingAnswer = false;
       await this.peer.setRemoteDescription({ type: "answer", sdp: msg.sdp });

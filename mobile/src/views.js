@@ -53,7 +53,7 @@ export function pairingScreen({ standalone, ios, error }) {
     </section>`;
 }
 
-export function listScreen(snapshot, { alertsBanner }) {
+export function listScreen(snapshot, { alertsBanner, notice } = {}) {
   const products = snapshot?.products || [];
   const items = products
     .map((p) => {
@@ -77,7 +77,9 @@ export function listScreen(snapshot, { alertsBanner }) {
     ? `<p class="muted small center">Última verificação de preços no PC: ${when(snapshot.last_check_at)}</p>`
     : "";
   const empty = snapshot && !products.length ? `<p class="muted center">Nenhum produto no PC ainda.</p>` : "";
-  return `${banner}<ul class="products">${items}</ul>${empty}${lastCheck}
+  const add = `<a href="#/add" class="btn add-btn">+ Adicionar produto</a>`;
+  return `${notice ? `<p class="card notice" role="status">${esc(notice)}</p>` : ""}${banner}${add}
+    <ul class="products">${items}</ul>${empty}${lastCheck}
     <p class="center"><a href="#/settings" class="muted small">Configurações</a></p>`;
 }
 
@@ -146,4 +148,24 @@ export function settingsScreen({ pairedAt, alerts, version }) {
 function inPeriod(history, period, now) {
   const since = sinceDay(period, new Date(now * 1000));
   return (history || []).filter((h) => since === null || h.d >= since);
+}
+
+// Adicionar produto: o link vai para o PC, que lê a página e passa a monitorar.
+export function addScreen({ url = "", title = "", needsTitle = false, busy = false, error = null } = {}) {
+  return `
+    <a href="#/" class="back">‹ Produtos</a>
+    <section class="add">
+      <h1>Adicionar produto</h1>
+      <p class="muted">Cole o link do produto. O seu PC lê a página, coloca na lista e começa a
+        buscar o mesmo produto nas outras lojas. O PC precisa estar ligado, com o Price Monitor
+        aberto.</p>
+      <form id="add-form">
+        <label for="add-url">Link do produto</label>
+        <textarea id="add-url" rows="3" required placeholder="https://…" ${busy ? "disabled" : ""}>${esc(url)}</textarea>
+        ${needsTitle ? `<label for="add-title">Nome do produto</label>
+          <input id="add-title" type="text" required maxlength="500" value="${esc(title)}" ${busy ? "disabled" : ""}>` : ""}
+        ${error ? `<p class="error" role="alert">${esc(error)}</p>` : ""}
+        <button class="btn primary" type="submit" ${busy ? "disabled" : ""}>${busy ? "O PC está lendo o link…" : "Adicionar"}</button>
+      </form>
+    </section>`;
 }

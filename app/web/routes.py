@@ -5,7 +5,6 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
@@ -16,24 +15,29 @@ from app.config import settings
 from app.db import get_session
 from app.models import (
     Alert,
-    Condition,
     MatchStatus,
     Offer,
-    PriceSnapshot,
     Product,
     ProductLink,
     ProductStatus,
     SerpApiKey,
     Store,
-    utcnow,
 )
 from app.money import brl, parse_price
-from app.services import discovery, history, listing, notifier, pricing, products, updater
-from app.services.preview import PreviewResult, preview
+from app.services import (
+    adding,
+    discovery,
+    history,
+    listing,
+    notifier,
+    pricing,
+    products,
+    updater,
+)
 from app.services.products import MONITORING_PER_KEY, LimitReachedError
 from app.sources import canonical_url, ensure_store, serpapi_shopping
-from app.sources.base import PageReadingBlocked, ParseError
-from app.sources.fetcher import BlockedError, FetchError, InvalidUrlError, validate_url
+from app.sources.base import ProductData
+from app.sources.fetcher import InvalidUrlError, validate_url
 from app.sources.serpapi_shopping import InvalidKeyError
 
 TEMPLATES = Path(__file__).parent / "templates"
@@ -156,66 +160,12 @@ def trash_page(request: Request, session: Session = Depends(get_session)):
     return templates.TemplateResponse(request, "trash.html", {"cards": cards})
 
 
-def _read_link(session: Session, url: str) -> tuple[PreviewResult | None, str | None]:
-    """Lê a página do link colado. Devolve (resultado, None) ou (None, mensagem de erro)."""
-    try:
-        return preview(session, url), None
-    except InvalidUrlError as exc:
-        return None, f"Link inválido: {exc}"
-    except BlockedError:
-        return None, "A loja bloqueou a leitura desta página. Tente de novo em alguns minutos."
-    except (FetchError, httpx.HTTPError) as exc:
-        return None, f"Não deu para abrir a página: {exc}"
-    except (ParseError, PageReadingBlocked) as exc:
-        return None, str(exc)
-    except Exception as exc:  # link fora do esperado: mensagem na tela, não erro 500
-        log.exception("Falha ao ler o link %s", url)
-        return None, f"Não deu para ler este link: {exc}"
-
-
-def _add_confirmed_offer(
-    session: Session,
-    product: Product,
-    store: Store,
-    url: str,
-    title: str,
-    price_cash: Decimal | None,
-    price_card: Decimal | None = None,
-    in_stock: bool = True,
-    condition: str = "new",
-    seller_name: str | None = None,
-) -> None:
-    """Oferta do link que o próprio usuário colou: é o mesmo produto, sem comparar."""
-    snapshot = (
-        PriceSnapshot(price_cash=price_cash, price_card=price_card, in_stock=in_stock)
-        if price_cash
-        else None
-    )
-    offer = Offer(
-        product_id=product.id,
-        store_id=store.id,
-        url=url,
-        title=title[:500],
-        seller_name=seller_name or None,
-        condition=condition if condition in Condition.__members__ else Condition.new,
-        match_status=MatchStatus.confirmed,
-        match_score=1.0,
-        last_price=snapshot.price if snapshot else None,
-        last_checked_at=utcnow() if snapshot else None,
-    )
-    session.add(offer)
-    session.flush()
-    if snapshot:
-        snapshot.offer_id = offer.id
-        session.add(snapshot)
-
-
 @router.post("/preview")
 def preview_product(
     request: Request, url: str = Form(...), session: Session = Depends(get_session)
 ):
     url = url.strip()
-    result, error = _read_link(session, url)
+    result, error = adding.read_link(session, url)
     if result and result.data.price_cash is None and not result.price_from_search:
         error = "Achei o produto, mas a página não mostra o preço."
     return templates.TemplateResponse(
@@ -248,27 +198,13 @@ def create_product(
         raise HTTPException(400, "Digite o nome do produto.")
     if _count(session, ProductStatus.monitoring) >= products.max_monitoring(session):
         return RedirectResponse("/?msg=full", status_code=303)
-    url = canonical_url(url)  # sem rastreio: a descoberta não duplica a oferta de origem
-    product = Product(
-        title=title.strip()[:500],
-        brand=brand.strip() or None,
-        model=model.strip() or None,
-        gtin=gtin.strip() or None,
-        image_url=image_url.strip() or None,
-        source_url=url,
-    )
-    session.add(product)
-    session.flush()
-    # Site que bloqueia leitura: preço pela busca do Google; senão a página é lida.
-    adapter = "google_shopping" if price_from_search else "generic_jsonld"
-    store = ensure_store(session, url, adapter=adapter)
-    if store.enabled:
-        _add_confirmed_offer(
-            session, product, store, url, product.title, parse_price(price_cash),
-            parse_price(price_card), in_stock, condition, seller_name.strip(),
-        )  # fmt: skip
-    session.commit()
-    discovery.reserve(product.id)
+    data = ProductData(
+        title=title, url=url, store_domain="", brand=brand, model=model, gtin=gtin,
+        image_url=image_url, price_cash=parse_price(price_cash),
+        price_card=parse_price(price_card), in_stock=in_stock, condition=condition,
+        seller_name=seller_name,
+    )  # fmt: skip
+    product, store = adding.create(session, data, price_from_search)
     background.add_task(discovery.run_reserved, product.id)
     msg = "created" if store.enabled else "no_store"
     return RedirectResponse(f"/products/{product.id}?msg={msg}", status_code=303)
@@ -461,7 +397,7 @@ def add_link(
     """Outro link do mesmo produto: o nome dele vira mais uma busca e mais um nome para
     comparar as ofertas. Se for de loja aprovada, entra também como oferta confirmada."""
     product = _product_or_404(session, product_id)
-    result, error = _read_link(session, url.strip())
+    result, error = adding.read_link(session, url.strip())
     if result is None:
         return templates.TemplateResponse(request, "partials/error.html", {"message": error})
     data = result.data
@@ -488,7 +424,7 @@ def add_link(
     adapter = "google_shopping" if result.price_from_search else "generic_jsonld"
     store = result.store or ensure_store(session, link_url, adapter=adapter)
     if store.enabled and link_url not in {canonical_url(u) for u in offers}:
-        _add_confirmed_offer(
+        adding.add_confirmed_offer(
             session, product, store, link_url, title, data.price_cash,
             data.price_card, data.in_stock, data.condition, data.seller_name,
         )  # fmt: skip

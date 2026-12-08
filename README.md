@@ -10,8 +10,8 @@ própria, no seu navegador, e marca o produto como **comprado**.
 - Roda só no seu PC: não tem login, não tem nuvem e só aceita conexões do próprio computador.
 - É um app com janela própria (atalho "Price Monitor" no menu Iniciar). O monitor funciona
   **só enquanto o app está aberto**: fechar a janela para as verificações e os alertas.
-- Tem app de celular (Android e iPhone) para ver a lista e os preços fora de casa e receber os
-  alertas: você lê um QR code da tela do PC e pronto. Sem conta e sem servidor nosso.
+- Tem app de celular (Android e iPhone) para ver a lista e os preços fora de casa, receber os
+  alertas e adicionar produtos: você lê um QR code da tela do PC e pronto. Sem conta e sem servidor nosso.
 
 Detalhes de funcionamento, regras e decisões técnicas: [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
 
@@ -65,7 +65,11 @@ comparar lojas do mesmo jeito.
 3. A lista chega em segundos. Tocar num produto abre as lojas, o botão **Abrir loja** e o
    mesmo gráfico do PC (7 dias, 30 dias ou tudo, até um ano).
 
-O celular só lê: não altera nada no PC. Com o PC desligado ou o app fechado, ele mostra a lista
+Pelo celular dá para adicionar produto: toque em **+ Adicionar produto** e cole o link (no
+Android, também dá para usar **Compartilhar** na loja e escolher o Price Monitor). O link vai para
+o PC, que lê a página, salva o produto e procura o mesmo item nas outras lojas, como se tivesse
+sido colado no PC. Para isso o PC precisa estar ligado com o app aberto. Fora isso, o celular não
+altera nada no PC. Com o PC desligado ou o app fechado, ele mostra a lista
 da última sincronização e avisa em cima que os preços não estão sendo atualizados. Os alertas
 de preço baixo chegam no celular como notificação (no iPhone, só com o app na Tela de Início).
 Funciona fora de casa, no 4G: o PC fala com o celular direto (WebRTC) quando dá, e deixa a lista

@@ -86,3 +86,12 @@ main { padding: 0 1rem; max-width: 720px; margin: 0 auto; }
 .alerts-banner { display: flex; gap: .8rem; align-items: center; justify-content: space-between; }
 .alerts-banner p { margin: 0; }
 .settings hr { border: 0; border-top: 1px solid var(--line); margin: 1.2rem 0; }
+
+/* Adicionar produto */
+.add-btn { display: block; text-align: center; margin-bottom: .8rem; font-weight: 600; }
+.notice { border-color: var(--ok); }
+.add form { display: grid; gap: .5rem; }
+.add label { font-weight: 600; font-size: .9rem; }
+.add textarea, .add input { font: inherit; width: 100%; box-sizing: border-box; padding: .6rem .7rem; border: 1px solid var(--line);
+  border-radius: .6rem; background: var(--card); color: var(--text); }
+.btn[disabled] { opacity: .6; cursor: progress; }

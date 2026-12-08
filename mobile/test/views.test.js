@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { esc, listScreen, pairingScreen, productScreen } from "../src/views.js";
+import { addScreen, esc, listScreen, pairingScreen, productScreen } from "../src/views.js";
 
 const product = {
   id: 3,
@@ -72,6 +72,36 @@ describe("página do produto", () => {
 
   it("produto que sumiu do PC", () => {
     expect(productScreen(undefined)).toContain("não encontrado");
+  });
+});
+
+describe("adicionar produto", () => {
+  it("a lista tem o botão para adicionar", () => {
+    expect(listScreen({ products: [] }, {})).toContain('href="#/add"');
+  });
+
+  it("tela com o campo do link e o aviso de que o PC precisa estar ligado", () => {
+    const html = addScreen({});
+    expect(html).toContain('id="add-url"');
+    expect(html).toContain("Adicionar");
+    expect(html).toMatch(/PC.*ligado/s);
+    expect(html).not.toContain('id="add-title"');
+  });
+
+  it("loja que não mostra o nome: pede o nome", () => {
+    const html = addScreen({ url: "https://meli.la/x", needsTitle: true, error: "Esta loja não mostra o nome: digite." });
+    expect(html).toContain('id="add-title"');
+    expect(html).toContain(">https://meli.la/x</textarea>");
+    expect(html).toContain("não mostra o nome");
+  });
+
+  it("enquanto o PC lê o link, o botão fica parado", () => {
+    expect(addScreen({ busy: true })).toMatch(/disabled/);
+    expect(addScreen({ busy: true })).toContain("O PC está lendo o link");
+  });
+
+  it("link com aspas não quebra o campo", () => {
+    expect(addScreen({ url: 'https://x/"><script>' })).not.toContain("<script>");
   });
 });
 
