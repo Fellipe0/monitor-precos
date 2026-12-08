@@ -55,6 +55,15 @@ def read_link(session: Session, url: str) -> tuple[PreviewResult | None, str | N
         return None, f"Não deu para ler este link: {exc}"
 
 
+def page_opened(session: Session, store: Store, price_from_search: bool) -> None:
+    """A página do link abriu com preço: a loja que entrou pela busca passa a ser lida, e o
+    monitor de 6h pega o preço das ofertas dela na página."""
+    if not price_from_search and store.adapter == "google_shopping":
+        log.info("A página de %s abriu: a loja passa a ser lida direto", store.domain)
+        store.adapter = "generic_jsonld"
+        session.add(store)
+
+
 def add_confirmed_offer(
     session: Session,
     product: Product,
@@ -111,6 +120,7 @@ def create(
     # Site que bloqueia leitura: preço pela busca do Google; senão a página é lida.
     adapter = "google_shopping" if price_from_search else "generic_jsonld"
     store = ensure_store(session, url, adapter=adapter)
+    page_opened(session, store, price_from_search)
     if store.enabled:
         add_confirmed_offer(
             session, product, store, url, product.title, data.price_cash, data.price_card,
