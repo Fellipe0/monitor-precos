@@ -1,4 +1,4 @@
-"""A lista que vai para o celular: produtos, ofertas e histórico de 30 dias.
+"""A lista que vai para o celular: produtos, ofertas e o histórico do gráfico (até 1 ano).
 
 Só o que a tela do celular mostra. Nada de chaves de API, termos de busca ou dados da máquina.
 Valores em texto ("190.00"), como no banco, para não perder centavos no caminho.
@@ -14,9 +14,9 @@ from sqlmodel import Session, col, select
 
 from app import scheduler
 from app.models import VALID_MATCH, Offer, Product, ProductStatus, Store, utcnow
-from app.services import listing, pricing
+from app.services import history, listing, pricing
 
-HISTORY_DAYS = 30
+HISTORY_DAYS = 365  # o "Tudo" do gráfico do PC, até um ano
 
 
 def _money(value: Decimal | None) -> str | None:
@@ -58,13 +58,15 @@ def _offers(session: Session, product: Product, stores: dict[int, Store]) -> lis
     return rows
 
 
-def _history(session: Session, product: Product) -> list[dict]:
+def _history(session: Session, product: Product, best: Offer | None) -> list[dict]:
+    """As duas linhas do gráfico do PC (app/services/history.py): valor médio e o preço que
+    valia, em cada dia, na loja mais barata hoje."""
     since = utcnow().date() - timedelta(days=HISTORY_DAYS)
     return [
         {
             "d": day.day.isoformat(),
             "avg": _money(day.reference),
-            "low": _money(min(day.prices.values())),
+            "best": _money(day.prices.get(best.id)) if best else None,
         }
         for day in pricing.daily_history(session, product.id)
         if day.day >= since
@@ -73,6 +75,7 @@ def _history(session: Session, product: Product) -> list[dict]:
 
 def _product(session: Session, card: dict, stores: dict[int, Store]) -> dict:
     product: Product = card["product"]
+    chart_best = history.best_offer(pricing.valid_offers(session, product.id))
     typical = (
         [_money(product.typical_price_low), _money(product.typical_price_high)]
         if product.typical_price_low is not None and product.typical_price_high is not None
@@ -94,7 +97,8 @@ def _product(session: Session, card: dict, stores: dict[int, Store]) -> dict:
         "typical": typical,
         "threshold": _money(product.alert_threshold_pct),
         "offers": _offers(session, product, stores),
-        "history": _history(session, product),
+        "chart_store": stores[chart_best.store_id].name if chart_best else None,
+        "history": _history(session, product, chart_best),
     }
 
 

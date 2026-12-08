@@ -97,6 +97,25 @@ describe("caixa postal", () => {
     expect(store.lastBeat).toBe(1234);
   });
 
+  it("lista recebida do PC também conta como sinal de vida", async () => {
+    const { relay, store } = await started();
+    relay.deliver(await fromPc(KIND_STORED, "snapshot", { t: "snapshot", data: { generated_at: 5000, products: [] } }));
+    await tick();
+    expect(store.lastBeat).toBe(5000);
+  });
+
+  it("ao voltar para o app, reabre os relays e pede de novo o último sinal de vida", async () => {
+    const { relay, sync } = await started();
+    const before = relay.sockets.length;
+    sync.startedAt = 0;
+    sync.reconnect();
+    await tick();
+    expect(relay.sockets.slice(0, before).every((s) => s.readyState === 3)).toBe(true);
+    expect(relay.sockets.length).toBe(before * 2);
+    expect(relay.sockets.at(-1).filters[0]["#d"]).toHaveLength(2); // lista e sinal de vida
+    expect(sync.startedAt).toBeGreaterThan(0); // "procurando o PC" de novo por alguns segundos
+  });
+
   it("lista enxugada mantém o histórico que já estava salvo", () => {
     const old = { generated_at: 1, products: [{ id: 1, history: [{ d: "2026-12-01" }] }] };
     const slim = { generated_at: 2, products: [{ id: 1, history: [] }, { id: 2, history: [] }] };
