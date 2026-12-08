@@ -71,3 +71,47 @@ def test_new_site_that_blocks_uses_the_link_name(session, monkeypatch):
     assert result.price_from_search and result.store is None
     assert result.data.store_domain == "extra.com.br"
     assert result.data.title.startswith("Cooktop de inducao 5 bocas dako select")
+
+
+ML_WALL = (
+    "https://www.mercadolivre.com.br/gz/account-verification?go=https%3A%2F%2Fwww.mercadolivre"
+    ".com.br%2Fp%2FMLB70126958%3Fmatt_tool%3D38524122%26pdp_filters%3Ditem_id%253AMLB6827583610"
+    "&tid=3bbb1e48#origin=share&sid=share&wid=MLB6827583610"
+)
+
+
+def test_mercado_livre_short_link_goes_past_the_login_wall(session, monkeypatch):
+    """meli.la abre a tela "verifique sua conta" do ML; o produto está no parâmetro go."""
+    opened = []
+
+    def fetch(url):
+        opened.append(url)
+        return FetchResult("<title>Mercado Libre</title>", ML_WALL, 200, True)
+
+    monkeypatch.setattr(preview_module.fetcher, "fetch", fetch)
+    result = preview(session, "https://meli.la/2NqusLd")
+    assert opened == ["https://meli.la/2NqusLd"]  # a página do ML em si não é aberta
+    assert result.store.slug == "mercadolivre" and result.price_from_search
+    assert result.data.url == "https://www.mercadolivre.com.br/p/MLB70126958"
+    assert result.data.title == ""  # o link do catálogo não traz o nome: a pessoa digita
+    assert result.needs_title
+
+
+def test_short_link_to_a_named_mercado_livre_page_takes_the_name_from_the_link(
+    session, monkeypatch
+):
+    wall = (
+        "https://www.mercadolivre.com.br/gz/account-verification?go=https%3A%2F%2Fproduto."
+        "mercadolivre.com.br%2FMLB-3456789012-cooktop-inducao-midea-4-bocas-_JM"
+    )
+    monkeypatch.setattr(
+        preview_module.fetcher, "fetch", lambda url: FetchResult("", wall, 200, True)
+    )
+    result = preview(session, "https://meli.la/abc")
+    assert result.data.title == "Cooktop inducao midea 4 bocas" and not result.needs_title
+
+
+def test_store_that_blocks_and_link_without_name_asks_for_the_name(session, monkeypatch):
+    monkeypatch.setattr(preview_module, "load_product", None)
+    result = preview(session, "https://www.mercadolivre.com.br/p/MLB70126958")
+    assert result.needs_title and result.price_from_search

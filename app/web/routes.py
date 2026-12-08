@@ -244,6 +244,8 @@ def create_product(
         validate_url(url)
     except InvalidUrlError as exc:
         raise HTTPException(400, str(exc)) from exc
+    if not title.strip():
+        raise HTTPException(400, "Digite o nome do produto.")
     if _count(session, ProductStatus.monitoring) >= products.max_monitoring(session):
         return RedirectResponse("/?msg=full", status_code=303)
     url = canonical_url(url)  # sem rastreio: a descoberta não duplica a oferta de origem
@@ -463,6 +465,7 @@ def add_link(
     if result is None:
         return templates.TemplateResponse(request, "partials/error.html", {"message": error})
     data = result.data
+    title = data.title or product.title  # link sem nome: é o mesmo produto
     link_url = canonical_url(data.url or url.strip())
     known = {
         canonical_url(product.source_url),
@@ -475,7 +478,7 @@ def add_link(
         ProductLink(
             product_id=product.id,
             url=link_url,
-            title=data.title[:500],
+            title=title[:500],
             brand=data.brand or product.brand,  # a marca é a mesma; o site pode não informar
             model=data.model,
             gtin=data.gtin,
@@ -486,7 +489,7 @@ def add_link(
     store = result.store or ensure_store(session, link_url, adapter=adapter)
     if store.enabled and link_url not in {canonical_url(u) for u in offers}:
         _add_confirmed_offer(
-            session, product, store, link_url, data.title, data.price_cash,
+            session, product, store, link_url, title, data.price_cash,
             data.price_card, data.in_stock, data.condition, data.seller_name,
         )  # fmt: skip
     session.commit()

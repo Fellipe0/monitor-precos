@@ -3,7 +3,7 @@
 import importlib
 import re
 from types import ModuleType
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import parse_qs, urlsplit, urlunsplit
 
 from sqlmodel import Session, select
 
@@ -33,6 +33,30 @@ def canonical_url(url: str) -> str:
         if asin:
             return f"https://www.amazon.com.br/dp/{asin.group(1).upper()}"
     return urlunsplit((parts.scheme, parts.netloc.lower(), parts.path, "", ""))
+
+
+# Telas de login/verificação que a loja mostra no lugar do produto, com o produto num parâmetro.
+LOGIN_WALLS = {"mercadolivre.com.br": ("go", "confirmation_url"), "mercadolivre.com": ("go",)}
+LOGIN_WALL_TARGET = "mercadolivre.com.br"
+
+
+def unwrap_login_wall(url: str) -> str:
+    """Link do produto escondido atrás da tela "verifique sua conta" (o meli.la cai nela).
+    Só volta para a mesma loja; qualquer outro destino fica como estava."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    params = parse_qs(parts.query)
+    for domain, keys in LOGIN_WALLS.items():
+        if not domain_matches(host, domain):
+            continue
+        for key in keys:
+            for target in params.get(key, []):
+                inner = urlsplit(target)
+                if inner.scheme in ("http", "https") and domain_matches(
+                    inner.hostname or "", LOGIN_WALL_TARGET
+                ):
+                    return target
+    return url
 
 
 # shortcut: sufixos de 2 níveis fixos (".com.br"…), sem a Public Suffix List; troque se
