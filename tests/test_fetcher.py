@@ -93,3 +93,45 @@ def test_rate_limit_per_domain(monkeypatch):
     fetcher._wait_turn("https://magazineluiza.com.br/b")  # mesmo domínio, com ou sem www
     fetcher._wait_turn("https://www.kabum.com.br/c")  # outro domínio não espera
     assert len(sleeps) == 1 and 3.9 < sleeps[0] <= 4
+
+
+def _shortener(request):
+    if request.url.host == "bit.ly":
+        return httpx.Response(301, headers={"Location": "https://t.co/x"})
+    if request.url.host == "t.co":
+        return httpx.Response(302, headers={"Location": "https://www.magazineluiza.com.br/p/1/"})
+    return httpx.Response(403, text="<title>Acesso negado</title>")
+
+
+def test_resolve_follows_every_redirect_even_if_the_store_blocks(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", _fake_dns("93.184.216.34"))
+    monkeypatch.setattr(fetcher, "_wait_turn", lambda url: None)
+    transport = httpx.MockTransport(_shortener)
+    final = fetcher.resolve("https://bit.ly/3xYz", transport=transport)
+    assert final == "https://www.magazineluiza.com.br/p/1/"
+
+
+def test_resolve_keeps_the_link_when_the_shortener_fails(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", _fake_dns("93.184.216.34"))
+    monkeypatch.setattr(fetcher, "_wait_turn", lambda url: None)
+
+    def down(request):
+        raise httpx.ConnectError("fora do ar")
+
+    url = "https://bit.ly/3xYz"
+    assert fetcher.resolve(url, transport=httpx.MockTransport(down)) == url
+
+
+def test_resolve_never_follows_to_an_internal_address(monkeypatch):
+    def dns(host, port, *args, **kwargs):
+        ip = "127.0.0.1" if host == "localhost" else "93.184.216.34"
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", dns)
+    monkeypatch.setattr(fetcher, "_wait_turn", lambda url: None)
+    fetcher._host_is_public.cache_clear()
+    to_pc = httpx.MockTransport(
+        lambda r: httpx.Response(302, headers={"Location": "http://localhost/admin"})
+    )
+    with pytest.raises(InvalidUrlError):
+        fetcher.resolve("https://bit.ly/mau", transport=to_pc)
