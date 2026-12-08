@@ -14,8 +14,9 @@ from app.sources import (
     page_readable,
     site_domain,
     title_from_url,
+    unwrap_login_wall,
 )
-from app.sources.base import ParseError, ProductData
+from app.sources.base import ProductData
 
 
 @dataclass
@@ -24,29 +25,29 @@ class PreviewResult:
     store: Store | None  # None: loja nova (entra na lista ao salvar)
     # Loja que bloqueia leitura: o nome veio do link e o preço vem da busca do Google.
     price_from_search: bool = False
+    # O link não traz o nome e a página não pode ser lida: a pessoa digita o nome.
+    needs_title: bool = False
 
 
-def _from_link(url: str, store: Store | None, title: str) -> PreviewResult:
+def _from_link(url: str, store: Store | None, title: str | None) -> PreviewResult:
     domain = store.domain if store else site_domain(url)
-    data = ProductData(title=title, url=canonical_url(url), store_domain=domain)
-    return PreviewResult(data=data, store=store, price_from_search=True)
+    data = ProductData(title=title or "", url=canonical_url(url), store_domain=domain)
+    return PreviewResult(data=data, store=store, price_from_search=True, needs_title=not title)
 
 
 def preview(session: Session, url: str) -> PreviewResult:
     store = find_store(session, url)
     if store is not None and not page_readable(store.adapter):
-        title = title_from_url(url)
-        if title is None:
-            raise ParseError(
-                "Esta loja não deixa ler a página e o link não traz o nome do produto."
-            )
-        return _from_link(url, store, title)
+        return _from_link(url, store, title_from_url(url))
     try:
         if store is not None:
             return PreviewResult(data=load_product(url, store.adapter), store=store)
         # Link curto (a.co, amzn.to…) ou de loja desconhecida: o leitor certo depende de onde
         # o link vai parar, então abre primeiro e escolhe a loja pelo endereço final.
         page = fetcher.fetch(url)
+        product_url = unwrap_login_wall(page.final_url)
+        if product_url != page.final_url:  # a loja pediu login no lugar do produto
+            return preview(session, product_url)
         store = find_store(session, page.final_url)
         adapter = get_adapter(store.adapter if store else "generic_jsonld")
         return PreviewResult(data=adapter.parse(page.html, page.final_url), store=store)

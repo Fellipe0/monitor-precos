@@ -85,3 +85,27 @@ def test_ensure_store_creates_once(session):
     again = sources.ensure_store(session, "https://img.novaloja.com.br/x")
     assert first.id == again.id and first.name == "Nova Loja"
     assert first.adapter == "google_shopping"
+
+
+def test_login_wall_of_mercado_livre_gives_back_the_product_link():
+    wall = (
+        "https://www.mercadolivre.com.br/gz/account-verification?go=https%3A%2F%2Fwww."
+        "mercadolivre.com.br%2Fp%2FMLB70126958%3Fmatt_tool%3D1&tid=x#origin=share"
+    )
+    login = (
+        "https://www.mercadolivre.com/jms/mlb/lgz/login?platform_id=ml&go=https%3A%2F%2Fwww."
+        "mercadolivre.com.br%2Fp%2FMLB70126958"
+    )
+    product = "https://www.mercadolivre.com.br/p/MLB70126958"
+    assert sources.unwrap_login_wall(wall) == product + "?matt_tool=1"
+    assert sources.unwrap_login_wall(login) == product
+    assert sources.unwrap_login_wall(product) == product
+
+
+def test_login_wall_only_sends_to_the_same_store():
+    other = (
+        "https://www.mercadolivre.com.br/gz/account-verification?go=https%3A%2F%2Fevil.example%2F"
+    )
+    assert sources.unwrap_login_wall(other) == other
+    elsewhere = "https://www.loja.com.br/login?go=https%3A%2F%2Fwww.mercadolivre.com.br%2Fp%2FMLB1"
+    assert sources.unwrap_login_wall(elsewhere) == elsewhere

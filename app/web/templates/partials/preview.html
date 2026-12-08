@@ -8,10 +8,16 @@
     {% else %}<span aria-hidden="true">📦</span>{% endif %}
   </div>
   <div class="preview-body">
-    <h3>{{ d.title }}</h3>
+    {% if result.needs_title %}
+      <h3>Produto do {{ result.store.name if result.store else d.store_domain }}</h3>
+      <p class="muted">O link não traz o nome do produto e a loja não deixa ler a página:
+        digite o nome abaixo. Ele é usado para buscar as ofertas.</p>
+    {% else %}
+      <h3>{{ d.title }}</h3>
+    {% endif %}
     {% if result.price_from_search %}
-      <p class="muted">Esta loja não deixa ler a página: o nome veio do link e o preço vem da
-        busca do Google depois de salvar.</p>
+      <p class="muted">Esta loja não deixa ler a página: {% if not result.needs_title %}o nome
+        veio do link e {% endif %}o preço vem da busca do Google depois de salvar.</p>
     {% else %}
       <p>Preço parcelado: <strong>{{ (d.price_card or d.price_cash)|brl }}</strong>
         {% if d.price_card %}· à vista: {{ d.price_cash|brl }}{% endif %}</p>
@@ -25,7 +31,13 @@
     {% if d.condition != "new" %}<p class="warn">Não é produto novo ({{ d.condition }}).</p>{% endif %}
     <form method="post" action="/products" class="row">
       <input type="hidden" name="url" value="{{ d.url }}">
-      <input type="hidden" name="title" value="{{ d.title }}">
+      {% if result.needs_title %}
+        <label for="preview-title" class="key-add-label">Nome do produto</label>
+        <input id="preview-title" name="title" type="text" class="input" required maxlength="500"
+               placeholder="Ex.: Cooktop de indução Dako Select 5 bocas">
+      {% else %}
+        <input type="hidden" name="title" value="{{ d.title }}">
+      {% endif %}
       <input type="hidden" name="brand" value="{{ d.brand or '' }}">
       <input type="hidden" name="model" value="{{ d.model or '' }}">
       <input type="hidden" name="gtin" value="{{ d.gtin or '' }}">

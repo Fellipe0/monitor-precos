@@ -552,3 +552,41 @@ def test_card_marks_product_with_offer_to_confirm(client, session):
     assert "1 oferta para confirmar" in home
     page = client.get(f"/products/{waiting.id}").text
     assert "Confirme se esse produto coincide" in page
+
+
+ML_CATALOG = "https://www.mercadolivre.com.br/p/MLB70126958"
+
+
+def _nameless(session):
+    data = ProductData(title="", url=ML_CATALOG, store_domain="mercadolivre.com.br")
+    return PreviewResult(
+        data=data, store=store(session, "mercadolivre"), price_from_search=True, needs_title=True
+    )
+
+
+def test_link_without_name_asks_the_user_to_type_it(client, session, monkeypatch):
+    monkeypatch.setattr(routes, "preview", lambda s, u: _nameless(session))
+    response = client.post("/preview", data={"url": "https://meli.la/2NqusLd"})
+    assert "Nome do produto" in response.text
+    assert 'name="title" type="text"' in response.text and "required" in response.text
+    assert 'type="hidden" name="title"' not in response.text
+    assert ML_CATALOG in response.text  # salva o link do produto, não o curto
+
+
+def test_product_without_name_is_not_saved(client, session, monkeypatch):
+    monkeypatch.setattr(routes, "validate_url", lambda url: None)
+    response = client.post(
+        "/products", data={"url": ML_CATALOG, "title": "   ", "price_from_search": "true"}
+    )
+    assert response.status_code == 400 and "nome do produto" in response.text
+    assert session.exec(select(Product)).all() == []
+
+
+def test_link_without_name_added_to_a_product_uses_the_product_name(client, session, monkeypatch):
+    product = make_product(session, title="Cooktop Dako Select 5 Bocas", brand="Dako")
+    monkeypatch.setattr(routes, "preview", lambda s, u: _nameless(session))
+    client.post(f"/products/{product.id}/links", data={"url": "https://meli.la/2NqusLd"})
+    link = session.exec(select(ProductLink)).one()
+    offer = session.exec(select(Offer)).one()
+    assert link.url == ML_CATALOG
+    assert link.title == offer.title == "Cooktop Dako Select 5 Bocas"
