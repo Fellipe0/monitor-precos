@@ -723,8 +723,10 @@ LEROY_LINK = (
 
 
 def test_link_that_opens_makes_a_store_found_by_search_readable(client, session, monkeypatch):
-    """A oferta já estava confirmada e sem preço; colar o link de novo e a página abrir faz o
-    monitor passar a ler o preço na página da loja."""
+    """Colar de novo o link de uma oferta sem preço e a página abrir faz a loja ser lida.
+
+    A oferta já estava confirmada e sem preço; daí em diante, o monitor lê o preço na página.
+    """
     from app.sources import ensure_store
 
     product = make_product(session, title="Cooktop Dako Select", brand="Dako")
@@ -740,6 +742,7 @@ def test_link_that_opens_makes_a_store_found_by_search_readable(client, session,
 
 
 def test_link_of_a_store_that_blocks_keeps_the_price_from_search(client, session, monkeypatch):
+    """Link colado de loja que bloqueia mantém a loja com o preço vindo da busca."""
     product = make_product(session, title="Cooktop Dako Select", brand="Dako")
     url = "https://www.magazineluiza.com.br/cooktop-dako-select/p/dk40ahc5j6/"
     data = ProductData(title="Cooktop dako select", url=url, store_domain="magazineluiza.com.br")
@@ -755,6 +758,7 @@ def test_link_of_a_store_that_blocks_keeps_the_price_from_search(client, session
 
 
 def test_confirmed_offer_without_price_says_it_waits_for_google(client, session):
+    """Oferta confirmada sem preço avisa que espera o preço do Google."""
     product = make_product(session)
     make_offer(session, product, slug="magalu", price=None, status=MatchStatus.confirmed)
     page = client.get(f"/products/{product.id}").text
@@ -763,6 +767,7 @@ def test_confirmed_offer_without_price_says_it_waits_for_google(client, session)
 
 
 def test_offer_priced_by_its_link_in_google_says_so(client, session):
+    """Oferta com preço vindo do link na busca do Google mostra essa origem."""
     product = make_product(session)
     make_offer(session, product, slug="magalu", status=MatchStatus.confirmed,
                price_source="google")  # fmt: skip

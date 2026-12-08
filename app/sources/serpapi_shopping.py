@@ -583,8 +583,18 @@ def _snippet_price(result: dict) -> Decimal | None:
 
 
 def link_price(session: Session, url: str, title: str) -> Decimal | None:
-    """Preço de uma página de loja que o app não abre, pelo resultado dela na busca comum do
-    Google ("nome site:loja"): gasta 1 busca. None se o Google não mostra a página com preço."""
+    """Preço de uma página de loja que o app não abre, pelo resultado na busca do Google.
+
+    Busca "nome site:loja" na busca comum do Google e gasta 1 busca da SerpApi.
+
+    Args:
+        session: Sessão do banco.
+        url: Link da página na loja.
+        title: Nome do produto.
+
+    Returns:
+        O preço mostrado no resultado, ou None se o Google não mostra a página com preço.
+    """
     if not enabled(session):
         return None
     query = f"{title} site:{site_domain(url)}"

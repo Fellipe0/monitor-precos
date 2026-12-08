@@ -238,10 +238,26 @@ def paired(session: Session) -> list[MobileDevice]:
 
 
 def phones(session: Session) -> list[MobileDevice]:
+    """Celulares pareados.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        Os celulares, do pareamento mais antigo para o mais novo.
+    """
     return [d for d in paired(session) if d.kind != "pc"]
 
 
 def computers(session: Session) -> list[MobileDevice]:
+    """Outros PCs que usam este como principal.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        Os PCs, do pareamento mais antigo para o mais novo.
+    """
     return [d for d in paired(session) if d.kind == "pc"]
 
 

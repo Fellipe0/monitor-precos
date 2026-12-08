@@ -67,8 +67,15 @@ def read_link(session: Session, url: str) -> tuple[PreviewResult | None, str | N
 
 
 def page_opened(session: Session, store: Store, price_from_search: bool) -> None:
-    """A página do link abriu com preço: a loja que entrou pela busca passa a ser lida, e o
-    monitor de 6h pega o preço das ofertas dela na página."""
+    """Passa a ler direto a loja que entrou pela busca, porque a página do link abriu com preço.
+
+    Daí em diante, o monitor de 6h pega o preço das ofertas dela na página.
+
+    Args:
+        session: Sessão do banco.
+        store: Loja do link.
+        price_from_search: Se o preço da prévia veio da busca (a página não abriu).
+    """
     if not price_from_search and store.adapter == "google_shopping":
         log.info("A página de %s abriu: a loja passa a ser lida direto", store.domain)
         store.adapter = "generic_jsonld"

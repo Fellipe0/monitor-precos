@@ -113,8 +113,10 @@ SERVER_FLAGS = ("--servidor", "--server")
 
 
 def _console() -> None:  # pragma: no cover - só no Windows, com o app instalado
-    """O app instalado no Windows não tem console: o modo servidor abre um para mostrar o
-    código e o QR code."""
+    """Abre um console para o modo servidor mostrar o código e o QR code.
+
+    O app instalado no Windows não tem console; aberto de um terminal, usa o dele.
+    """
     if sys.platform != "win32" or not FROZEN:
         return
     import ctypes

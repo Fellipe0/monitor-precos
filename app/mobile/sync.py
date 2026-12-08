@@ -529,6 +529,14 @@ class Sync:
         await self._send(phone, {"t": "answer", "sdp": peer.localDescription.sdp})
 
     async def _page(self, channel, phone: "Phone", request_id: int, request: dict) -> None:
+        """Responde, pelo canal direto, a página pedida por outro PC.
+
+        Args:
+            channel: Canal de dados WebRTC.
+            phone: Aparelho que pediu.
+            request_id: Número do pedido, que volta na resposta.
+            request: Pedido HTTP (ver app/mobile/tunnel.py).
+        """
         try:
             reply = await self._fetch_page(phone, request)
         except Exception:
@@ -538,6 +546,19 @@ class Sync:
             channel.send(frame)
 
     async def _fetch_page(self, phone: "Phone", request: dict) -> dict:
+        """Busca no servidor deste app a página pedida por outro PC.
+
+        Só um PC pareado recebe a página, e nunca as que são só do principal. O cabeçalho
+        `REMOTE_HEADER` leva o nome de quem pediu.
+
+        Args:
+            phone: Aparelho que pediu.
+            request: Pedido HTTP (ver app/mobile/tunnel.py).
+
+        Returns:
+            A resposta pronta para voltar pelo canal; 401 se o aparelho foi removido e 403
+            se ele não pode ver a página.
+        """
         with db.new_session() as session:
             device = devices.by_pubkey(session, phone.pubkey)
             kind = device.kind if device is not None else None

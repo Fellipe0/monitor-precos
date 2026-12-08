@@ -241,6 +241,7 @@ def _store_found_by_search(session):
 def test_link_from_a_store_found_by_search_reads_the_page_when_the_store_allows(
     session, monkeypatch
 ):
+    """Link de loja achada pela busca tenta ler a página, e com preço a prévia usa a página."""
     from decimal import Decimal
 
     from app.sources.base import ProductData
@@ -273,9 +274,19 @@ def test_link_from_a_store_found_by_search_reads_the_page_when_the_store_allows(
 def test_link_from_a_store_found_by_search_that_does_not_open_waits_for_the_search(
     session, monkeypatch, failure
 ):
+    """Link de loja achada pela busca cuja página não abre fica esperando o preço da busca."""
     _store_found_by_search(session)
 
     def fails(url, adapter):
+        """Simula a página que não abre.
+
+        Args:
+            url: Link (ignorado).
+            adapter: Leitor (ignorado).
+
+        Raises:
+            Exception: A falha do parâmetro do teste.
+        """
         raise failure
 
     monkeypatch.setattr(preview_module, "load_product", fails)
@@ -285,6 +296,7 @@ def test_link_from_a_store_found_by_search_that_does_not_open_waits_for_the_sear
 
 
 def test_page_of_a_store_found_by_search_without_price_waits_for_the_search(session, monkeypatch):
+    """Página de loja achada pela busca que abre sem preço fica esperando o preço da busca."""
     from app.sources.base import ProductData
 
     _store_found_by_search(session)

@@ -65,6 +65,14 @@ def _from_link(url: str, store: Store | None, title: str | None) -> PreviewResul
 
 
 def _try_reading(url: str) -> ProductData | None:
+    """Tenta ler a página de uma loja que foi achada pela busca.
+
+    Args:
+        url: Link da página.
+
+    Returns:
+        Os dados do produto, ou None se a página não abriu ou veio sem preço.
+    """
     try:
         data = load_product(url, "generic_jsonld")
     except Exception as exc:  # bloqueou, não abriu ou página fora do padrão: fica a busca

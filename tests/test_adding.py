@@ -159,6 +159,7 @@ def test_same_link_twice_does_not_duplicate(session, monkeypatch):
 
 
 def test_product_from_a_readable_page_makes_a_store_found_by_search_readable(session):
+    """Produto cuja página abriu com preço faz a loja achada pela busca passar a ser lida."""
     from app.sources import ensure_store
 
     url = "https://www.leroymerlin.com.br/cooktop-dako-select_1572266843"
@@ -170,6 +171,7 @@ def test_product_from_a_readable_page_makes_a_store_found_by_search_readable(ses
 
 
 def test_product_from_a_store_that_blocks_keeps_the_price_from_search(session):
+    """Produto de loja que bloqueia leitura mantém a loja com o preço vindo da busca."""
     url = "https://www.magazineluiza.com.br/cooktop-dako-select/p/dk40ahc5j6/"
     data = ProductData(title="Cooktop Dako Select", url=url, store_domain="magazineluiza.com.br")
     adding.create(session, data, price_from_search=True)

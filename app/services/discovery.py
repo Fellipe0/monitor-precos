@@ -544,9 +544,17 @@ def _refresh_listed(session: Session, product: Product, variants: list, listed, 
 
 
 def _price_links(session: Session, product: Product, started) -> None:
-    """Oferta confirmada de loja que o app não abre e que a busca do Google Shopping não
-    atualizou agora: procura a página dela na busca comum do Google ("nome site:loja") e usa o
-    preço que o Google mostra no resultado. 1 busca da SerpApi por oferta."""
+    """Atualiza pela busca comum do Google o preço das ofertas de lojas que o app não abre.
+
+    Vale para oferta confirmada que a busca do Google Shopping não atualizou agora: procura a
+    página dela no Google ("nome site:loja") e usa o preço que aparece no resultado. Gasta 1
+    busca da SerpApi por oferta.
+
+    Args:
+        session: Sessão do banco.
+        product: Produto das ofertas.
+        started: Início desta busca; oferta atualizada depois disso fica como está.
+    """
     offers = session.exec(
         select(Offer).where(
             Offer.product_id == product.id,

@@ -343,11 +343,27 @@ MAGALU_PAGE = "https://www.magazineluiza.com.br/cooktop-dako-select/p/dk40ahc5j6
 
 @pytest.fixture
 def google(session, monkeypatch):
-    """Busca comum do Google (engine=google): devolve os resultados postos em `results`."""
+    """Busca comum do Google (engine=google): devolve os resultados postos em `results`.
+
+    Args:
+        session: Sessão do banco, onde fica a chave de teste.
+        monkeypatch: Fixture do pytest para trocar o cliente HTTP.
+
+    Returns:
+        Dicionário com "results" (que o teste preenche) e "calls" (parâmetros de cada busca).
+    """
     add_keys(session, "chave-teste-0001")
     state = {"results": [], "calls": []}
 
     def handler(request: httpx.Request):
+        """Registra a busca e devolve os resultados postos pelo teste.
+
+        Args:
+            request: Requisição para a SerpApi.
+
+        Returns:
+            A resposta com os resultados.
+        """
         state["calls"].append(dict(request.url.params))
         return httpx.Response(200, json={"organic_results": state["results"]})
 
@@ -358,12 +374,24 @@ def google(session, monkeypatch):
 
 
 def organic(link, price=None, extensions=None, where="bottom"):
+    """Monta um resultado da busca comum do Google.
+
+    Args:
+        link: Link da página.
+        price: Preço que o Google detectou; padrão: nenhum.
+        extensions: Textos do trecho do resultado.
+        where: Posição do trecho: "top" ou "bottom".
+
+    Returns:
+        O resultado no formato da SerpApi.
+    """
     snippet = {where: {"detected_extensions": {"price": price} if price else {},
                        "extensions": extensions or []}}  # fmt: skip
     return {"link": link, "title": "Cooktop Dako Select", "rich_snippet": snippet}
 
 
 def test_price_of_a_store_link_comes_from_the_google_result_of_that_page(session, google):
+    """Preço do link de loja vem do resultado daquela página no Google e gasta 1 busca."""
     google["results"] = [
         organic("https://www.casasbahia.com.br/outro/p/1", price=1999.0),
         organic(MAGALU_PAGE + "?seller_id=x", price=2499.9),
@@ -377,6 +405,7 @@ def test_price_of_a_store_link_comes_from_the_google_result_of_that_page(session
 
 
 def test_price_written_only_in_the_google_snippet_text_is_read(session, google):
+    """Preço escrito só no texto do trecho do resultado também é lido."""
     google["results"] = [
         organic(MAGALU_PAGE, extensions=["Em estoque", "R$ 2.499,00"], where="top")
     ]
@@ -392,9 +421,11 @@ def test_price_written_only_in_the_google_snippet_text_is_read(session, google):
     ],
 )
 def test_link_without_price_in_google_gives_no_price(session, google, results):
+    """Link que não aparece no Google, ou aparece sem preço, não dá preço."""
     google["results"] = results
     assert serpapi_shopping.link_price(session, MAGALU_PAGE, "Cooktop") is None
 
 
 def test_link_price_without_serpapi_key_does_not_search(session):
+    """Sem chave da SerpApi, não busca preço pelo link."""
     assert serpapi_shopping.link_price(session, MAGALU_PAGE, "Cooktop") is None

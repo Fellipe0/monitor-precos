@@ -652,10 +652,28 @@ def test_background_discovery_survives_errors_and_frees_the_product(session, mon
 
 @pytest.fixture
 def link_prices(monkeypatch):
-    """Preço do link pela busca comum do Google: {url: preço}; guarda os links buscados."""
+    """Preço do link pela busca comum do Google: {url: preço}; guarda os links buscados.
+
+    Args:
+        monkeypatch: Fixture do pytest para trocar link_price.
+
+    Returns:
+        Dicionário com "prices" ({url: preço}, que o teste preenche) e "asked" (links
+        buscados).
+    """
     state = {"prices": {}, "asked": []}
 
     def link_price(session, url, title):
+        """Registra o link e devolve o preço posto pelo teste.
+
+        Args:
+            session: Sessão do banco (ignorada).
+            url: Link da oferta.
+            title: Nome do produto (ignorado).
+
+        Returns:
+            O preço do link, ou None.
+        """
         state["asked"].append(url)
         return state["prices"].get(url)
 
@@ -666,6 +684,7 @@ def link_prices(monkeypatch):
 def test_confirmed_offer_of_a_store_that_blocks_gets_the_price_of_its_link_in_google(
     session, found, link_prices
 ):
+    """Oferta confirmada de loja que bloqueia pega o preço do link na busca do Google."""
     product = make_product(session, title=TITLE)
     offer = make_offer(session, product, slug="magalu", price=None,
                        status=MatchStatus.confirmed, url=MAGALU)  # fmt: skip
@@ -679,6 +698,7 @@ def test_confirmed_offer_of_a_store_that_blocks_gets_the_price_of_its_link_in_go
 def test_offer_already_priced_by_the_search_does_not_spend_another_search(
     session, found, link_prices
 ):
+    """Oferta que a busca do Google Shopping já atualizou não gasta outra busca pelo link."""
     product = make_product(session, title=TITLE)
     make_offer(session, product, slug="magalu", price=None, status=MatchStatus.confirmed,
                url=MAGALU)  # fmt: skip
@@ -688,6 +708,7 @@ def test_offer_already_priced_by_the_search_does_not_spend_another_search(
 
 
 def test_readable_or_automatic_offers_are_not_searched_by_link(session, found, link_prices):
+    """Oferta de loja legível ou que entrou sozinha não é buscada pelo link."""
     product = make_product(session, title=TITLE)
     make_offer(session, product, slug="kabum", price=None, status=MatchStatus.confirmed,
                url=KABUM)  # fmt: skip
@@ -697,6 +718,7 @@ def test_readable_or_automatic_offers_are_not_searched_by_link(session, found, l
 
 
 def test_link_without_price_in_google_keeps_the_offer_without_price(session, found, link_prices):
+    """Link sem preço no Google deixa a oferta sem preço e sem data de verificação."""
     product = make_product(session, title=TITLE)
     offer = make_offer(session, product, slug="magalu", price=None,
                        status=MatchStatus.confirmed, url=MAGALU)  # fmt: skip
@@ -706,9 +728,20 @@ def test_link_without_price_in_google_keeps_the_offer_without_price(session, fou
 
 
 def test_link_search_that_fails_does_not_stop_the_discovery(session, found, monkeypatch):
+    """Falha na busca pelo link (cota esgotada) não interrompe a descoberta."""
     from app.sources.serpapi_shopping import QuotaExceededError
 
     def quota_over(session, url, title):
+        """Simula a cota da SerpApi esgotada.
+
+        Args:
+            session: Sessão do banco (ignorada).
+            url: Link da oferta (ignorado).
+            title: Nome do produto (ignorado).
+
+        Raises:
+            QuotaExceededError: Sempre.
+        """
         raise QuotaExceededError("Cota da SerpApi atingida")
 
     monkeypatch.setattr(discovery, "link_price", quota_over)

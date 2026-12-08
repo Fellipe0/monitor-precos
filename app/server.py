@@ -26,6 +26,14 @@ log = logging.getLogger(__name__)
 
 
 def _qr_text(text: str) -> str:
+    """Desenha o QR code com caracteres, para o terminal.
+
+    Args:
+        text: Conteúdo do QR code.
+
+    Returns:
+        O QR code em texto.
+    """
     import io
 
     import segno
@@ -36,7 +44,15 @@ def _qr_text(text: str) -> str:
 
 
 def show_pairing(session: Session, out) -> MobileDevice:
-    """Cria um código novo e mostra os dois jeitos de usar: QR code (celular) e texto (PC)."""
+    """Cria um código novo e mostra os dois jeitos de usar: QR code (celular) e texto (PC).
+
+    Args:
+        session: Sessão do banco.
+        out: Onde escrever (o terminal).
+
+    Returns:
+        O aparelho do código, esperando leitura.
+    """
     device, url = devices.start_pairing(session)
     code = devices.connection_code(session, device)
     print(
@@ -54,7 +70,15 @@ def show_pairing(session: Session, out) -> MobileDevice:
 
 
 def pairing_state(session: Session, device_id: int) -> str:
-    """ "paired" (alguém usou), "expired" (venceu ou sumiu) ou "waiting"."""
+    """Diz em que pé está o código de conexão.
+
+    Args:
+        session: Sessão do banco.
+        device_id: Aparelho do código.
+
+    Returns:
+        "paired" (alguém usou), "expired" (venceu ou sumiu) ou "waiting".
+    """
     session.expire_all()
     device = session.get(MobileDevice, device_id)
     if device is not None and device.pubkey:
@@ -65,7 +89,13 @@ def pairing_state(session: Session, device_id: int) -> str:
 
 
 def serve_codes(stop: threading.Event, out, poll: float = 2.0) -> None:
-    """Sempre um código pronto no terminal, até `stop`."""
+    """Mantém sempre um código pronto no terminal, até `stop`.
+
+    Args:
+        stop: Evento que encerra o laço.
+        out: Onde escrever (o terminal).
+        poll: Segundos entre uma conferência e outra.
+    """
     while not stop.is_set():
         with db.new_session() as session:
             device_id = show_pairing(session, out).id
@@ -89,6 +119,14 @@ def _quiet_console() -> None:
 
 
 def main(out=None) -> int:
+    """Roda o Price Monitor como servidor, sem janela, até Ctrl+C.
+
+    Args:
+        out: Onde escrever; padrão: o terminal.
+
+    Returns:
+        O código de saída: 0 se parou normalmente, 1 se não conseguiu começar.
+    """
     out = out or sys.stdout
     setup_logging()
     _quiet_console()
