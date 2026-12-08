@@ -590,3 +590,48 @@ def test_link_without_name_added_to_a_product_uses_the_product_name(client, sess
     offer = session.exec(select(Offer)).one()
     assert link.url == ML_CATALOG
     assert link.title == offer.title == "Cooktop Dako Select 5 Bocas"
+
+
+LEROY_LINK = (
+    "https://www.leroymerlin.com.br/cooktop-de-inducao-5-bocas-dako-select-painel-touch_1572266843"
+)
+
+
+def test_link_that_opens_makes_a_store_found_by_search_readable(client, session, monkeypatch):
+    """A oferta já estava confirmada e sem preço; colar o link de novo e a página abrir faz o
+    monitor passar a ler o preço na página da loja."""
+    from app.sources import ensure_store
+
+    product = make_product(session, title="Cooktop Dako Select", brand="Dako")
+    leroy = ensure_store(session, LEROY_LINK, "Leroy Merlin")
+    session.commit()
+    make_offer(session, product, slug=leroy.slug, price=None, status=MatchStatus.confirmed,
+               url=LEROY_LINK)  # fmt: skip
+    link_preview(monkeypatch, LEROY_LINK)  # a loja vem do banco, pelo endereço
+    client.post(f"/products/{product.id}/links", data={"url": LEROY_LINK})
+    session.refresh(leroy)
+    assert leroy.adapter == "generic_jsonld"
+    assert len(session.exec(select(Offer)).all()) == 1
+
+
+def test_link_of_a_store_that_blocks_keeps_the_price_from_search(client, session, monkeypatch):
+    product = make_product(session, title="Cooktop Dako Select", brand="Dako")
+    url = "https://www.magazineluiza.com.br/cooktop-dako-select/p/dk40ahc5j6/"
+    data = ProductData(title="Cooktop dako select", url=url, store_domain="magazineluiza.com.br")
+    magalu = store(session, "magalu")
+    monkeypatch.setattr(
+        adding, "preview",
+        lambda s, u: PreviewResult(data=data, store=None, price_from_search=True),
+    )  # fmt: skip
+    client.post(f"/products/{product.id}/links", data={"url": url})
+    session.refresh(magalu)
+    assert magalu.adapter == "google_shopping"
+    assert session.exec(select(Offer)).one().last_price is None
+
+
+def test_confirmed_offer_without_price_says_it_waits_for_google(client, session):
+    product = make_product(session)
+    make_offer(session, product, slug="magalu", price=None, status=MatchStatus.confirmed)
+    page = client.get(f"/products/{product.id}").text
+    assert "sem preço no Google" in page
+    assert "confirmada" not in page

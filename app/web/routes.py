@@ -36,7 +36,7 @@ from app.services import (
     updater,
 )
 from app.services.products import MONITORING_PER_KEY, LimitReachedError
-from app.sources import canonical_url, ensure_store, serpapi_shopping
+from app.sources import canonical_url, ensure_store, page_readable, serpapi_shopping
 from app.sources.base import ProductData
 from app.sources.fetcher import InvalidUrlError, validate_url
 from app.sources.serpapi_shopping import InvalidKeyError
@@ -235,6 +235,7 @@ def _product_context(session: Session, product: Product) -> dict:
                 "price": price,
                 "pack": pricing.pack_note(offer.title),
                 "deviation": listing.deviation(price, product.reference_price),
+                "readable": page_readable(stores[offer.store_id].adapter),
             }
         )
     # Ativas primeiro, do menor preço para o maior.
@@ -426,6 +427,7 @@ def add_link(
     offers = session.exec(select(Offer.url).where(Offer.product_id == product.id)).all()
     adapter = "google_shopping" if result.price_from_search else "generic_jsonld"
     store = result.store or ensure_store(session, link_url, adapter=adapter)
+    adding.page_opened(session, store, result.price_from_search)
     if store.enabled and link_url not in {canonical_url(u) for u in offers}:
         adding.add_confirmed_offer(
             session, product, store, link_url, title, data.price_cash,

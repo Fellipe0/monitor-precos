@@ -97,7 +97,9 @@ def title_from_url(url: str) -> str | None:
     segments = [s for s in urlsplit(url).path.split("/") if s.count("-") >= 2]
     if not segments:
         return None
-    words = [w for w in max(segments, key=lambda s: s.count("-")).split("-") if w]
+    segment = max(segments, key=lambda s: s.count("-"))
+    segment = re.sub(r"_\d{6,}$", "", segment)  # Leroy Merlin: "...-painel-touch_1572266843"
+    words = [w for w in segment.split("-") if w]
     words = [w for w in words if not CODE_WORD.match(w.lower())]
     return " ".join(words).capitalize() if len(words) >= 2 else None
 
