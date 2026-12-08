@@ -221,9 +221,8 @@ export class Sync {
 
   // "Adicionar produto": o PC lê o link, salva e responde { ok, id, title, error, needs_title }.
   async addProduct(url, title) {
+    // O prazo começa antes de cifrar: a resposta tem que vir em ADD_TIMEOUT_MS desde o toque.
     const req = crypto.newPrivateKey().slice(0, 16);
-    const content = await crypto.encrypt(this.secret, { t: "add", req, url, title: title || null });
-    const ev = crypto.signEvent(this.pairing.me, KIND_SIGNAL, [["p", this.pairing.pc]], content);
     const answer = new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.pendingAdds.delete(req);
@@ -237,8 +236,10 @@ export class Sync {
         resolve(msg);
       });
     });
-    if (!this.relays.publish(ev)) {
-      this.pendingAdds.get(req)?.({ ok: false, error: "Sem conexão com a internet agora. Tente de novo." });
+    const content = await crypto.encrypt(this.secret, { t: "add", req, url, title: title || null });
+    const ev = crypto.signEvent(this.pairing.me, KIND_SIGNAL, [["p", this.pairing.pc]], content);
+    if (this.pendingAdds.has(req) && !this.relays.publish(ev)) {
+      this.pendingAdds.get(req)({ ok: false, error: "Sem conexão com a internet agora. Tente de novo." });
       this.pendingAdds.delete(req);
     }
     return answer;
