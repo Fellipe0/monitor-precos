@@ -55,11 +55,22 @@ function render() {
     });
     main.querySelectorAll("[data-chart]").forEach(wireChart);
   } else if (route === "#/add") {
-    main.innerHTML = views.addScreen(adding);
-    $("add-form").onsubmit = (e) => {
-      e.preventDefault();
-      addProduct($("add-url").value, $("add-title")?.value);
-    };
+    // Novidade do PC (lista, sinal de vida) redesenha a tela: o formulário que já está aberto
+    // fica como está, para não apagar o link que a pessoa está digitando.
+    const form = $("add-form");
+    const key = JSON.stringify([adding.needsTitle, adding.busy, adding.error]);
+    if (!form || form.dataset.key !== key) {
+      if (form && !adding.busy) {
+        adding.url = $("add-url").value;
+        adding.title = $("add-title")?.value ?? adding.title;
+      }
+      main.innerHTML = views.addScreen(adding);
+      $("add-form").dataset.key = key;
+      $("add-form").onsubmit = (e) => {
+        e.preventDefault();
+        addProduct($("add-url").value, $("add-title")?.value);
+      };
+    }
   } else if (route === "#/settings") {
     main.innerHTML = views.settingsScreen({ pairedAt: pairing.pairedAt, alerts: alertsOn(), version: VERSION });
     $("unpair").onclick = unpair;
