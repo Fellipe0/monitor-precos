@@ -284,3 +284,31 @@ def test_update_failure_is_shown(client, new_version, monkeypatch):
 
 def test_update_without_new_version_is_refused(client):
     assert client.post("/update").status_code == 409
+
+
+def test_open_page_keeps_asking_for_new_version(client):
+    page = client.get("/").text
+    assert 'hx-get="/update"' in page
+    assert 'hx-trigger="every 60s"' in page
+
+
+def test_new_version_found_while_app_is_open_shows_notice_without_reload(client, monkeypatch):
+    assert client.get("/update", headers={"hx-request": "true"}).status_code == 204
+    monkeypatch.setattr(updater, "FROZEN", True)
+    monkeypatch.setattr(updater.sys, "platform", "win32")
+    updater.state.available = updater.Release(
+        version="0.2.0",
+        page_url=f"{REPO_URL}/releases/tag/v0.2.0",
+        asset_name="PriceMonitor-0.2.0-setup.exe",
+        asset_url=f"{REPO_URL}/releases/download/v0.2.0/PriceMonitor-0.2.0-setup.exe",
+        sha256=None,
+    )
+    response = client.get("/update", headers={"hx-request": "true"})
+    assert response.status_code == 200
+    assert "Nova versão 0.2.0" in response.text
+    assert "Atualizar agora" in response.text
+    assert 'hx-trigger="every' not in response.text  # achou: para de perguntar
+
+
+def test_page_with_notice_does_not_keep_asking(client, new_version):
+    assert 'hx-get="/update"' not in client.get("/").text

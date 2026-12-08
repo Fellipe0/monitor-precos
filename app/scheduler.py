@@ -78,10 +78,10 @@ def start() -> None:
     # Lixeira: apaga o que passou de 30 dias, ao abrir o app e depois uma vez por dia.
     scheduler.add_job(run_purge_trash, "interval", days=1, next_run_time=utcnow(),
                       id="purge_trash", replace_existing=True)  # fmt: skip
-    # Versão nova (tag publicada no GitHub): procura ao abrir e a cada 12 horas. Do
+    # Versão nova (tag publicada no GitHub): procura ao abrir e a cada 30 minutos. Do
     # código-fonte não procura, porque lá se atualiza com git pull.
     if FROZEN:
-        scheduler.add_job(updater.check, "interval", hours=12, next_run_time=utcnow(),
+        scheduler.add_job(updater.check, "interval", minutes=30, next_run_time=utcnow(),
                           id="update_check", replace_existing=True)  # fmt: skip
 
     # Recuperação: PC estava desligado e passou da hora.
