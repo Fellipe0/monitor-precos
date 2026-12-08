@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as crypto from "../src/crypto.js";
 import { KIND_SIGNAL, KIND_STORED, Store, Sync, mergeSnapshot, parsePairing, sharedLink } from "../src/sync.js";
 
@@ -56,6 +56,9 @@ async function started() {
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 20));
+
+// Teste que falha no meio não deixa o relógio falso para o próximo.
+afterEach(() => vi.useRealTimers());
 
 // Igual a started(), mas sem esperar com setTimeout (para os testes de relógio falso).
 async function startedWith() {
@@ -171,7 +174,7 @@ describe("adicionar produto pelo celular", () => {
     try {
       const { sync } = await startedWith();
       const pending = sync.addProduct("https://www.kabum.com.br/produto/1");
-      for (let i = 0; i < 12; i++) await vi.advanceTimersByTimeAsync(10_000); // o pedido sai e o tempo passa
+      await vi.advanceTimersByTimeAsync(90_000); // o prazo conta desde o toque, mesmo com a cifra demorando
       const answer = await pending;
       expect(answer.ok).toBe(false);
       expect(answer.error).toMatch(/PC não respondeu/);
