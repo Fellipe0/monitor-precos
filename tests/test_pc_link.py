@@ -2,6 +2,7 @@
 conversam por um relay Nostr de mentira em 127.0.0.1 e pela conexão direta (WebRTC)."""
 
 import asyncio
+import contextlib
 from urllib.parse import unquote
 
 import httpx
@@ -335,7 +336,10 @@ async def _direct_http(phone, _direct):
         await pc.setRemoteDescription(RTCSessionDescription(answer[-1]["sdp"], "answer"))
         return await asyncio.wait_for(done, 30)
     finally:
-        await asyncio.wait_for(pc.close(), 5)
+        # Como em test_mobile_sync._direct: no Windows o aioice às vezes não fecha a tempo, e
+        # fechar a conexão nunca pode derrubar o teste.
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(pc.close(), 5)
 
 
 def test_phones_get_the_mailbox_and_computers_do_not(session, main_pc, relay, other_pc):
