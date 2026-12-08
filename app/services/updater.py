@@ -1,14 +1,14 @@
 """Atualização pelo próprio app, a partir das releases do GitHub.
 
-Cada tag vX.Y.Z vira uma release com os instaladores (.github/workflows/release.yml). O app
-instalado consulta a última release ao abrir e a cada 30 minutos (app/scheduler.py); se ela for
-mais nova que a versão em uso, a tela mostra o aviso.
+Cada tag vX.Y.Z vira uma release com os instaladores (.github/workflows/release.yml). O
+app instalado consulta a última release ao abrir e a cada 30 minutos (app/scheduler.py);
+se ela for mais nova que a versão em uso, a tela mostra o aviso.
 
-No Windows o botão "Atualizar agora" baixa o setup.exe da release, confere o arquivo com o
-SHA-256 que o GitHub publica e fecha a janela. Com o monitor parado, o app abre o instalador
-(app/desktop.py), que instala por cima na mesma pasta e abre o app de novo. Banco, chaves e logs
-ficam na pasta do usuário (%LOCALAPPDATA%\\PriceMonitor), que o instalador não toca; o banco é
-migrado para a versão nova quando o app abre.
+No Windows o botão "Atualizar agora" baixa o setup.exe da release, confere o arquivo com
+o SHA-256 que o GitHub publica e fecha a janela. Com o monitor parado, o app abre o
+instalador (app/desktop.py), que instala por cima na mesma pasta e abre o app de novo.
+Banco, chaves e logs ficam na pasta do usuário (PriceMonitor dentro de %LOCALAPPDATA%),
+que o instalador não toca; o banco é migrado para a versão nova quando o app abre.
 
 No Linux (.deb pede senha) e no Mac (.dmg é arrastar) o aviso leva à página da release.
 """
@@ -50,6 +50,16 @@ class UpdateError(Exception):
 
 @dataclass(frozen=True)
 class Release:
+    """Release do GitHub mais nova que a versão em uso.
+
+    Attributes:
+        version: Versão, sem o "v".
+        page_url: Página da release.
+        asset_name: Nome do instalador deste sistema, se houver.
+        asset_url: Link de download do instalador.
+        sha256: SHA-256 do instalador publicado pelo GitHub, se houver.
+    """
+
     version: str
     page_url: str
     asset_name: str | None
@@ -59,6 +69,14 @@ class Release:
 
 @dataclass
 class State:
+    """O que o app sabe da atualização enquanto está aberto.
+
+    Attributes:
+        available: Release nova encontrada, se houver.
+        pending: Instalador baixado; roda quando a janela fechar.
+        quit_hook: Função que fecha a janela para o instalador rodar.
+    """
+
     available: Release | None = None
     pending: Path | None = None  # instalador baixado, roda quando a janela fechar
     quit_hook: Callable[[], None] | None = None
@@ -68,12 +86,24 @@ state = State()
 
 
 def parse_version(text: str) -> tuple[int, ...] | None:
-    """'v0.2.0' → (0, 2, 0). Pré-versão (-beta, -rc1) ou texto solto: None."""
+    """Converte a tag em números: "v0.2.0" → (0, 2, 0).
+
+    Args:
+        text: Tag ou versão.
+
+    Returns:
+        A versão como tupla, ou None para pré-versão (-beta, -rc1) ou texto solto.
+    """
     match = _VERSION.fullmatch(text.strip())
     return tuple(int(part) for part in match.group(1).split(".")) if match else None
 
 
 def _client() -> httpx.Client:
+    """Cliente HTTP para a API e os downloads do GitHub.
+
+    Returns:
+        O cliente, com timeout, redirecionamentos e cabeçalhos da API.
+    """
     return httpx.Client(
         timeout=30,
         follow_redirects=True,
@@ -82,6 +112,14 @@ def _client() -> httpx.Client:
 
 
 def _installer(assets: list[dict]) -> dict | None:
+    """Acha o instalador deste sistema entre os arquivos da release.
+
+    Args:
+        assets: Arquivos da release, como a API do GitHub devolve.
+
+    Returns:
+        O arquivo do instalador (só links de download do próprio repositório), ou None.
+    """
     suffix = INSTALLERS.get(sys.platform)
     for item in assets:
         name, url = item.get("name", ""), item.get("browser_download_url", "")
@@ -91,6 +129,11 @@ def _installer(assets: list[dict]) -> dict | None:
 
 
 def _latest() -> Release | None:
+    """Consulta a última release no GitHub.
+
+    Returns:
+        A release, se for mais nova que a versão em uso; senão, None.
+    """
     with _client() as client:
         response = client.get(LATEST_URL)
     if response.status_code != 200:  # 404: o repositório ainda não tem release
@@ -113,7 +156,11 @@ def _latest() -> Release | None:
 
 
 def check() -> Release | None:
-    """Procura versão nova. Sem internet ou com o GitHub fora, fica com o que já sabia."""
+    """Procura versão nova. Sem internet ou com o GitHub fora, fica com o que já sabia.
+
+    Returns:
+        A release nova, ou None se não há (ou não deu para consultar).
+    """
     try:
         release = _latest()
     except (httpx.HTTPError, ValueError) as exc:
@@ -127,20 +174,50 @@ def check() -> Release | None:
 
 
 def available() -> Release | None:
+    """Release nova já encontrada.
+
+    Returns:
+        A release, ou None.
+    """
     return state.available
 
 
 def can_install(release: Release | None) -> bool:
-    """Só o app instalado no Windows se atualiza sozinho (o código-fonte usa git pull)."""
+    """Diz se o app pode se atualizar sozinho.
+
+    Só o app instalado no Windows se atualiza sozinho (o código-fonte usa git pull).
+
+    Args:
+        release: Release nova.
+
+    Returns:
+        True se há instalador e o app é o instalado no Windows.
+    """
     return bool(FROZEN and sys.platform == "win32" and release and release.asset_url)
 
 
 def _updates_dir() -> Path:
+    """Pasta onde o instalador é baixado.
+
+    Returns:
+        <dados>/updates.
+    """
     return settings.data_dir / "updates"
 
 
 def download(release: Release) -> Path:
-    """Baixa o instalador para <dados>/updates e confere com o SHA-256 da release."""
+    """Baixa o instalador para <dados>/updates e confere com o SHA-256 da release.
+
+    Args:
+        release: Release a baixar.
+
+    Returns:
+        O caminho do instalador baixado.
+
+    Raises:
+        UpdateError: Sem instalador para este sistema, falha no download ou arquivo que
+            não confere com o da release.
+    """
     if not release.asset_url or not release.asset_url.startswith(DOWNLOAD_PREFIX):
         raise UpdateError("Esta versão não tem instalador para este sistema.")
     folder = _updates_dir()
@@ -166,18 +243,36 @@ def download(release: Release) -> Path:
 
 
 def set_quit_hook(hook: Callable[[], None]) -> None:
-    """A janela (app/desktop.py) diz como se fechar para o instalador rodar."""
+    """Guarda como fechar a janela (app/desktop.py) para o instalador rodar.
+
+    Args:
+        hook: Função que fecha a janela.
+    """
     state.quit_hook = hook
 
 
 def install(release: Release) -> None:
-    """Baixa e fecha o app; o instalador roda quando o monitor parar (run_pending_installer)."""
+    """Baixa o instalador e fecha o app.
+
+    O instalador roda quando o monitor parar (run_pending_installer).
+
+    Args:
+        release: Release a instalar.
+
+    Raises:
+        UpdateError: O download falhou ou o arquivo não confere.
+    """
     state.pending = download(release)
     if state.quit_hook:
         state.quit_hook()
 
 
 def run_pending_installer() -> bool:
+    """Abre o instalador baixado, desligado deste processo.
+
+    Returns:
+        True se havia instalador para abrir.
+    """
     if state.pending is None:
         return False
     log.info("Abrindo o instalador %s", state.pending)

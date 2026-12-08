@@ -1,5 +1,7 @@
-"""Agendador (APScheduler em threads): verificação a cada N horas, redescoberta semanal e
-limpeza diária da lixeira; no app instalado, procura versão nova.
+"""Agendador (APScheduler em threads) das tarefas periódicas.
+
+Verificação a cada N horas, redescoberta semanal e limpeza diária da lixeira; no app
+instalado, procura versão nova.
 
 A última execução fica em data/scheduler_state.json para recuperar o atraso quando o PC
 passou um tempo desligado.
@@ -26,10 +28,20 @@ scheduler = BackgroundScheduler(
 
 
 def _state_file():
+    """Arquivo com a última execução de cada tarefa.
+
+    Returns:
+        O caminho de scheduler_state.json na pasta de dados.
+    """
     return settings.data_dir / "scheduler_state.json"
 
 
 def read_state() -> dict[str, datetime]:
+    """Lê a última execução de cada tarefa.
+
+    Returns:
+        {tarefa: momento}; vazio se o arquivo não existe ou está corrompido.
+    """
     try:
         raw = json.loads(_state_file().read_text(encoding="utf-8"))
         return {key: datetime.fromisoformat(value) for key, value in raw.items()}
@@ -38,6 +50,11 @@ def read_state() -> dict[str, datetime]:
 
 
 def _save(key: str) -> None:
+    """Grava agora como a última execução da tarefa.
+
+    Args:
+        key: Nome da tarefa.
+    """
     state = read_state()
     state[key] = utcnow()
     _state_file().parent.mkdir(parents=True, exist_ok=True)
@@ -57,6 +74,7 @@ def _using_main_pc() -> bool:
 
 
 def run_check_all() -> None:
+    """Tarefa: verifica os preços de todos os produtos monitorados."""
     if _using_main_pc():
         return
     log.info("Verificação geral iniciada")
@@ -66,6 +84,7 @@ def run_check_all() -> None:
 
 
 def run_weekly_rediscovery() -> None:
+    """Tarefa: refaz a busca em outras lojas de todos os produtos."""
     if _using_main_pc():
         return
     log.info("Redescoberta semanal iniciada")
@@ -75,15 +94,26 @@ def run_weekly_rediscovery() -> None:
 
 
 def run_purge_trash() -> None:
+    """Tarefa: apaga de vez o que está na lixeira há 30 dias."""
     with db.new_session() as session:
         products.purge_expired(session)
 
 
 def last_check() -> datetime | None:
+    """Momento da última verificação geral.
+
+    Returns:
+        O momento, ou None se nunca rodou.
+    """
     return read_state().get("check_all")
 
 
 def start() -> None:
+    """Agenda as tarefas e liga o agendador.
+
+    Se o PC ficou desligado e passou da hora, agenda a verificação para 1 minuto depois e
+    a redescoberta para 5 minutos depois.
+    """
     interval = timedelta(hours=settings.check_interval_hours)
     scheduler.add_job(run_check_all, "interval", hours=settings.check_interval_hours,
                       id="check_all", replace_existing=True)  # fmt: skip
@@ -113,5 +143,6 @@ def start() -> None:
 
 
 def shutdown() -> None:
+    """Desliga o agendador sem esperar as tarefas em andamento."""
     if scheduler.running:
         scheduler.shutdown(wait=False)

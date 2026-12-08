@@ -18,6 +18,15 @@ from app.mobile import crypto, devices
 
 
 def matches(flt: dict, event: dict) -> bool:
+    """Diz se o evento passa no filtro de uma assinatura (REQ).
+
+    Args:
+        flt: Filtro com kinds, authors, since e etiquetas (#p, #d...).
+        event: Evento Nostr.
+
+    Returns:
+        True se o evento atende a todas as condições do filtro.
+    """
     if "kinds" in flt and event["kind"] not in flt["kinds"]:
         return False
     if "authors" in flt and event["pubkey"] not in flt["authors"]:
@@ -33,7 +42,19 @@ def matches(flt: dict, event: dict) -> bool:
 
 
 class FakeRelay:
+    """Relay Nostr em 127.0.0.1, numa thread com loop asyncio próprio.
+
+    Attributes:
+        stored: Eventos endereçáveis guardados, por (kind, autor, "d").
+        received: Todos os eventos recebidos, em ordem.
+        subs: Assinaturas abertas, por conexão.
+        loop: Loop asyncio do relay.
+        ready: Avisa quando o relay está ouvindo.
+        thread: Thread do relay.
+    """
+
     def __init__(self):
+        """Sobe o relay numa porta livre e espera ele ficar pronto."""
         self.stored: dict[tuple, dict] = {}
         self.received: list[dict] = []
         self.subs: dict = {}
@@ -45,19 +66,27 @@ class FakeRelay:
 
     @property
     def url(self) -> str:
+        """Endereço ws:// do relay."""
         return f"ws://127.0.0.1:{self.port}"
 
     def _run(self):
+        """Corpo da thread: sobe o servidor e mantém o loop rodando."""
         asyncio.set_event_loop(self.loop)
         self.loop.run_until_complete(self._serve())
         self.loop.run_forever()
 
     async def _serve(self):
+        """Abre o servidor websocket numa porta livre e avisa que está pronto."""
         self.server = await websockets.serve(self._handler, "127.0.0.1", 0, close_timeout=0.2)
         self.port = self.server.sockets[0].getsockname()[1]
         self.ready.set()
 
     async def _handler(self, ws):
+        """Atende uma conexão: EVENT publica, REQ assina e manda os guardados, CLOSE encerra.
+
+        Args:
+            ws: Conexão websocket.
+        """
         self.subs[ws] = {}
         try:
             async for raw in ws:
@@ -78,6 +107,12 @@ class FakeRelay:
             self.subs.pop(ws, None)
 
     async def _event(self, ws, event):
+        """Recebe um evento: guarda se for endereçável, confirma e repassa aos assinantes.
+
+        Args:
+            ws: Conexão de quem publicou.
+            event: Evento Nostr.
+        """
         self.received.append(event)
         if 30000 <= event["kind"] < 40000:
             d = next((t[1] for t in event["tags"] if t[0] == "d"), "")
@@ -92,10 +127,21 @@ class FakeRelay:
                         pass
 
     def stored_with_tag(self, tag: str) -> list[dict]:
+        """Eventos guardados com a etiqueta "d" dada.
+
+        Args:
+            tag: Valor da etiqueta "d".
+
+        Returns:
+            Os eventos.
+        """
         return [e for (_, _, d), e in self.stored.items() if d == tag]
 
     def close(self):
+        """Fecha o servidor e as conexões e para a thread."""
+
         async def _close():
+            """Fecha o servidor sem esperar o aperto de mão de quem já foi embora."""
             self.server.close()
             for ws in list(self.subs):
                 ws.transport.abort()  # sem esperar o aperto de mão de quem já foi embora
@@ -107,6 +153,19 @@ class FakeRelay:
 
 
 def wait_for(condition, timeout: float = 30.0, step: float = 0.05):
+    """Espera a condição ficar verdadeira.
+
+    Args:
+        condition: Função sem argumentos, chamada até devolver algo verdadeiro.
+        timeout: Segundos até desistir.
+        step: Segundos entre as tentativas.
+
+    Returns:
+        O primeiro valor verdadeiro devolvido pela condição.
+
+    Raises:
+        AssertionError: A condição não aconteceu a tempo.
+    """
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         value = condition()
@@ -117,16 +176,36 @@ def wait_for(condition, timeout: float = 30.0, step: float = 0.05):
 
 
 class Phone:
-    """O app do celular, do jeito que ele conversa com o PC."""
+    """O app do celular, do jeito que ele conversa com o PC.
+
+    Attributes:
+        relay: Relay usado.
+        data: Dados lidos do QR code do pareamento.
+        secret: Chave do aparelho.
+        keys: Chaves Nostr do celular.
+    """
 
     def __init__(self, relay: FakeRelay, pairing_url: str):
+        """Lê o QR code do pareamento e cria as chaves do celular.
+
+        Args:
+            relay: Relay usado.
+            pairing_url: Link do QR code de "Conectar celular".
+        """
         self.relay = relay
         self.data = json.loads(crypto.unb64url(pairing_url.split("#p=")[1]))
         self.secret = crypto.unb64url(self.data["k"])
         self.keys = crypto.Keys()
 
     def publish(self, event: dict) -> None:
+        """Publica um evento no relay e espera a confirmação.
+
+        Args:
+            event: Evento Nostr assinado.
+        """
+
         async def _send():
+            """Conecta ao relay, envia o evento e lê a resposta."""
             async with websockets.connect(self.relay.url, proxy=None) as ws:
                 await ws.send(json.dumps(["EVENT", event]))
                 await ws.recv()
@@ -134,17 +213,35 @@ class Phone:
         asyncio.run(_send())
 
     def hello(self, name: str = "iPhone", push: dict | None = None) -> None:
+        """Publica o "olá" do celular, que termina o pareamento.
+
+        Args:
+            name: Nome do celular.
+            push: Assinatura de notificação, se houver.
+        """
         content = crypto.encrypt(self.secret, {"t": "hello", "name": name, "push": push})
         tags = [["d", crypto.channel_tag(self.secret, "hello")]]
         self.publish(crypto.sign_event(self.keys, devices.KIND_STORED, tags, content))
 
     def signal(self, payload: dict) -> None:
+        """Manda uma mensagem efêmera, cifrada, para o PC.
+
+        Args:
+            payload: Conteúdo da mensagem.
+        """
         content = crypto.encrypt(self.secret, payload)
         tags = [["p", self.data["pc"]]]
         self.publish(crypto.sign_event(self.keys, devices.KIND_SIGNAL, tags, content))
 
     def mailbox(self, purpose: str) -> dict | None:
-        """Último evento guardado para este celular ("snapshot" ou "beat"), já aberto."""
+        """Último evento guardado para este celular, já aberto.
+
+        Args:
+            purpose: Caixa a ler ("snapshot" ou "beat").
+
+        Returns:
+            O conteúdo decifrado, ou None se o PC ainda não publicou.
+        """
         events = self.relay.stored_with_tag(crypto.channel_tag(self.secret, purpose))
         events = [e for e in events if e["pubkey"] == self.data["pc"] and crypto.verify_event(e)]
         if not events:
@@ -152,6 +249,11 @@ class Phone:
         return crypto.decrypt(self.secret, events[-1]["content"])
 
     def answers(self) -> list[dict]:
+        """Mensagens efêmeras que o PC mandou para este celular, já abertas.
+
+        Returns:
+            Os conteúdos decifrados, em ordem.
+        """
         found = []
         for event in self.relay.received:
             if event["kind"] != devices.KIND_SIGNAL or event["pubkey"] != self.data["pc"]:

@@ -19,6 +19,7 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    """Cria a tabela product_links (outros links do mesmo produto)."""
     op.create_table(
         'product_links',
         sa.Column('id', sa.Integer(), nullable=False),
@@ -38,6 +39,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Apaga a tabela product_links."""
     with op.batch_alter_table('product_links', schema=None) as batch_op:
         batch_op.drop_index(batch_op.f('ix_product_links_product_id'))
     op.drop_table('product_links')

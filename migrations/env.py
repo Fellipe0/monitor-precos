@@ -17,6 +17,7 @@ target_metadata = SQLModel.metadata
 
 
 def run_migrations_offline() -> None:
+    """Gera o SQL das migrations sem conectar ao banco (alembic --sql)."""
     context.configure(
         url=config.get_main_option("sqlalchemy.url") or settings.database_url,
         target_metadata=target_metadata,
@@ -28,6 +29,11 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
+    """Roda as migrations no banco.
+
+    Usa a conexão passada pelo app (config.attributes["connection"]), se houver; senão,
+    abre uma com a URL do alembic.ini ou de DATABASE_URL.
+    """
     connection = config.attributes.get("connection")
     if connection is None:
         url = config.get_main_option("sqlalchemy.url") or settings.database_url
@@ -38,6 +44,11 @@ def run_migrations_online() -> None:
 
 
 def _run(connection) -> None:
+    """Roda as migrations numa conexão aberta, em modo batch (SQLite).
+
+    Args:
+        connection: Conexão com o banco.
+    """
     context.configure(connection=connection, target_metadata=target_metadata, render_as_batch=True)
     with context.begin_transaction():
         context.run_migrations()

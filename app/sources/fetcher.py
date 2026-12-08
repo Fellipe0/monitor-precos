@@ -42,19 +42,34 @@ PRODUCT_DATA = re.compile(
 
 
 class FetchError(Exception):
+    """Não foi possível abrir a página."""
+
     pass
 
 
 class BlockedError(FetchError):
+    """A loja bloqueou a leitura da página."""
+
     pass
 
 
 class InvalidUrlError(FetchError):
+    """Link recusado: esquema, host ou porta inválidos, ou endereço interno."""
+
     pass
 
 
 @dataclass
 class FetchResult:
+    """Página lida.
+
+    Attributes:
+        html: HTML da página.
+        final_url: Endereço final, depois dos redirecionamentos.
+        status: Status HTTP.
+        used_browser: Se foi lida pelo Chromium (Playwright).
+    """
+
     html: str
     final_url: str
     status: int
@@ -63,6 +78,18 @@ class FetchResult:
 
 @lru_cache(maxsize=512)
 def _host_is_public(host: str, port: int) -> bool:
+    """Diz se todos os endereços do host são públicos (resultado em cache).
+
+    Args:
+        host: Nome do host.
+        port: Porta.
+
+    Returns:
+        False se algum endereço é do PC ou da rede local.
+
+    Raises:
+        InvalidUrlError: O host não resolve.
+    """
     try:
         infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
     except socket.gaierror as exc:
@@ -77,10 +104,18 @@ def _host_is_public(host: str, port: int) -> bool:
 
 
 def validate_url(url: str) -> None:
-    """Só http/https para hosts públicos: um link malicioso não alcança o PC nem a rede local.
+    """Só aceita http/https para hosts públicos.
 
-    shortcut: o host é resolvido de novo na conexão (DNS rebinding passaria); suficiente para
-    links colados à mão num app local.
+    Assim um link malicioso não alcança o PC nem a rede local.
+
+    shortcut: o host é resolvido de novo na conexão (DNS rebinding passaria); suficiente
+    para links colados à mão num app local.
+
+    Args:
+        url: Link a validar.
+
+    Raises:
+        InvalidUrlError: Esquema, host ou porta inválidos, ou endereço interno.
     """
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https"):
@@ -101,7 +136,11 @@ _rate_lock = threading.Lock()
 
 
 def _wait_turn(url: str) -> None:
-    """No máximo uma requisição a cada REQUEST_MIN_DELAY_SECONDS (+0–2s) por domínio."""
+    """Espera a vez do domínio: uma requisição a cada REQUEST_MIN_DELAY_SECONDS (+0–2s).
+
+    Args:
+        url: Link que será aberto.
+    """
     domain = (urlsplit(url).hostname or "").removeprefix("www.")
     gap = settings.request_min_delay_seconds + random.uniform(0, 2)
     with _rate_lock:
@@ -113,10 +152,27 @@ def _wait_turn(url: str) -> None:
 
 
 def has_product_data(html: str) -> bool:
+    """Diz se o HTML tem dados de produto (schema.org, OpenGraph ou Amazon).
+
+    Args:
+        html: HTML da página.
+
+    Returns:
+        True se há dados de produto.
+    """
     return bool(PRODUCT_DATA.search(html))
 
 
 def is_block_page(status: int, html: str) -> bool:
+    """Diz se a resposta é uma página de bloqueio (status ou captcha no título).
+
+    Args:
+        status: Status HTTP.
+        html: HTML da página.
+
+    Returns:
+        True se a loja bloqueou.
+    """
     if status in BLOCK_STATUS:
         return True
     title_node = HTMLParser(html).css_first("title")
@@ -125,10 +181,26 @@ def is_block_page(status: int, html: str) -> bool:
 
 
 def _check_request(request: httpx.Request) -> None:
+    """Hook do httpx: valida cada requisição, inclusive os redirecionamentos.
+
+    Args:
+        request: Requisição prestes a sair.
+
+    Raises:
+        InvalidUrlError: O destino não é permitido.
+    """
     validate_url(str(request.url))
 
 
 def _fetch_http(url: str) -> FetchResult:
+    """Lê a página com httpx.
+
+    Args:
+        url: Link da página.
+
+    Returns:
+        A página lida.
+    """
     with httpx.Client(
         headers=HEADERS,
         timeout=15,
@@ -140,6 +212,19 @@ def _fetch_http(url: str) -> FetchResult:
 
 
 def _fetch_browser(url: str) -> FetchResult:
+    """Lê a página com o Chromium (Playwright), barrando endereços internos.
+
+    Args:
+        url: Link da página.
+
+    Returns:
+        A página lida.
+
+    Raises:
+        BlockedError: O Playwright não está instalado.
+        FetchError: O navegador falhou ao abrir a página.
+        InvalidUrlError: A página terminou num endereço não permitido.
+    """
     try:
         from playwright.sync_api import Error as PlaywrightError
         from playwright.sync_api import TimeoutError as PlaywrightTimeout
@@ -148,6 +233,14 @@ def _fetch_browser(url: str) -> FetchResult:
         raise BlockedError("Página bloqueada e Playwright não está instalado.") from exc
 
     def guard(route):
+        """Deixa passar só requisições para endereços permitidos.
+
+        Args:
+            route: Rota interceptada pelo Playwright.
+
+        Returns:
+            O resultado de abortar ou seguir a requisição.
+        """
         try:
             validate_url(route.request.url)
         except InvalidUrlError:
@@ -178,7 +271,8 @@ def _fetch_browser(url: str) -> FetchResult:
 def install_browser() -> None:
     """App instalado: baixa o Chromium do Playwright (PLAYWRIGHT_BROWSERS_PATH) se faltar.
 
-    Já instalado, o Playwright só confere e sai. Até terminar, página bloqueada dá FetchError.
+    Já instalado, o Playwright só confere e sai. Até terminar, página bloqueada dá
+    FetchError. Falhas só vão para o log.
     """
     # shortcut: API interna do Playwright (é o que `playwright install` usa); revisar ao atualizar.
     from playwright._impl._driver import compute_driver_executable, get_driver_env
@@ -206,7 +300,18 @@ def resolve(url: str, transport: httpx.BaseTransport | None = None) -> str:
     """Endereço final de um link curto (bit.ly, amzn.to, meli.la…), sem ler a página.
 
     Segue os redirecionamentos HTTP mesmo que a loja no fim responda 403: o que importa é
-    para onde o link vai. Encurtador fora do ar devolve o próprio link (a leitura normal tenta).
+    para onde o link vai. Encurtador fora do ar devolve o próprio link (a leitura normal
+    tenta).
+
+    Args:
+        url: Link curto.
+        transport: Transporte HTTP; trocado nos testes.
+
+    Returns:
+        O endereço final.
+
+    Raises:
+        InvalidUrlError: O link ou um redirecionamento não é permitido.
     """
     validate_url(url)
     _wait_turn(url)
@@ -226,6 +331,19 @@ def resolve(url: str, transport: httpx.BaseTransport | None = None) -> str:
 
 
 def fetch(url: str) -> FetchResult:
+    """Lê a página: httpx primeiro, Chromium quando a loja bloqueia ou faltam dados.
+
+    Args:
+        url: Link da página.
+
+    Returns:
+        A página lida (sem dados de produto, quem avisa é o parser).
+
+    Raises:
+        InvalidUrlError: O link não é permitido.
+        BlockedError: A loja bloqueou também o navegador.
+        FetchError: O navegador falhou ao abrir a página.
+    """
     validate_url(url)
     _wait_turn(url)
     try:

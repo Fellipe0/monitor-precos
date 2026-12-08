@@ -23,11 +23,13 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    """Adiciona products.trashed_at e troca o status "archived" por "paused"."""
     op.add_column('products', sa.Column('trashed_at', sqlmodel.sql.sqltypes.UTCDateTime(), nullable=True))
     op.execute("UPDATE products SET status = 'paused' WHERE status = 'archived'")
 
 
 def downgrade() -> None:
+    """Volta "paused" e "trashed" para "archived" e remove products.trashed_at."""
     op.execute("UPDATE products SET status = 'archived' WHERE status IN ('paused', 'trashed')")
     with op.batch_alter_table('products', schema=None) as batch_op:
         batch_op.drop_column('trashed_at')

@@ -1,7 +1,8 @@
-"""Baixa de novo as páginas reais de exemplo (rodar à mão quando uma loja mudar o layout).
+"""Baixa de novo as páginas reais de exemplo.
 
-Lê os links de tests/fixtures/html/real/urls.txt (um por linha, # comenta), baixa cada um com o
-mesmo fetcher do app (httpx, Playwright se bloquear) e salva em
+Rodar à mão quando uma loja mudar o layout. Lê os links de
+tests/fixtures/html/real/urls.txt (um por linha, # comenta), baixa cada um com o mesmo
+fetcher do app (httpx, Playwright se bloquear) e salva em
 tests/fixtures/html/real/<domínio>__<n>.html. Mostra o que o leitor genérico extraiu.
 
     uv run python scripts/refresh_fixtures.py
@@ -37,7 +38,14 @@ TEXT_KEYS = ("description", "review")
 
 
 def _without_store_text(value):
-    """JSON-LD sem a descrição e as avaliações: texto da loja que nenhum leitor usa."""
+    """JSON-LD sem a descrição e as avaliações: texto da loja que nenhum leitor usa.
+
+    Args:
+        value: Valor do JSON-LD (dict, lista ou valor simples).
+
+    Returns:
+        O mesmo valor sem as chaves de TEXT_KEYS, em qualquer nível.
+    """
     if isinstance(value, dict):
         return {k: _without_store_text(v) for k, v in value.items() if k not in TEXT_KEYS}
     if isinstance(value, list):
@@ -46,6 +54,15 @@ def _without_store_text(value):
 
 
 def _ld_json(text: str) -> str:
+    """Reescreve um bloco JSON-LD sem o texto da loja.
+
+    Args:
+        text: Conteúdo do <script type="application/ld+json">.
+
+    Returns:
+        O <script> reescrito; JSON quebrado fica como veio (o leitor também precisa
+        lidar com ele).
+    """
     try:
         data = _without_store_text(json.loads(text))
     except ValueError:  # JSON quebrado fica como veio: o leitor também precisa lidar com ele
@@ -55,9 +72,28 @@ def _ld_json(text: str) -> str:
 
 
 def trim(html: str) -> str:
+    """Reduz a página ao que os leitores usam.
+
+    Fica Open Graph, JSON-LD, microdata, o <h1> e os campos da Amazon; o resto (texto,
+    layout e tokens da loja) não vai para o repositório.
+
+    Args:
+        html: Página inteira.
+
+    Returns:
+        Um HTML pequeno só com os trechos usados.
+    """
     tree = LexborHTMLParser(html)
 
     def outer(selectors: str) -> str:
+        """HTML dos nós que casam com os seletores, sem repetir os que estão dentro de outro.
+
+        Args:
+            selectors: Seletores CSS separados por vírgula.
+
+        Returns:
+            O HTML dos nós, um por linha.
+        """
         nodes = tree.css(selectors)
         ids = {node.mem_id for node in nodes}
         kept = []
@@ -73,10 +109,23 @@ def trim(html: str) -> str:
 
 
 def adapter_for(domain: str) -> str:
+    """Leitor usado para o domínio, como nas lojas aprovadas do app.
+
+    Args:
+        domain: Domínio da página.
+
+    Returns:
+        O nome do adapter ("generic_jsonld" se a loja não está na lista).
+    """
     return next((a for _, _, d, a in STORES if domain_matches(domain, d)), "generic_jsonld")
 
 
 def main() -> int:
+    """Baixa, reduz e salva cada página de urls.txt, mostrando o que o leitor extraiu.
+
+    Returns:
+        0 se tudo deu certo; 1 se alguma página falhou ao baixar ou ao ser lida.
+    """
     urls = [
         line.strip()
         for line in (REAL / "urls.txt").read_text(encoding="utf-8").splitlines()

@@ -39,6 +39,8 @@ KEY_FORMAT = re.compile(r"[A-Za-z0-9_-]{16,128}")
 
 
 class QuotaExceededError(Exception):
+    """Todas as chaves da SerpApi chegaram ao limite de buscas do mês."""
+
     pass
 
 
@@ -47,24 +49,60 @@ class InvalidKeyError(ValueError):
 
 
 def keys(session: Session) -> list[SerpApiKey]:
-    """Na ordem de uso: a primeira cadastrada primeiro."""
+    """Chaves da SerpApi na ordem de uso: a primeira cadastrada primeiro.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        As chaves cadastradas.
+    """
     return list(session.exec(select(SerpApiKey).order_by(SerpApiKey.id)).all())
 
 
 def enabled(session: Session) -> bool:
+    """Diz se há alguma chave da SerpApi cadastrada.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        True com pelo menos uma chave.
+    """
     return session.exec(select(SerpApiKey.id)).first() is not None
 
 
 def monthly_limit(session: Session) -> int:
-    """A cota do mês soma a de todas as chaves."""
+    """A cota do mês, que soma a de todas as chaves.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        SERPAPI_MONTHLY_LIMIT × número de chaves.
+    """
     return settings.serpapi_monthly_limit * len(keys(session))
 
 
 def _client() -> httpx.Client:
+    """Cliente HTTP para a SerpApi.
+
+    Returns:
+        O cliente, com timeout de 30 s.
+    """
     return httpx.Client(timeout=30)
 
 
 def _usage(session: Session, key: SerpApiKey) -> ApiUsage:
+    """Contagem do mês da chave (nova, ainda não gravada, se não existir).
+
+    Args:
+        session: Sessão do banco.
+        key: Chave da SerpApi.
+
+    Returns:
+        A linha de uso deste mês.
+    """
     year_month = utcnow().strftime("%Y-%m")
     provider = f"{PROVIDER}:{key.id}"
     usage = session.exec(
@@ -74,6 +112,13 @@ def _usage(session: Session, key: SerpApiKey) -> ApiUsage:
 
 
 def _set_usage(session: Session, key: SerpApiKey, count: int) -> None:
+    """Grava o uso do mês da chave.
+
+    Args:
+        session: Sessão do banco.
+        key: Chave da SerpApi.
+        count: Buscas usadas no mês.
+    """
     usage = _usage(session, key)
     usage.count = count
     session.add(usage)
@@ -81,11 +126,26 @@ def _set_usage(session: Session, key: SerpApiKey, count: int) -> None:
 
 
 def usage_this_month(session: Session) -> int:
+    """Buscas usadas no mês, somando todas as chaves.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        O total de buscas.
+    """
     return sum(_usage(session, key).count for key in keys(session))
 
 
 def key_status(session: Session) -> list[dict]:
-    """Cada chave com o uso do mês e a situação: em uso, esgotada ou na fila."""
+    """Cada chave com o uso do mês e a situação: em uso, esgotada ou na fila.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        Uma linha por chave: {"key", "used", "state"}.
+    """
     rows, current = [], None
     for key in keys(session):
         used = _usage(session, key).count
@@ -100,7 +160,17 @@ def key_status(session: Session) -> list[dict]:
 
 
 def _consume_quota(session: Session) -> SerpApiKey:
-    """Conta +1 na primeira chave com cota no mês e devolve essa chave."""
+    """Conta +1 na primeira chave com cota no mês e devolve essa chave.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        A chave a usar na próxima chamada.
+
+    Raises:
+        QuotaExceededError: Nenhuma chave tem cota no mês.
+    """
     for key in keys(session):
         usage = _usage(session, key)
         if usage.count < settings.serpapi_monthly_limit:
@@ -114,6 +184,19 @@ def _consume_quota(session: Session) -> SerpApiKey:
 
 
 def _call(session: Session, params: dict) -> dict:
+    """Chama a SerpApi, passando para a próxima chave se a atual for recusada.
+
+    Args:
+        session: Sessão do banco.
+        params: Parâmetros da busca (sem a chave).
+
+    Returns:
+        A resposta da API, ou {} se ela respondeu sem resultados.
+
+    Raises:
+        QuotaExceededError: Nenhuma chave tem cota no mês.
+        httpx.HTTPStatusError: A API respondeu com outro erro.
+    """
     while True:  # termina: cada volta usa uma chave com cota ou esgota uma
         key = _consume_quota(session)
         with _client() as client:
@@ -136,7 +219,17 @@ def _call(session: Session, params: dict) -> dict:
 
 
 def account_usage(api_key: str) -> int:
-    """Buscas usadas no mês pela conta desta chave (account.json não gasta busca)."""
+    """Buscas usadas no mês pela conta desta chave (account.json não gasta busca).
+
+    Args:
+        api_key: Chave da SerpApi.
+
+    Returns:
+        As buscas usadas; conta sem buscas restantes conta como no limite do app.
+
+    Raises:
+        httpx.HTTPError: Falha de rede ou chave recusada.
+    """
     with _client() as client:
         response = client.get(ACCOUNT_URL, params={"api_key": api_key})
     response.raise_for_status()
@@ -148,7 +241,16 @@ def account_usage(api_key: str) -> int:
 
 
 def sync_usage(session: Session) -> int | None:
-    """Acerta o contador de cada chave com o uso real da conta. Sem rede: fica a contagem local."""
+    """Acerta o contador de cada chave com o uso real da conta.
+
+    Sem rede, fica a contagem local.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        O total usado no mês, ou None se nenhuma chave pôde ser consultada.
+    """
     synced = False
     for key in keys(session):
         try:
@@ -160,7 +262,19 @@ def sync_usage(session: Session) -> int | None:
 
 
 def _check_key(session: Session, value: str, editing: SerpApiKey | None = None) -> tuple:
-    """Confere a chave na SerpApi. Devolve a chave limpa e o uso do mês (None: sem rede)."""
+    """Confere a chave: formato, repetição e se a SerpApi aceita.
+
+    Args:
+        session: Sessão do banco.
+        value: Chave colada pela pessoa.
+        editing: Chave sendo trocada (pode repetir o próprio valor).
+
+    Returns:
+        (chave sem espaços, uso do mês); o uso é None quando não deu para consultar.
+
+    Raises:
+        InvalidKeyError: Chave fora do formato, repetida ou recusada pela SerpApi.
+    """
     value = value.strip()
     if not KEY_FORMAT.fullmatch(value):
         raise InvalidKeyError("Isso não parece uma chave da SerpApi. Cole só a chave, sem espaços.")
@@ -180,7 +294,18 @@ def _check_key(session: Session, value: str, editing: SerpApiKey | None = None) 
 
 
 def add_key(session: Session, value: str) -> bool:
-    """Cadastra a chave no fim da fila. Devolve se deu para conferir a chave na SerpApi."""
+    """Cadastra a chave no fim da fila.
+
+    Args:
+        session: Sessão do banco.
+        value: Chave colada pela pessoa.
+
+    Returns:
+        True se deu para conferir a chave na SerpApi.
+
+    Raises:
+        InvalidKeyError: Chave fora do formato, repetida ou recusada pela SerpApi.
+    """
     value, used = _check_key(session, value)
     key = SerpApiKey(key=value)
     session.add(key)
@@ -192,7 +317,19 @@ def add_key(session: Session, value: str) -> bool:
 
 
 def replace_key(session: Session, key: SerpApiKey, value: str) -> bool:
-    """Troca a chave mantendo o lugar na fila. Devolve se deu para conferir na SerpApi."""
+    """Troca a chave mantendo o lugar na fila.
+
+    Args:
+        session: Sessão do banco.
+        key: Chave a trocar.
+        value: Chave nova.
+
+    Returns:
+        True se deu para conferir a chave na SerpApi.
+
+    Raises:
+        InvalidKeyError: Chave fora do formato, repetida ou recusada pela SerpApi.
+    """
     value, used = _check_key(session, value, editing=key)
     key.key = value
     session.add(key)
@@ -203,6 +340,14 @@ def replace_key(session: Session, key: SerpApiKey, value: str) -> bool:
 
 
 def remove_key(session: Session, key: SerpApiKey) -> None:
+    """Remove a chave e a contagem de uso dela.
+
+    O id pode ser reaproveitado por uma chave nova, por isso a contagem sai junto.
+
+    Args:
+        session: Sessão do banco.
+        key: Chave a remover.
+    """
     # O id pode ser reaproveitado por uma chave nova: a contagem desta sai junto.
     session.exec(delete(ApiUsage).where(col(ApiUsage.provider) == f"{PROVIDER}:{key.id}"))
     session.delete(key)
@@ -210,6 +355,14 @@ def remove_key(session: Session, key: SerpApiKey) -> None:
 
 
 def _unwrap_google(url: str) -> str:
+    """Tira o link da loja de dentro de um redirecionamento do Google (/url?q=...).
+
+    Args:
+        url: Link do resultado.
+
+    Returns:
+        O link da loja, ou o próprio `url` se não for redirecionamento.
+    """
     parts = urlsplit(url)
     if parts.hostname and "google." in parts.hostname and parts.path == "/url":
         return parse_qs(parts.query).get("q", parts.query.split("url=")[-1:])[0]
@@ -217,30 +370,68 @@ def _unwrap_google(url: str) -> str:
 
 
 def _times(installment, months) -> Decimal | None:
-    """Total pagando parcelado: parcela × número de parcelas."""
+    """Total pagando parcelado: parcela × número de parcelas.
+
+    Args:
+        installment: Valor da parcela.
+        months: Número de parcelas.
+
+    Returns:
+        O total, ou None sem parcela ou sem número de parcelas.
+    """
     value = parse_price(installment)
     return (value * int(months)).quantize(CENTS) if value is not None and months else None
 
 
 def price_range(text: str | None) -> tuple[Decimal, Decimal] | None:
-    """ "R$ 2.564-R$ 2.799" → (2564, 2799)."""
+    """Lê a faixa de preço do Google: "R$ 2.564-R$ 2.799" → (2564, 2799).
+
+    Args:
+        text: Texto da faixa.
+
+    Returns:
+        (menor, maior), ou None se não houver preço.
+    """
     prices = [p for p in (parse_price(part) for part in re.split(r"[-–]", text or "")) if p]
     return (min(prices), max(prices)) if prices else None
 
 
 def _store_for(url: str, stores: list[Store]) -> Store | None:
+    """Loja cadastrada do link.
+
+    Args:
+        url: Link da oferta.
+        stores: Lojas cadastradas.
+
+    Returns:
+        A loja, ou None.
+    """
     host = domain_of(url)
     return next((s for s in stores if domain_matches(host, s.domain)), None)
 
 
 def _source_is_store(source: str, stores: list[Store]) -> bool:
+    """Diz se o nome da loja mostrado pelo Google é de uma loja cadastrada.
+
+    Args:
+        source: Nome da loja no resultado do Google.
+        stores: Lojas cadastradas.
+
+    Returns:
+        True se o nome contém o domínio de alguma loja.
+    """
     name = re.sub(r"[^a-z0-9]", "", source.lower())
     return any(s.domain.split(".")[0] in name for s in stores)
 
 
 class Card(NamedTuple):
-    """Produto da lista do Google Shopping, antes de abrir: nome, loja mostrada e se tem mais
-    lojas."""
+    """Produto da lista do Google Shopping, antes de abrir.
+
+    Attributes:
+        title: Nome do produto.
+        source: Loja mostrada na lista.
+        several: Se o produto tem mais lojas.
+    """
 
     title: str
     source: str
@@ -248,9 +439,25 @@ class Card(NamedTuple):
 
 
 def search(session: Session, query: str, choose=None) -> list[Candidate]:
-    """Ofertas do Google Shopping. `choose(cards)` diz quais produtos (Card) abrir para ver as
-    lojas, pela posição na lista; sem ele, abre um. Produto da lista sem link vem no fim com
-    `url` vazio: só o nome da loja (`seller_name`) e o preço."""
+    """Busca ofertas no Google Shopping.
+
+    `choose(cards)` diz quais produtos (Card) abrir para ver as lojas, pela posição na
+    lista; sem ele, abre um. Produto da lista sem link vem no fim com `url` vazio: só o
+    nome da loja (`seller_name`) e o preço.
+
+    Args:
+        session: Sessão do banco.
+        query: Termos da busca.
+        choose: Função que recebe os Cards e devolve as posições a abrir.
+
+    Returns:
+        As ofertas encontradas, sem as de lojas bloqueadas.
+
+    Raises:
+        SourceDisabled: Nenhuma chave da SerpApi cadastrada.
+        QuotaExceededError: Sem cota para a busca da lista.
+        httpx.HTTPStatusError: A API respondeu com erro.
+    """
     if not enabled(session):
         raise SourceDisabled("Nenhuma chave da SerpApi cadastrada")
     stores = list(session.exec(select(Store)).all())
@@ -260,6 +467,17 @@ def search(session: Session, query: str, choose=None) -> list[Candidate]:
     found: dict[str, Candidate] = {}
 
     def add(url, title, price, price_card, thumbnail, seller, typical=None):
+        """Guarda uma oferta com link, sem repetir e sem lojas bloqueadas.
+
+        Args:
+            url: Link da oferta.
+            title: Nome do anúncio.
+            price: Preço anunciado.
+            price_card: Total parcelado.
+            thumbnail: Link da miniatura.
+            seller: Nome da loja ou vendedor.
+            typical: Faixa de preço típica do Google.
+        """
         if not url:
             return
         url = _unwrap_google(url)
@@ -365,8 +583,18 @@ def _snippet_price(result: dict) -> Decimal | None:
 
 
 def link_price(session: Session, url: str, title: str) -> Decimal | None:
-    """Preço de uma página de loja que o app não abre, pelo resultado dela na busca comum do
-    Google ("nome site:loja"): gasta 1 busca. None se o Google não mostra a página com preço."""
+    """Preço de uma página de loja que o app não abre, pelo resultado na busca do Google.
+
+    Busca "nome site:loja" na busca comum do Google e gasta 1 busca da SerpApi.
+
+    Args:
+        session: Sessão do banco.
+        url: Link da página na loja.
+        title: Nome do produto.
+
+    Returns:
+        O preço mostrado no resultado, ou None se o Google não mostra a página com preço.
+    """
     if not enabled(session):
         return None
     query = f"{title} site:{site_domain(url)}"

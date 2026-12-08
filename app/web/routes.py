@@ -76,16 +76,41 @@ STATUS_LABELS = {
 
 
 def _localtime(value: datetime | None) -> str:
+    """Filtro `localtime` dos templates: data e hora no fuso do PC.
+
+    Args:
+        value: Momento (em UTC).
+
+    Returns:
+        "dd/mm/aaaa hh:mm", ou "—" sem data.
+    """
     return value.astimezone().strftime("%d/%m/%Y %H:%M") if value else "—"
 
 
 def _count(session: Session, status: ProductStatus) -> int:
+    """Quantos produtos estão na situação dada.
+
+    Args:
+        session: Sessão do banco.
+        status: Situação.
+
+    Returns:
+        O número de produtos.
+    """
     return session.exec(
         select(func.count()).select_from(Product).where(Product.status == status)
     ).one()
 
 
 def _header(request: Request) -> dict:
+    """Dados de todas as páginas: menu, cota da SerpApi, vagas, aviso e atualização.
+
+    Args:
+        request: Requisição atual (o aviso vem de ?msg=).
+
+    Returns:
+        O contexto comum dos templates.
+    """
     # Página pedida por outro PC: a atualização deste PC não é assunto dele.
     remote = tunnel.REMOTE_HEADER in request.headers
     with db.new_session() as session:
@@ -128,6 +153,18 @@ router = APIRouter()
 
 
 def _product_or_404(session: Session, product_id: int) -> Product:
+    """Busca o produto ou responde 404.
+
+    Args:
+        session: Sessão do banco.
+        product_id: Id do produto.
+
+    Returns:
+        O produto.
+
+    Raises:
+        HTTPException: 404 se o produto não existe.
+    """
     product = session.get(Product, product_id)
     if product is None:
         raise HTTPException(404, "Produto não encontrado")
@@ -135,24 +172,60 @@ def _product_or_404(session: Session, product_id: int) -> Product:
 
 
 def _redirect(request: Request, target: str) -> Response:
+    """Redireciona, inclusive quando o pedido veio de um botão HTMX.
+
+    Args:
+        request: Requisição atual.
+        target: Endereço de destino.
+
+    Returns:
+        204 com HX-Redirect (HTMX) ou 303 (formulário comum).
+    """
     if request.headers.get("hx-request"):  # botão HTMX: o navegador recarrega a página toda
         return Response(status_code=204, headers={"HX-Redirect": target})
     return RedirectResponse(target, status_code=303)
 
 
 def _list_response(request: Request, session: Session, msg: str) -> Response:
-    """A lista recarregada no lugar (botões dos cards), com o aviso da ação."""
+    """A lista recarregada no lugar (botões dos cards), com o aviso da ação.
+
+    Args:
+        request: Requisição atual.
+        session: Sessão do banco.
+        msg: Chave do aviso em MESSAGES.
+
+    Returns:
+        O trecho da página com a lista.
+    """
     context = {**listing.list_context(session), "list_flash": MESSAGES.get(msg), "list_msg": msg}
     return templates.TemplateResponse(request, "partials/product_list.html", context)
 
 
 @router.get("/")
 def index(request: Request, session: Session = Depends(get_session)):
+    """Tela Produtos: campo para colar o link e a lista de produtos.
+
+    Args:
+        request: Requisição atual.
+        session: Sessão do banco.
+
+    Returns:
+        A página renderizada.
+    """
     return templates.TemplateResponse(request, "index.html", listing.list_context(session))
 
 
 @router.get("/trash")
 def trash_page(request: Request, session: Session = Depends(get_session)):
+    """Tela Lixeira: produtos removidos, do mais recente para o mais antigo.
+
+    Args:
+        request: Requisição atual.
+        session: Sessão do banco.
+
+    Returns:
+        A página renderizada.
+    """
     stores = {s.id: s for s in session.exec(select(Store)).all()}
     rows = session.exec(
         select(Product)
@@ -167,6 +240,16 @@ def trash_page(request: Request, session: Session = Depends(get_session)):
 def preview_product(
     request: Request, url: str = Form(...), session: Session = Depends(get_session)
 ):
+    """Mostra a prévia do produto do link colado.
+
+    Args:
+        request: Requisição atual.
+        url: Link colado.
+        session: Sessão do banco.
+
+    Returns:
+        O trecho da página com a prévia ou a mensagem de erro.
+    """
     url = url.strip()
     result, error = adding.read_link(session, url)
     if result and result.data.price_cash is None and not result.price_from_search:
@@ -193,6 +276,30 @@ def create_product(
     seller_name: str = Form(""),
     price_from_search: bool = Form(False),
 ):
+    """Salva o produto confirmado na prévia e busca ofertas em segundo plano.
+
+    Args:
+        background: Tarefas que rodam depois da resposta.
+        session: Sessão do banco.
+        url: Link do produto.
+        title: Nome do produto.
+        brand: Marca.
+        model: Modelo.
+        gtin: Código de barras.
+        image_url: Link da imagem.
+        price_cash: Preço à vista, em texto.
+        price_card: Preço parcelado, em texto.
+        in_stock: Se está disponível.
+        condition: Estado do produto.
+        seller_name: Vendedor.
+        price_from_search: A loja bloqueia leitura e o preço virá da busca.
+
+    Returns:
+        Redirecionamento para a página do produto (ou para a lista, sem vaga).
+
+    Raises:
+        HTTPException: 400 para link inválido ou sem nome.
+    """
     try:
         validate_url(url)
     except InvalidUrlError as exc:
@@ -214,6 +321,16 @@ def create_product(
 
 
 def _product_context(session: Session, product: Product) -> dict:
+    """Tudo que a página do produto mostra.
+
+    Args:
+        session: Sessão do banco.
+        product: Produto.
+
+    Returns:
+        Ofertas válidas (ativas primeiro, da mais barata), pendentes, rejeitadas,
+        alertas, histórico, termos da busca e links extras.
+    """
     stores = {s.id: s for s in session.exec(select(Store)).all()}
     variants = discovery.names(session, product)
     prices = pricing.unit_prices(session, product.id)  # kit pelo preço, nas pendentes
@@ -287,8 +404,15 @@ def _product_context(session: Session, product: Product) -> dict:
 
 
 def _terms_context(session: Session, product: Product) -> dict:
-    """Termos da busca do produto, uma lista de palavras por busca, cada palavra uma vez, e os
-    termos que a pessoa tirou."""
+    """Termos da busca do produto e os termos que a pessoa tirou.
+
+    Args:
+        session: Sessão do banco.
+        product: Produto.
+
+    Returns:
+        O produto, uma lista de palavras por busca (cada palavra uma vez) e os tirados.
+    """
     queries = discovery.queries_for(session, product)
     return {
         "product": product,
@@ -298,7 +422,20 @@ def _terms_context(session: Session, product: Product) -> dict:
 
 
 def _edit_terms(request: Request, session: Session, product_id: int, change) -> Response:
-    """Aplica a mudança nos termos e devolve o bloco de termos atualizado."""
+    """Aplica a mudança nos termos e devolve o bloco de termos atualizado.
+
+    Args:
+        request: Requisição atual.
+        session: Sessão do banco.
+        product_id: Id do produto.
+        change: Função que recebe o produto e muda os termos.
+
+    Returns:
+        O trecho da página com os termos.
+
+    Raises:
+        HTTPException: 404 se o produto não existe; 400 se está na lixeira.
+    """
     product = _product_or_404(session, product_id)
     if product.status == ProductStatus.trashed:
         raise HTTPException(400, "Produto na lixeira não é editado.")
@@ -315,6 +452,17 @@ def remove_search_term(
     term: str = Form(...),
     session: Session = Depends(get_session),
 ):
+    """Tira um termo da busca do produto.
+
+    Args:
+        request: Requisição atual.
+        product_id: Id do produto.
+        term: Termo a tirar.
+        session: Sessão do banco.
+
+    Returns:
+        O trecho da página com os termos.
+    """
     return _edit_terms(
         request, session, product_id, lambda p: discovery.remove_term(session, p, term)
     )
@@ -327,6 +475,17 @@ def restore_search_term(
     term: str = Form(...),
     session: Session = Depends(get_session),
 ):
+    """Devolve à busca um termo tirado.
+
+    Args:
+        request: Requisição atual.
+        product_id: Id do produto.
+        term: Termo a devolver.
+        session: Sessão do banco.
+
+    Returns:
+        O trecho da página com os termos.
+    """
     return _edit_terms(
         request, session, product_id, lambda p: discovery.restore_term(session, p, term)
     )
@@ -334,6 +493,16 @@ def restore_search_term(
 
 @router.post("/products/{product_id}/terms/reset")
 def reset_search_terms(request: Request, product_id: int, session: Session = Depends(get_session)):
+    """Devolve à busca todos os termos tirados.
+
+    Args:
+        request: Requisição atual.
+        product_id: Id do produto.
+        session: Sessão do banco.
+
+    Returns:
+        O trecho da página com os termos.
+    """
     return _edit_terms(
         request, session, product_id, lambda p: discovery.restore_all_terms(session, p)
     )
@@ -341,6 +510,19 @@ def reset_search_terms(request: Request, product_id: int, session: Session = Dep
 
 @router.get("/products/{product_id}")
 def product_page(request: Request, product_id: int, session: Session = Depends(get_session)):
+    """Página do produto.
+
+    Args:
+        request: Requisição atual.
+        product_id: Id do produto.
+        session: Sessão do banco.
+
+    Returns:
+        A página renderizada.
+
+    Raises:
+        HTTPException: 404 se o produto não existe.
+    """
     product = _product_or_404(session, product_id)
     return templates.TemplateResponse(request, "product.html", _product_context(session, product))
 
@@ -353,7 +535,23 @@ def product_history(
     period: str = "all",
     session: Session = Depends(get_session),
 ):
-    """Seção de histórico filtrada (período no gráfico e nas tabelas; loja na tabela por site)."""
+    """Seção de histórico filtrada.
+
+    O período vale para o gráfico e as tabelas; a loja, só para a tabela por site.
+
+    Args:
+        request: Requisição atual.
+        product_id: Id do produto.
+        store: Id da loja escolhida, em texto ("" para todas).
+        period: Período ("7", "30" ou "all").
+        session: Sessão do banco.
+
+    Returns:
+        O trecho da página com o histórico.
+
+    Raises:
+        HTTPException: 404 se o produto não existe.
+    """
     product = _product_or_404(session, product_id)
     store_id = int(store) if store.isdigit() else None
     context = {"product": product, "hist": history.build(session, product, store_id, period)}
@@ -362,6 +560,19 @@ def product_history(
 
 @router.get("/products/{product_id}/offers")
 def product_offers(request: Request, product_id: int, session: Session = Depends(get_session)):
+    """Lista de ofertas do produto, recarregada no lugar.
+
+    Args:
+        request: Requisição atual.
+        product_id: Id do produto.
+        session: Sessão do banco.
+
+    Returns:
+        O trecho da página com as ofertas.
+
+    Raises:
+        HTTPException: 404 se o produto não existe.
+    """
     product = _product_or_404(session, product_id)
     return templates.TemplateResponse(
         request, "partials/offers.html", _product_context(session, product)
@@ -375,6 +586,20 @@ def decide_offer(
     decision: MatchStatus = Form(...),
     session: Session = Depends(get_session),
 ):
+    """Resposta da pessoa a "Confirme se esse produto coincide".
+
+    Args:
+        request: Requisição atual.
+        offer_id: Id da oferta.
+        decision: "confirmed" (é o mesmo) ou "rejected" (não é).
+        session: Sessão do banco.
+
+    Returns:
+        O trecho da página com as ofertas, com o valor médio recalculado.
+
+    Raises:
+        HTTPException: 404 se a oferta não existe; 400 para outra decisão.
+    """
     offer = session.get(Offer, offer_id)
     if offer is None:
         raise HTTPException(404, "Oferta não encontrada")
@@ -398,8 +623,25 @@ def add_link(
     url: str = Form(...),
     session: Session = Depends(get_session),
 ):
-    """Outro link do mesmo produto: o nome dele vira mais uma busca e mais um nome para
-    comparar as ofertas. Se for de loja aprovada, entra também como oferta confirmada."""
+    """Adiciona outro link do mesmo produto.
+
+    O nome dele vira mais uma busca e mais um nome para comparar as ofertas. Se for de
+    loja liberada, entra também como oferta confirmada.
+
+    Args:
+        request: Requisição atual.
+        product_id: Id do produto.
+        background: Tarefas que rodam depois da resposta.
+        url: Link a adicionar.
+        session: Sessão do banco.
+
+    Returns:
+        Redirecionamento para a página do produto, ou o erro se o link não pôde ser lido
+        ou já está no produto.
+
+    Raises:
+        HTTPException: 404 se o produto não existe.
+    """
     product = _product_or_404(session, product_id)
     result, error = adding.read_link(session, url.strip())
     if result is None:
@@ -443,6 +685,20 @@ def add_link(
 def remove_link(
     request: Request, product_id: int, link_id: int, session: Session = Depends(get_session)
 ):
+    """Remove um link extra do produto.
+
+    Args:
+        request: Requisição atual.
+        product_id: Id do produto.
+        link_id: Id do link.
+        session: Sessão do banco.
+
+    Returns:
+        Redirecionamento para a página do produto.
+
+    Raises:
+        HTTPException: 404 se o link não existe ou é de outro produto.
+    """
     link = session.get(ProductLink, link_id)
     if link is None or link.product_id != product_id:
         raise HTTPException(404, "Link não encontrado")
@@ -458,7 +714,20 @@ def discover_now(
     background: BackgroundTasks,
     session: Session = Depends(get_session),
 ):
-    """Busca as ofertas agora, sem esperar a busca semanal (gasta buscas da SerpApi)."""
+    """Busca as ofertas agora, sem esperar a busca semanal (gasta buscas da SerpApi).
+
+    Args:
+        request: Requisição atual.
+        product_id: Id do produto.
+        background: Tarefas que rodam depois da resposta.
+        session: Sessão do banco.
+
+    Returns:
+        Redirecionamento para a página do produto, avisando se já havia busca rodando.
+
+    Raises:
+        HTTPException: 404 se o produto não existe; 400 se está na lixeira.
+    """
     product = _product_or_404(session, product_id)
     if product.status == ProductStatus.trashed:
         raise HTTPException(400, "Produto na lixeira não é buscado.")
@@ -470,7 +739,14 @@ def discover_now(
 
 
 def _recompute_with_store(session: Session, store_id: int) -> None:
-    """Valor médio dos produtos que têm oferta nesta loja (ela entrou ou saiu da conta)."""
+    """Recalcula o valor médio dos produtos que têm oferta nesta loja.
+
+    A loja entrou ou saiu da conta.
+
+    Args:
+        session: Sessão do banco.
+        store_id: Id da loja.
+    """
     ids = session.exec(select(Offer.product_id).where(Offer.store_id == store_id).distinct())
     for product_id in ids.all():
         pricing.update_reference(session, product_id)
@@ -483,7 +759,20 @@ def block_store(
     back: str = Form(""),
     session: Session = Depends(get_session),
 ):
-    """Lista negra: a loja some de todos os produtos, não é consultada e sai do valor médio."""
+    """Bloqueia a loja: some de todos os produtos, não é consultada e sai do valor médio.
+
+    Args:
+        request: Requisição atual.
+        store_id: Id da loja.
+        back: Página do produto para voltar; senão, volta para Lojas.
+        session: Sessão do banco.
+
+    Returns:
+        Redirecionamento com o aviso.
+
+    Raises:
+        HTTPException: 404 se a loja não existe.
+    """
     store = session.get(Store, store_id)
     if store is None:
         raise HTTPException(404, "Loja não encontrada")
@@ -497,6 +786,19 @@ def block_store(
 
 @router.post("/stores/{store_id}/unblock")
 def unblock_store(request: Request, store_id: int, session: Session = Depends(get_session)):
+    """Libera a loja de novo.
+
+    Args:
+        request: Requisição atual.
+        store_id: Id da loja.
+        session: Sessão do banco.
+
+    Returns:
+        Redirecionamento para Lojas com o aviso.
+
+    Raises:
+        HTTPException: 404 se a loja não existe.
+    """
     store = session.get(Store, store_id)
     if store is None:
         raise HTTPException(404, "Loja não encontrada")
@@ -509,6 +811,15 @@ def unblock_store(request: Request, store_id: int, session: Session = Depends(ge
 
 @router.get("/stores")
 def stores_page(request: Request, session: Session = Depends(get_session)):
+    """Tela Lojas: liberadas e bloqueadas.
+
+    Args:
+        request: Requisição atual.
+        session: Sessão do banco.
+
+    Returns:
+        A página renderizada.
+    """
     stores = session.exec(select(Store).order_by(Store.name)).all()
     return templates.TemplateResponse(
         request,
@@ -523,7 +834,20 @@ def stores_page(request: Request, session: Session = Depends(get_session)):
 def _keys_panel(
     request: Request, session: Session, notice: str = "", error: str = "", error_for: str = ""
 ) -> Response:
-    """Conteúdo da modal de chaves. Erro volta com 200 para o HTMX trocar o conteúdo."""
+    """Conteúdo da modal de chaves da SerpApi.
+
+    Erro volta com 200 para o HTMX trocar o conteúdo.
+
+    Args:
+        request: Requisição atual.
+        session: Sessão do banco.
+        notice: Aviso de sucesso.
+        error: Mensagem de erro.
+        error_for: Campo do erro ("new" ou o id da chave).
+
+    Returns:
+        O trecho da página com as chaves.
+    """
     return templates.TemplateResponse(
         request,
         "partials/serpapi_keys.html",
@@ -539,12 +863,34 @@ def _keys_panel(
 
 
 def _keys_changed(response: Response) -> Response:
+    """Avisa a página que as chaves mudaram (ela recarrega ao fechar a modal).
+
+    Menu, cota e vagas mudam com as chaves.
+
+    Args:
+        response: Resposta a marcar.
+
+    Returns:
+        A mesma resposta, com o cabeçalho HX-Trigger.
+    """
     # A página recarrega ao fechar a modal: menu, cota e vagas mudam com as chaves.
     response.headers["HX-Trigger"] = "serpapi-keys-changed"
     return response
 
 
 def _key_or_404(session: Session, key_id: int) -> SerpApiKey:
+    """Busca a chave da SerpApi ou responde 404.
+
+    Args:
+        session: Sessão do banco.
+        key_id: Id da chave.
+
+    Returns:
+        A chave.
+
+    Raises:
+        HTTPException: 404 se a chave não existe.
+    """
     key = session.get(SerpApiKey, key_id)
     if key is None:
         raise HTTPException(404, "Chave não encontrada")
@@ -552,6 +898,15 @@ def _key_or_404(session: Session, key_id: int) -> SerpApiKey:
 
 
 def _saved(checked: bool, what: str) -> str:
+    """Aviso de chave salva, dizendo se ela já foi conferida na SerpApi.
+
+    Args:
+        checked: Se a SerpApi respondeu.
+        what: Início do aviso ("Chave adicionada.").
+
+    Returns:
+        O aviso completo.
+    """
     if checked:
         return f"{what} Ela já foi conferida na SerpApi."
     return f"{what} Não deu para conferir na SerpApi agora; o app confere na próxima busca."
@@ -559,11 +914,30 @@ def _saved(checked: bool, what: str) -> str:
 
 @router.get("/serpapi/keys")
 def serpapi_keys(request: Request, session: Session = Depends(get_session)):
+    """Abre a modal de chaves da SerpApi.
+
+    Args:
+        request: Requisição atual.
+        session: Sessão do banco.
+
+    Returns:
+        O trecho da página com as chaves.
+    """
     return _keys_panel(request, session)
 
 
 @router.post("/serpapi/keys")
 def add_serpapi_key(request: Request, key: str = Form(""), session: Session = Depends(get_session)):
+    """Adiciona uma chave da SerpApi no fim da fila.
+
+    Args:
+        request: Requisição atual.
+        key: Chave colada.
+        session: Sessão do banco.
+
+    Returns:
+        A modal de chaves, com o aviso ou o erro.
+    """
     try:
         checked = serpapi_shopping.add_key(session, key)
     except InvalidKeyError as exc:
@@ -575,7 +949,18 @@ def add_serpapi_key(request: Request, key: str = Form(""), session: Session = De
 def add_required_serpapi_key(
     request: Request, key: str = Form(""), session: Session = Depends(get_session)
 ):
-    """Primeira chave, pela modal obrigatória. Deu certo: a página inteira recarrega sem a modal."""
+    """Primeira chave, pela modal obrigatória.
+
+    Deu certo: a página inteira recarrega sem a modal.
+
+    Args:
+        request: Requisição atual.
+        key: Chave colada.
+        session: Sessão do banco.
+
+    Returns:
+        HX-Refresh para recarregar a página, ou a modal com o erro.
+    """
     try:
         serpapi_shopping.add_key(session, key)
     except InvalidKeyError as exc:
@@ -589,6 +974,20 @@ def add_required_serpapi_key(
 def replace_serpapi_key(
     request: Request, key_id: int, key: str = Form(""), session: Session = Depends(get_session)
 ):
+    """Troca uma chave da SerpApi, mantendo o lugar na fila.
+
+    Args:
+        request: Requisição atual.
+        key_id: Id da chave.
+        key: Chave nova.
+        session: Sessão do banco.
+
+    Returns:
+        A modal de chaves, com o aviso ou o erro.
+
+    Raises:
+        HTTPException: 404 se a chave não existe.
+    """
     current = _key_or_404(session, key_id)
     try:
         checked = serpapi_shopping.replace_key(session, current, key)
@@ -599,12 +998,38 @@ def replace_serpapi_key(
 
 @router.post("/serpapi/keys/{key_id}/delete")
 def remove_serpapi_key(request: Request, key_id: int, session: Session = Depends(get_session)):
+    """Remove uma chave da SerpApi.
+
+    Args:
+        request: Requisição atual.
+        key_id: Id da chave.
+        session: Sessão do banco.
+
+    Returns:
+        A modal de chaves, com o aviso.
+
+    Raises:
+        HTTPException: 404 se a chave não existe.
+    """
     serpapi_shopping.remove_key(session, _key_or_404(session, key_id))
     return _keys_changed(_keys_panel(request, session, notice="Chave removida."))
 
 
 @router.post("/products/{product_id}/threshold")
 def set_threshold(product_id: int, pct: str = Form(...), session: Session = Depends(get_session)):
+    """Muda quanto abaixo do valor médio (%) o preço precisa ficar para alertar.
+
+    Args:
+        product_id: Id do produto.
+        pct: Percentual digitado (aceita vírgula).
+        session: Sessão do banco.
+
+    Returns:
+        Redirecionamento para a página do produto.
+
+    Raises:
+        HTTPException: 404 se o produto não existe; 400 se não é número entre 0 e 90.
+    """
     product = _product_or_404(session, product_id)
     try:
         value = Decimal(pct.replace(",", "."))
@@ -625,8 +1050,22 @@ def set_allow_packs(
     allow: bool = Form(...),
     session: Session = Depends(get_session),
 ):
-    """Caixa "Aceitar packs": a busca também traz pack ou só anúncio de 1 unidade. Não mexe
-    nas ofertas já salvas."""
+    """Caixa "Aceitar packs": a busca também traz pack ou só anúncio de 1 unidade.
+
+    Não mexe nas ofertas já salvas.
+
+    Args:
+        request: Requisição atual.
+        product_id: Id do produto.
+        allow: Se aceita packs.
+        session: Sessão do banco.
+
+    Returns:
+        Redirecionamento para a página do produto.
+
+    Raises:
+        HTTPException: 404 se o produto não existe.
+    """
     product = _product_or_404(session, product_id)
     product.allow_packs = allow
     session.add(product)
@@ -643,7 +1082,21 @@ def set_status(
     back: str = Form(""),
     session: Session = Depends(get_session),
 ):
-    """Monitorar, pausar ou comprado. back=list: devolve a lista (switch do card)."""
+    """Monitora, pausa ou marca como comprado.
+
+    Args:
+        request: Requisição atual.
+        product_id: Id do produto.
+        status: Situação nova.
+        back: "list" devolve a lista (switch do card); senão, a página do produto.
+        session: Sessão do banco.
+
+    Returns:
+        A lista recarregada ou o redirecionamento, com o aviso (ou "sem vaga").
+
+    Raises:
+        HTTPException: 404 se o produto não existe; 400 para "trashed".
+    """
     product = _product_or_404(session, product_id)
     if status == ProductStatus.trashed:
         raise HTTPException(400, "Para a lixeira, use o botão da lixeira.")
@@ -664,7 +1117,20 @@ def move_to_trash(
     back: str = Form(""),
     session: Session = Depends(get_session),
 ):
-    """Tira do monitoramento; apagado de vez em 30 dias, se não for restaurado."""
+    """Tira do monitoramento; apagado de vez em 30 dias, se não for restaurado.
+
+    Args:
+        request: Requisição atual.
+        product_id: Id do produto.
+        back: "list" devolve a lista; senão, redireciona para Produtos.
+        session: Sessão do banco.
+
+    Returns:
+        A lista recarregada ou o redirecionamento, com o aviso.
+
+    Raises:
+        HTTPException: 404 se o produto não existe.
+    """
     products.trash(session, _product_or_404(session, product_id))
     if back == "list":
         return _list_response(request, session, "trashed")
@@ -673,13 +1139,39 @@ def move_to_trash(
 
 @router.post("/products/{product_id}/restore")
 def restore(request: Request, product_id: int, session: Session = Depends(get_session)):
+    """Tira o produto da lixeira, com o monitoramento pausado.
+
+    Args:
+        request: Requisição atual.
+        product_id: Id do produto.
+        session: Sessão do banco.
+
+    Returns:
+        Redirecionamento para a Lixeira com o aviso.
+
+    Raises:
+        HTTPException: 404 se o produto não existe.
+    """
     products.set_status(session, _product_or_404(session, product_id), ProductStatus.paused)
     return _redirect(request, "/trash?msg=restored")
 
 
 @router.post("/products/{product_id}/delete")
 def delete_product(request: Request, product_id: int, session: Session = Depends(get_session)):
-    """Apaga agora o produto da lixeira, com ofertas, histórico e alertas. Não tem volta."""
+    """Apaga agora o produto da lixeira, com ofertas, histórico e alertas. Não tem volta.
+
+    Args:
+        request: Requisição atual.
+        product_id: Id do produto.
+        session: Sessão do banco.
+
+    Returns:
+        Redirecionamento para a Lixeira com o aviso.
+
+    Raises:
+        HTTPException: 404 se não existe; 400 se não está na lixeira; 409 se a busca de
+            ofertas dele ainda está rodando.
+    """
     product = _product_or_404(session, product_id)
     if product.status != ProductStatus.trashed:
         raise HTTPException(400, "Mova o produto para a lixeira antes de apagar.")
@@ -691,7 +1183,14 @@ def delete_product(request: Request, product_id: int, session: Session = Depends
 
 @router.get("/update")
 def update_notice(request: Request):
-    """Aviso de versão nova para a página aberta: 204 (nada muda) enquanto não houver."""
+    """Aviso de versão nova para a página aberta.
+
+    Args:
+        request: Requisição atual.
+
+    Returns:
+        204 (nada muda) enquanto não houver versão nova; senão, o aviso.
+    """
     release = updater.available()
     if release is None:
         return Response(status_code=204)
@@ -700,7 +1199,17 @@ def update_notice(request: Request):
 
 @router.post("/update")
 def update(request: Request):
-    """Botão "Atualizar agora": baixa o instalador e fecha o app, que volta atualizado."""
+    """Botão "Atualizar agora": baixa o instalador e fecha o app, que volta atualizado.
+
+    Args:
+        request: Requisição atual.
+
+    Returns:
+        O aviso com o andamento ou o erro do download.
+
+    Raises:
+        HTTPException: 409 se não há atualização que o app possa instalar.
+    """
     release = updater.available()
     if not updater.can_install(release):
         raise HTTPException(409, "Não há atualização para instalar por aqui.")
@@ -716,6 +1225,14 @@ def update(request: Request):
 
 @router.post("/debug/test-notification")
 def test_notification():
+    """Mostra uma notificação de teste (só com DEBUG=true).
+
+    Returns:
+        {"sent": True}.
+
+    Raises:
+        HTTPException: 404 com DEBUG desligado.
+    """
     if not settings.debug:
         raise HTTPException(404, "Ative DEBUG=true no .env para usar esta rota")
     notifier.notify(

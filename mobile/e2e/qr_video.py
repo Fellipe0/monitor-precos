@@ -1,5 +1,6 @@
-"""Vídeo de câmera de mentira (Y4M) mostrando um QR code, para o Chromium do teste "ler" o
-código com a câmera, como o celular faz.
+"""Vídeo de câmera de mentira (Y4M) mostrando um QR code.
+
+O Chromium do teste "lê" o código com a câmera, como o celular faz.
 
 Uso: python e2e/qr_video.py <texto> <saida.y4m>
 """

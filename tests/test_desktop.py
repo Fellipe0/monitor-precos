@@ -13,12 +13,18 @@ from app.config import settings
 
 
 def free_port() -> int:
+    """Porta livre no próprio PC.
+
+    Returns:
+        O número da porta.
+    """
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
 
 
 def test_monitor_starts_and_stops(monkeypatch):
+    """O monitor sobe numa thread e para quando pedido."""
     port = free_port()
     monkeypatch.setattr(settings, "app_port", port)
     tiny = FastAPI()
@@ -35,6 +41,7 @@ def test_monitor_starts_and_stops(monkeypatch):
 # O uvicorn encerra a própria thread com SystemExit quando a porta está ocupada.
 @pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
 def test_start_monitor_reports_port_in_use(monkeypatch):
+    """Porta em uso faz start_monitor devolver None."""
     with socket.socket() as busy:
         busy.bind(("127.0.0.1", 0))
         busy.listen()
@@ -44,10 +51,24 @@ def test_start_monitor_reports_port_in_use(monkeypatch):
 
 
 class FakeMonitor:
+    """Servidor falso: só guarda o pedido para parar.
+
+    Attributes:
+        should_exit: Se pediram para o servidor parar.
+    """
+
     should_exit = False
 
 
 def fake_webview(events):
+    """Módulo pywebview falso que registra a janela aberta e fechada.
+
+    Args:
+        events: Lista onde os eventos são registrados.
+
+    Returns:
+        O módulo falso.
+    """
     module = types.ModuleType("webview")
     module.settings = {}
     module.create_window = lambda *a, **k: events.append("janela")
@@ -56,6 +77,7 @@ def fake_webview(events):
 
 
 def test_closing_window_stops_monitor(monkeypatch):
+    """Fechar a janela para o monitor."""
     events, monitor = [], FakeMonitor()
     thread = types.SimpleNamespace(join=lambda timeout: events.append("parou"))
     monkeypatch.setitem(sys.modules, "webview", fake_webview(events))
@@ -69,6 +91,7 @@ def test_closing_window_stops_monitor(monkeypatch):
 
 
 def test_second_window_does_not_start_another_monitor(monkeypatch):
+    """Abrir de novo com o app aberto não sobe outro monitor."""
     started = []
     monkeypatch.setattr(desktop, "first_instance", lambda: False)
     monkeypatch.setattr(desktop, "_message", lambda *a, **k: None)
@@ -79,6 +102,14 @@ def test_second_window_does_not_start_another_monitor(monkeypatch):
 
 @pytest.fixture
 def quiet_desktop(monkeypatch):
+    """App de janela sem log, sempre primeira instância e com os avisos registrados.
+
+    Args:
+        monkeypatch: Fixture do pytest para trocar as funções.
+
+    Returns:
+        Lista com os textos dos avisos mostrados.
+    """
     messages = []
     monkeypatch.setattr(desktop, "setup_logging", lambda: None)
     monkeypatch.setattr(desktop, "first_instance", lambda: True)
@@ -87,6 +118,7 @@ def quiet_desktop(monkeypatch):
 
 
 def test_existing_server_only_opens_the_window(monkeypatch, quiet_desktop):
+    """Com um servidor já no ar, o app só abre a janela."""
     events = []
     monkeypatch.setitem(sys.modules, "webview", fake_webview(events))
     monkeypatch.setattr(desktop.server, "already_running", lambda: True)
@@ -97,7 +129,14 @@ def test_existing_server_only_opens_the_window(monkeypatch, quiet_desktop):
 
 
 def test_database_failure_shows_message(monkeypatch, quiet_desktop):
+    """Falha ao preparar o banco mostra um aviso e não abre a janela."""
+
     def broken():
+        """Simula a migration falhando.
+
+        Raises:
+            OSError: Sempre.
+        """
         raise OSError("sem permissão")
 
     monkeypatch.setattr(desktop.server, "already_running", lambda: False)
@@ -107,6 +146,7 @@ def test_database_failure_shows_message(monkeypatch, quiet_desktop):
 
 
 def test_monitor_that_does_not_start_shows_message(monkeypatch, quiet_desktop):
+    """Monitor que não sobe mostra um aviso com a porta."""
     monkeypatch.setattr(desktop.server, "already_running", lambda: False)
     monkeypatch.setattr(desktop, "migrate", lambda: None)
     monkeypatch.setattr(desktop, "start_monitor", lambda: None)
@@ -115,13 +155,23 @@ def test_monitor_that_does_not_start_shows_message(monkeypatch, quiet_desktop):
 
 
 def test_installed_app_downloads_browser_in_background(monkeypatch, quiet_desktop):
+    """O app instalado baixa o Chromium em segundo plano."""
     started = []
 
     class FakeThread:
+        """Thread falsa que só registra o que seria iniciado."""
+
         def __init__(self, target, daemon):
+            """Registra a tarefa da thread.
+
+            Args:
+                target: Função da thread.
+                daemon: Se a thread seria daemon.
+            """
             started.append(target)
 
         def start(self):
+            """Não inicia nada."""
             pass
 
     monkeypatch.setitem(sys.modules, "webview", fake_webview([]))
@@ -139,6 +189,7 @@ def test_installed_app_downloads_browser_in_background(monkeypatch, quiet_deskto
 
 
 def test_message_outside_windows_is_a_notification(monkeypatch):
+    """Fora do Windows, o aviso é uma notificação do sistema."""
     shown = []
     monkeypatch.setattr(desktop.sys, "platform", "linux")
     monkeypatch.setattr(desktop.notifier, "show", lambda *a: shown.append(a))
@@ -147,16 +198,23 @@ def test_message_outside_windows_is_a_notification(monkeypatch):
 
 
 def test_first_instance_outside_windows():
+    """Fora do Windows, o app sempre é a primeira instância."""
     if sys.platform == "win32":
         pytest.skip("no Windows usa o mutex de verdade")
     assert desktop.first_instance()
 
 
 def test_migrate_creates_database(tmp_path, monkeypatch):
+    """Ao abrir, o app cria o banco com as migrations."""
     url = f"sqlite:///{tmp_path / 'novo.db'}"
     real_config = desktop.db.alembic_config
 
     def config():
+        """Configuração do Alembic apontando para o banco do teste.
+
+        Returns:
+            A configuração.
+        """
         cfg = real_config()
         cfg.set_main_option("sqlalchemy.url", url)
         return cfg
@@ -167,6 +225,7 @@ def test_migrate_creates_database(tmp_path, monkeypatch):
 
 
 def test_downloaded_update_installs_after_the_window_closes(monkeypatch, quiet_desktop):
+    """A atualização baixada é instalada depois que a janela fecha."""
     events = []
     thread = types.SimpleNamespace(join=lambda timeout: events.append("parou"))
     monkeypatch.setitem(sys.modules, "webview", fake_webview(events))
@@ -183,6 +242,7 @@ def test_downloaded_update_installs_after_the_window_closes(monkeypatch, quiet_d
 
 
 def test_update_closes_the_window(monkeypatch, quiet_desktop):
+    """O botão "Atualizar agora" fecha a janela."""
     destroyed = []
     window = types.SimpleNamespace(destroy=lambda: destroyed.append(True))
     module = fake_webview([])

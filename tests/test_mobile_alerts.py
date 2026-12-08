@@ -1,3 +1,5 @@
+"""Testes do alerta de preço baixo enviado aos celulares."""
+
 import json
 from decimal import Decimal
 
@@ -11,6 +13,16 @@ SUB = {"endpoint": "https://fcm.googleapis.com/x", "keys": {"p256dh": "a", "auth
 
 
 def _phone(session, name="iPhone", subscription=SUB) -> MobileDevice:
+    """Pareia um celular de teste.
+
+    Args:
+        session: Sessão do banco.
+        name: Nome do celular.
+        subscription: Assinatura de notificação; None para alertas desligados.
+
+    Returns:
+        O aparelho pareado.
+    """
     device, _ = devices.start_pairing(session)
     secret = devices.secret_of(device)
     content = crypto.encrypt(secret, {"t": "hello", "name": name, "push": subscription})
@@ -21,16 +33,39 @@ def _phone(session, name="iPhone", subscription=SUB) -> MobileDevice:
 
 
 class Recorder:
+    """Substituto de push.send que registra as chamadas.
+
+    Attributes:
+        calls: Chamadas feitas, como (assinatura, conteúdo, chave VAPID).
+        result: Resultado devolvido em toda chamada.
+    """
+
     def __init__(self, result=push.Result.sent):
+        """Cria o registro.
+
+        Args:
+            result: Resultado devolvido em toda chamada.
+        """
         self.calls = []
         self.result = result
 
     def __call__(self, subscription, payload, vapid_pem):
+        """Registra a entrega.
+
+        Args:
+            subscription: Assinatura do celular.
+            payload: Conteúdo da notificação.
+            vapid_pem: Chave VAPID do PC.
+
+        Returns:
+            O resultado configurado.
+        """
         self.calls.append((subscription, payload, vapid_pem))
         return self.result
 
 
 def test_every_phone_with_alerts_on_gets_the_notification(session):
+    """Todo celular com alertas ligados recebe a notificação; os outros, não."""
     _phone(session, "iPhone")
     _phone(session, "Android")
     _phone(session, "Sem alertas", subscription=None)
@@ -51,6 +86,7 @@ def test_every_phone_with_alerts_on_gets_the_notification(session):
 
 
 def test_phone_that_cancelled_alerts_loses_the_subscription(session):
+    """Celular que cancelou os alertas perde a assinatura."""
     phone = _phone(session)
 
     alerts.notify_phones(session, "t", "b", 1, "u", Recorder(push.Result.gone))
@@ -59,6 +95,7 @@ def test_phone_that_cancelled_alerts_loses_the_subscription(session):
 
 
 def test_push_failure_keeps_the_subscription_for_next_time(session):
+    """Falha na entrega mantém a assinatura para a próxima vez."""
     phone = _phone(session)
 
     alerts.notify_phones(session, "t", "b", 1, "u", Recorder(push.Result.failed))
@@ -67,6 +104,7 @@ def test_push_failure_keeps_the_subscription_for_next_time(session):
 
 
 def test_without_phones_nothing_is_sent(session):
+    """Sem celular pareado, nada é enviado."""
     send = Recorder()
 
     alerts.notify_phones(session, "t", "b", 1, "u", send)
@@ -75,6 +113,7 @@ def test_without_phones_nothing_is_sent(session):
 
 
 def test_price_drop_alert_also_goes_to_the_phone(session, monkeypatch):
+    """O alerta de preço baixo também vai para o celular."""
     product = make_product(session, title="Cooktop", reference_price=Decimal("1000.00"))
     offer = make_offer(session, product, "kabum", "1000.00")
     monkeypatch.setattr(
@@ -96,6 +135,7 @@ def test_price_drop_alert_also_goes_to_the_phone(session, monkeypatch):
 
 
 def test_phone_failure_never_blocks_the_pc_alert(session, monkeypatch):
+    """Falha ao avisar o celular nunca impede o alerta do PC."""
     product = make_product(session, reference_price=Decimal("1000.00"))
     make_offer(session, product, "kabum", "1000.00")
     monkeypatch.setattr(
@@ -107,6 +147,15 @@ def test_phone_failure_never_blocks_the_pc_alert(session, monkeypatch):
     )
 
     def boom(*args, **kwargs):
+        """Simula a falha ao avisar os celulares.
+
+        Args:
+            *args: Ignorados.
+            **kwargs: Ignorados.
+
+        Raises:
+            RuntimeError: Sempre.
+        """
         raise RuntimeError("sem rede")
 
     monkeypatch.setattr(alerts, "notify_phones", boom)

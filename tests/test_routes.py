@@ -1,3 +1,5 @@
+"""Testes das telas e ações do app (app/web/routes.py)."""
+
 from datetime import timedelta
 from decimal import Decimal
 
@@ -28,18 +30,21 @@ from helpers import make_offer, make_product, store
 
 
 def test_health(client):
+    """/health responde com o nome do app e o banco ok."""
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["app"] == "price-monitor" and response.json()["db"] is True
 
 
 def test_index_empty(client):
+    """Sem produtos, a tela Produtos diz que nada está sendo monitorado."""
     response = client.get("/")
     assert response.status_code == 200
     assert "Nenhum produto sendo monitorado" in response.text
 
 
 def test_preview_shows_product(client, session, monkeypatch):
+    """A prévia mostra nome, preço e loja do produto."""
     data = ProductData(
         title="Mouse Logitech G203", url="https://www.kabum.com.br/produto/1",
         store_domain="kabum.com.br", price_cash=Decimal("149.90"),
@@ -54,7 +59,18 @@ def test_preview_shows_product(client, session, monkeypatch):
 
 
 def test_preview_reports_blocked_page(client, monkeypatch):
+    """A prévia informa quando a loja bloqueou a leitura."""
+
     def blocked(s, url):
+        """Simula a loja bloqueando a leitura.
+
+        Args:
+            s: Sessão do banco (ignorada).
+            url: Link (ignorado).
+
+        Raises:
+            BlockedError: Sempre.
+        """
         raise BlockedError("x")
 
     monkeypatch.setattr(adding, "preview", blocked)
@@ -64,11 +80,13 @@ def test_preview_reports_blocked_page(client, monkeypatch):
 
 
 def test_preview_rejects_internal_url(client):
+    """A prévia recusa link para endereço interno."""
     response = client.post("/preview", data={"url": "http://127.0.0.1:8765/health"})
     assert "Link inválido" in response.text
 
 
 def test_create_product_saves_source_offer(client, session, monkeypatch):
+    """Salvar o produto salva também a oferta do link colado."""
     monkeypatch.setattr(routes, "validate_url", lambda url: None)
     response = client.post(
         "/products",
@@ -89,6 +107,7 @@ def test_create_product_saves_source_offer(client, session, monkeypatch):
 
 
 def test_mark_as_purchased(client, session):
+    """O botão "Comprei" marca o produto como comprado."""
     product = make_product(session)
     response = client.post(
         f"/products/{product.id}/status",
@@ -101,6 +120,7 @@ def test_mark_as_purchased(client, session):
 
 
 def test_confirm_pending_offer_recomputes_reference(client, session):
+    """Confirmar uma oferta pendente recalcula o valor médio."""
     product = make_product(session)
     for slug, price in [("kabum", "100"), ("magalu", "110")]:
         make_offer(session, product, slug, price)
@@ -112,6 +132,7 @@ def test_confirm_pending_offer_recomputes_reference(client, session):
 
 
 def test_removed_offer_goes_to_the_not_matching_list_and_can_come_back(client, session):
+    """Oferta removida vai para a lista das que não batem e pode voltar."""
     product = make_product(session)
     kept = make_offer(session, product, "kabum", "100", title="Produto Teste Kabum")
     wrong = make_offer(session, product, "amazon", "12", title="Capinha do Produto Teste")
@@ -130,6 +151,7 @@ def test_removed_offer_goes_to_the_not_matching_list_and_can_come_back(client, s
 
 
 def test_threshold_validation(client, session):
+    """O gatilho do alerta só aceita número entre 0 e 90."""
     product = make_product(session)
     assert client.post(f"/products/{product.id}/threshold", data={"pct": "abc"}).status_code == 400
     assert client.post(f"/products/{product.id}/threshold", data={"pct": "95"}).status_code == 400
@@ -142,6 +164,7 @@ def test_threshold_validation(client, session):
 
 
 def test_cross_site_post_is_refused(client, session):
+    """Formulário vindo de outro site é recusado."""
     product = make_product(session)
     response = client.post(
         f"/products/{product.id}/status",
@@ -152,19 +175,23 @@ def test_cross_site_post_is_refused(client, session):
 
 
 def test_foreign_host_header_is_refused(client):
+    """Host diferente de localhost é recusado (DNS rebinding)."""
     assert client.get("/", headers={"Host": "rebind.example"}).status_code == 400
 
 
 def test_unknown_product_404_page(client):
+    """Produto que não existe mostra a página 404."""
     response = client.get("/products/999")
     assert response.status_code == 404 and "não encontrado" in response.text.lower()
 
 
 def test_debug_route_off_by_default(client):
+    """A rota de teste de notificação fica desligada por padrão."""
     assert client.post("/debug/test-notification").status_code == 404
 
 
 def test_offers_cheapest_first_with_deviation_badge(client, session):
+    """As ofertas vêm da mais barata, com o desvio do valor médio."""
     product = make_product(session, reference_price=Decimal("1000.00"))
     for slug, price in [("magalu", "1200"), ("kabum", "800"), ("amazon", "1005")]:
         make_offer(session, product, slug, price)
@@ -177,6 +204,7 @@ def test_offers_cheapest_first_with_deviation_badge(client, session):
 
 
 def test_switch_on_card_pauses_and_returns_the_list(client, session):
+    """O switch do card pausa e devolve a lista."""
     product = make_product(session, title="Cooktop")
     response = client.post(
         f"/products/{product.id}/status", data={"status": "paused", "back": "list"}
@@ -188,6 +216,7 @@ def test_switch_on_card_pauses_and_returns_the_list(client, session):
 
 
 def test_monitoring_comes_first_on_one_screen(client, session):
+    """Os monitorados vêm primeiro, numa tela só, sem os da lixeira."""
     make_product(session, title="Pausado A", status=ProductStatus.paused)
     make_product(session, title="Monitorado B")
     make_product(session, title="Na lixeira C", status=ProductStatus.trashed)
@@ -197,6 +226,7 @@ def test_monitoring_comes_first_on_one_screen(client, session):
 
 
 def test_trash_stops_monitoring_and_restore_pauses(client, session):
+    """A lixeira para o monitoramento; restaurar deixa pausado."""
     product = make_product(session, title="Cooktop")
     response = client.post(f"/products/{product.id}/trash", data={"back": "list"})
     assert "Ver lixeira" in response.text and "Cooktop" not in response.text
@@ -211,6 +241,7 @@ def test_trash_stops_monitoring_and_restore_pauses(client, session):
 
 
 def test_delete_from_trash_removes_everything(client, session):
+    """Apagar da lixeira remove produto, ofertas, histórico e alertas."""
     product = make_product(session, status=ProductStatus.trashed, trashed_at=utcnow())
     offer = make_offer(session, product, "kabum", "100")
     session.add(Alert(product_id=product.id, offer_id=offer.id, price=1, reference_price=2))
@@ -223,12 +254,14 @@ def test_delete_from_trash_removes_everything(client, session):
 
 
 def test_only_trashed_product_can_be_deleted(client, session):
+    """Só produto na lixeira pode ser apagado."""
     product = make_product(session)
     assert client.post(f"/products/{product.id}/delete").status_code == 400
     assert session.get(Product, product.id) is not None
 
 
 def test_trash_empties_itself_after_30_days(session):
+    """A lixeira se esvazia sozinha depois de 30 dias."""
     old = make_product(
         session, status=ProductStatus.trashed, trashed_at=utcnow() - timedelta(days=30)
     )
@@ -245,10 +278,28 @@ def test_trash_empties_itself_after_30_days(session):
 
 
 def fill_slots(session, n=MONITORING_PER_KEY):
+    """Ocupa as vagas de produtos monitorados.
+
+    Args:
+        session: Sessão do banco.
+        n: Quantos produtos criar.
+
+    Returns:
+        Os produtos criados.
+    """
     return [make_product(session, title=f"Produto {i}") for i in range(n)]
 
 
 def create(client, monkeypatch):
+    """Salva um produto novo pelo formulário.
+
+    Args:
+        client: Cliente do app.
+        monkeypatch: Fixture do pytest para pular a validação do link.
+
+    Returns:
+        A resposta, sem seguir o redirecionamento.
+    """
     monkeypatch.setattr(routes, "validate_url", lambda url: None)
     return client.post(
         "/products",
@@ -258,6 +309,7 @@ def create(client, monkeypatch):
 
 
 def test_limit_of_monitored_products(client, session, monkeypatch):
+    """Sem vaga, o produto novo não é salvo."""
     items = fill_slots(session)
     response = create(client, monkeypatch)
     assert response.headers["location"] == "/?msg=full"
@@ -269,6 +321,7 @@ def test_limit_of_monitored_products(client, session, monkeypatch):
 
 
 def test_turning_monitoring_on_needs_a_free_slot(client, session):
+    """Voltar a monitorar precisa de vaga."""
     paused = make_product(session, status=ProductStatus.paused)
     fill_slots(session)
     response = client.post(
@@ -280,12 +333,14 @@ def test_turning_monitoring_on_needs_a_free_slot(client, session):
 
 
 def test_purchased_product_frees_a_slot(client, session):
+    """Produto comprado libera uma vaga."""
     items = fill_slots(session)
     client.post(f"/products/{items[0].id}/status", data={"status": "purchased"})
     assert f"{MONITORING_PER_KEY - 1} de {MONITORING_PER_KEY} vagas" in client.get("/").text
 
 
 def test_preview_hides_monitor_button_when_full(client, session, monkeypatch):
+    """Sem vaga, a prévia esconde o botão Monitorar."""
     fill_slots(session)
     data = ProductData(title="Mouse", url="https://www.kabum.com.br/produto/1",
                        store_domain="kabum.com.br", price_cash=Decimal("10"))  # fmt: skip
@@ -295,12 +350,21 @@ def test_preview_hides_monitor_button_when_full(client, session, monkeypatch):
 
 
 def link_preview(monkeypatch, url, store=None, title="Forno Elétrico 80L Air fryer Midea"):
+    """Faz a leitura de qualquer link devolver o forno de teste.
+
+    Args:
+        monkeypatch: Fixture do pytest para trocar a prévia.
+        url: Endereço da página.
+        store: Loja do link, se conhecida.
+        title: Nome que a página mostra.
+    """
     data = ProductData(title=title, url=url, store_domain=url.split("/")[2], gtin="7908198022503",
                        price_cash=Decimal("3499.80"))  # fmt: skip
     monkeypatch.setattr(adding, "preview", lambda s, u: PreviewResult(data=data, store=store))
 
 
 def test_add_link_from_another_site(client, session, monkeypatch):
+    """Link de outro site vira mais um nome do produto e refaz a busca."""
     product = make_product(session, title="Forno Midea TSI80P2", brand="Midea")
     link_preview(monkeypatch, "https://www.midea.com.br/forno/p")
     response = client.post(
@@ -328,6 +392,7 @@ def test_add_link_from_another_site(client, session, monkeypatch):
 
 
 def test_link_from_approved_store_is_also_an_offer(client, session, monkeypatch):
+    """Link de loja liberada entra também como oferta."""
     product = make_product(session, title="Forno Midea TSI80P2", brand="Midea")
     url = "https://www.kabum.com.br/produto/123/forno-midea"
     link_preview(monkeypatch, url, store=store(session, "kabum"))
@@ -337,9 +402,19 @@ def test_link_from_approved_store_is_also_an_offer(client, session, monkeypatch)
 
 
 def test_unreadable_link_shows_error(client, session, monkeypatch):
+    """Link que não pôde ser lido mostra o erro."""
     product = make_product(session)
 
     def blocked(s, u):
+        """Simula a loja bloqueando a leitura.
+
+        Args:
+            s: Sessão do banco (ignorada).
+            u: Link (ignorado).
+
+        Raises:
+            BlockedError: Sempre.
+        """
         raise BlockedError("403")
 
     monkeypatch.setattr(adding, "preview", blocked)
@@ -351,6 +426,7 @@ def test_unreadable_link_shows_error(client, session, monkeypatch):
 
 
 def test_purge_removes_links(session):
+    """Apagar o produto de vez remove também os links extras."""
     product = make_product(session, status=ProductStatus.trashed, trashed_at=utcnow())
     session.add(ProductLink(product_id=product.id, url="https://x.example/p", title="x"))
     session.commit()
@@ -359,10 +435,16 @@ def test_purge_removes_links(session):
 
 
 def test_discover_now_starts_search(client, session, monkeypatch):
+    """O botão "Buscar ofertas de novo" começa a busca."""
     product = make_product(session)
     started = []
 
     def fake_run(product_id):
+        """Registra a busca pedida e libera o produto, sem buscar.
+
+        Args:
+            product_id: Id do produto.
+        """
         started.append(product_id)
         routes.discovery._running.discard(product_id)
 
@@ -374,6 +456,7 @@ def test_discover_now_starts_search(client, session, monkeypatch):
 
 
 def test_discover_now_while_running(client, session, monkeypatch):
+    """Com a busca já rodando, avisa em vez de começar outra."""
     product = make_product(session)
     routes.discovery.reserve(product.id)
     try:
@@ -384,6 +467,7 @@ def test_discover_now_while_running(client, session, monkeypatch):
 
 
 def test_blocked_store_disappears_and_leaves_the_average(client, session):
+    """Loja bloqueada some das ofertas e sai do valor médio; desbloqueada, volta."""
     product = make_product(session, title="Forno Midea 80L")
     make_offer(session, product, "kabum", "1000")
     shopee = make_offer(session, product, "amazon", "500")
@@ -418,12 +502,18 @@ def test_blocked_store_disappears_and_leaves_the_average(client, session):
 
 
 def test_add_magalu_link_without_opening_the_page(client, session, monkeypatch):
+    """Link da Magalu é adicionado sem abrir a página."""
     product = make_product(
         session, title="Cooktop de Indução 5 Bocas Dako Select 220v", brand="Dako"
     )
     started = []
 
     def fake_run(product_id):
+        """Registra a busca pedida e libera o produto, sem buscar.
+
+        Args:
+            product_id: Id do produto.
+        """
         started.append(product_id)
         routes.discovery._running.discard(product_id)
 
@@ -442,9 +532,19 @@ def test_add_magalu_link_without_opening_the_page(client, session, monkeypatch):
 
 
 def test_unexpected_link_error_is_a_message_not_500(client, session, monkeypatch):
+    """Erro inesperado ao ler o link vira mensagem, não erro 500."""
     product = make_product(session)
 
     def broken(s, u):
+        """Simula um erro inesperado.
+
+        Args:
+            s: Sessão do banco (ignorada).
+            u: Link (ignorado).
+
+        Raises:
+            RuntimeError: Sempre.
+        """
         raise RuntimeError("algo estranho")
 
     monkeypatch.setattr(adding, "preview", broken)
@@ -453,6 +553,7 @@ def test_unexpected_link_error_is_a_message_not_500(client, session, monkeypatch
 
 
 def test_blocked_new_site_becomes_a_search_price_store(client, session, monkeypatch):
+    """Site novo que bloqueia vira loja com preço pela busca."""
     product = make_product(session, title="Cooktop Dako Select 5 Bocas", brand="Dako")
     url = "https://www.extra.com.br/cooktop-de-inducao-5-bocas-dako-select/p/1582632342"
     data = ProductData(title="Cooktop de inducao 5 bocas dako select", url=url,
@@ -467,6 +568,7 @@ def test_blocked_new_site_becomes_a_search_price_store(client, session, monkeypa
 
 
 def test_search_terms_are_removed_and_restored_on_the_product_page(client, session):
+    """Termos da busca são tirados e devolvidos na página do produto."""
     product = make_product(session, title="Forno Midea TSI80P2", brand="Midea", model="TSI80P2")
     page = client.get(f"/products/{product.id}").text
     assert "Termos da busca" in page and "Tirar o termo tsi80p2" in page
@@ -491,7 +593,17 @@ def test_search_terms_are_removed_and_restored_on_the_product_page(client, sessi
 
 
 def test_serpapi_tag_manages_keys(client, session, monkeypatch):
+    """A tag da SerpApi abre as chaves para adicionar, trocar e remover."""
+
     def account(request):  # a SerpApi aceita a chave: 3 buscas usadas no mês
+        """A SerpApi aceita a chave: 3 buscas usadas no mês.
+
+        Args:
+            request: Requisição feita.
+
+        Returns:
+            Resposta 200 com o uso do mês.
+        """
         return httpx.Response(200, json={"this_month_usage": 3})
 
     monkeypatch.setattr(
@@ -521,6 +633,7 @@ def test_serpapi_tag_manages_keys(client, session, monkeypatch):
 
 
 def test_pack_offer_shows_unit_price_and_stays_when_locked(client, session):
+    """Oferta em pack mostra o preço por unidade e fica com a trava ligada."""
     product = make_product(session, title="Roteador Deco BE22", allow_packs=True)
     make_offer(session, product, "kabum", "1000.00")
     make_offer(session, product, "amazon", "2400.00", title="Roteador Deco BE22 Pack com 3")
@@ -541,6 +654,7 @@ def test_pack_offer_shows_unit_price_and_stays_when_locked(client, session):
 
 
 def test_card_marks_product_with_offer_to_confirm(client, session):
+    """O card marca o produto com oferta para confirmar."""
     waiting = make_product(session, title="Roteador Deco BE22")
     make_offer(session, waiting, "kabum", "500.00")
     make_offer(session, waiting, "amazon", "1300.00", status=MatchStatus.pending)
@@ -558,6 +672,14 @@ ML_CATALOG = "https://www.mercadolivre.com.br/p/MLB70126958"
 
 
 def _nameless(session):
+    """Prévia de link do Mercado Livre sem nome, que pede o nome.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        A prévia.
+    """
     data = ProductData(title="", url=ML_CATALOG, store_domain="mercadolivre.com.br")
     return PreviewResult(
         data=data, store=store(session, "mercadolivre"), price_from_search=True, needs_title=True
@@ -565,6 +687,7 @@ def _nameless(session):
 
 
 def test_link_without_name_asks_the_user_to_type_it(client, session, monkeypatch):
+    """Link sem nome pede que a pessoa digite."""
     monkeypatch.setattr(adding, "preview", lambda s, u: _nameless(session))
     response = client.post("/preview", data={"url": "https://meli.la/2NqusLd"})
     assert "Nome do produto" in response.text
@@ -574,6 +697,7 @@ def test_link_without_name_asks_the_user_to_type_it(client, session, monkeypatch
 
 
 def test_product_without_name_is_not_saved(client, session, monkeypatch):
+    """Produto sem nome não é salvo."""
     monkeypatch.setattr(routes, "validate_url", lambda url: None)
     response = client.post(
         "/products", data={"url": ML_CATALOG, "title": "   ", "price_from_search": "true"}
@@ -583,6 +707,7 @@ def test_product_without_name_is_not_saved(client, session, monkeypatch):
 
 
 def test_link_without_name_added_to_a_product_uses_the_product_name(client, session, monkeypatch):
+    """Link sem nome adicionado ao produto usa o nome do produto."""
     product = make_product(session, title="Cooktop Dako Select 5 Bocas", brand="Dako")
     monkeypatch.setattr(adding, "preview", lambda s, u: _nameless(session))
     client.post(f"/products/{product.id}/links", data={"url": "https://meli.la/2NqusLd"})
@@ -598,8 +723,10 @@ LEROY_LINK = (
 
 
 def test_link_that_opens_makes_a_store_found_by_search_readable(client, session, monkeypatch):
-    """A oferta já estava confirmada e sem preço; colar o link de novo e a página abrir faz o
-    monitor passar a ler o preço na página da loja."""
+    """Colar de novo o link de uma oferta sem preço e a página abrir faz a loja ser lida.
+
+    A oferta já estava confirmada e sem preço; daí em diante, o monitor lê o preço na página.
+    """
     from app.sources import ensure_store
 
     product = make_product(session, title="Cooktop Dako Select", brand="Dako")
@@ -615,6 +742,7 @@ def test_link_that_opens_makes_a_store_found_by_search_readable(client, session,
 
 
 def test_link_of_a_store_that_blocks_keeps_the_price_from_search(client, session, monkeypatch):
+    """Link colado de loja que bloqueia mantém a loja com o preço vindo da busca."""
     product = make_product(session, title="Cooktop Dako Select", brand="Dako")
     url = "https://www.magazineluiza.com.br/cooktop-dako-select/p/dk40ahc5j6/"
     data = ProductData(title="Cooktop dako select", url=url, store_domain="magazineluiza.com.br")
@@ -630,6 +758,7 @@ def test_link_of_a_store_that_blocks_keeps_the_price_from_search(client, session
 
 
 def test_confirmed_offer_without_price_says_it_waits_for_google(client, session):
+    """Oferta confirmada sem preço avisa que espera o preço do Google."""
     product = make_product(session)
     make_offer(session, product, slug="magalu", price=None, status=MatchStatus.confirmed)
     page = client.get(f"/products/{product.id}").text
@@ -638,6 +767,7 @@ def test_confirmed_offer_without_price_says_it_waits_for_google(client, session)
 
 
 def test_offer_priced_by_its_link_in_google_says_so(client, session):
+    """Oferta com preço vindo do link na busca do Google mostra essa origem."""
     product = make_product(session)
     make_offer(session, product, slug="magalu", status=MatchStatus.confirmed,
                price_source="google")  # fmt: skip

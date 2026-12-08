@@ -12,13 +12,36 @@ from app.services import discovery, pricing, products
 
 
 def deviation(price: Decimal | None, reference: Decimal | None) -> Decimal | None:
-    """% acima (+) ou abaixo (−) do valor médio."""
+    """Quanto o preço está acima (+) ou abaixo (−) do valor médio, em %.
+
+    Args:
+        price: Preço da oferta.
+        reference: Valor médio do produto.
+
+    Returns:
+        A diferença em % com uma casa decimal, ou None sem preço ou sem valor médio.
+    """
     if price is None or not reference:
         return None
     return ((price / reference - 1) * 100).quantize(Decimal("0.1"))
 
 
 def card(session: Session, product: Product, stores: dict[int, Store]) -> dict:
+    """Monta o card de um produto para a lista.
+
+    Considera só as ofertas ativas, válidas e com preço, de lojas liberadas; pack conta
+    pelo preço por unidade.
+
+    Args:
+        session: Sessão do banco.
+        product: Produto do card.
+        stores: Lojas por id.
+
+    Returns:
+        Dicionário com o produto, a melhor oferta, o preço e a loja dela, o desvio do
+        valor médio, o número de lojas, a última verificação, se há busca em andamento,
+        os dias até sair da lixeira e quantas ofertas esperam confirmação.
+    """
     offers = session.exec(
         select(Offer)
         .join(Store, col(Store.id) == Offer.store_id)
@@ -57,6 +80,16 @@ def card(session: Session, product: Product, stores: dict[int, Store]) -> dict:
 
 
 def list_context(session: Session) -> dict:
+    """Monta a lista de produtos da tela, fora os que estão na lixeira.
+
+    Dentro de cada grupo, o maior desconto sobre o valor médio vem primeiro.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        {"active": cards dos monitorados, "inactive": cards dos pausados e comprados}.
+    """
     stores = {s.id: s for s in session.exec(select(Store)).all()}
     rows = session.exec(
         select(Product)

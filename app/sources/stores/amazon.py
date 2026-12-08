@@ -21,17 +21,45 @@ OUT_OF_STOCK = ("indisponível", "não disponível", "fora de estoque", "current
 
 
 def _text(tree: HTMLParser, selector: str) -> str:
+    """Texto do primeiro elemento que casa com o seletor.
+
+    Args:
+        tree: HTML já lido.
+        selector: Seletor CSS.
+
+    Returns:
+        O texto sem espaços nas pontas, ou "" se não houver elemento.
+    """
     node = tree.css_first(selector)
     return node.text(strip=True) if node else ""
 
 
 def brand_from_byline(byline: str) -> str | None:
-    """ "Marca: X", "Visite a loja X" ou "Visite a loja da X" → "X"."""
+    """Tira a marca da linha "Marca: X" ou "Visite a loja (da) X".
+
+    Args:
+        byline: Texto da linha da marca na página da Amazon.
+
+    Returns:
+        A marca, ou None se a linha estiver vazia.
+    """
     brand = re.sub(r"^(Marca:\s*|Visite a loja\s+(d[aeo]s?\s+)?)", "", byline, flags=re.I)
     return brand.strip() or None
 
 
 def parse(html: str, url: str) -> ProductData:
+    """Lê a página de produto da Amazon, que não tem schema.org Product.
+
+    Args:
+        html: HTML da página.
+        url: Endereço da página.
+
+    Returns:
+        Os dados do produto. Sem preço, o produto conta como fora de estoque.
+
+    Raises:
+        ParseError: A página não tem o nome do produto (layout mudou ou bloqueio).
+    """
     tree = HTMLParser(html)
     title = _text(tree, "#productTitle")
     if not title:

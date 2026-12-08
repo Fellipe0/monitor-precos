@@ -1,5 +1,8 @@
-"""Modo servidor: o Price Monitor sem janela, que mostra no terminal o QR code (celular) e o
-código (outro PC) para conectar, e gera outro quando um é usado ou vence."""
+"""Modo servidor: o Price Monitor sem janela, com os códigos de conexão no terminal.
+
+Mostra o QR code (celular) e o código (outro PC) para conectar, e gera outro quando um é
+usado ou vence.
+"""
 
 import io
 import threading
@@ -16,7 +19,15 @@ from app.models import utcnow
 
 @pytest.fixture
 def engine(tmp_path, monkeypatch):
-    # serve_codes roda noutra thread: banco em arquivo, como no app (ver test_mobile_sync).
+    """Banco em arquivo, como no app: serve_codes roda noutra thread (ver test_mobile_sync).
+
+    Args:
+        tmp_path: Pasta temporária do teste.
+        monkeypatch: Fixture do pytest para trocar o engine do app.
+
+    Yields:
+        O engine do banco em arquivo.
+    """
     file_engine = db.make_engine(f"sqlite:///{tmp_path / 'server.db'}")
     SQLModel.metadata.create_all(file_engine)
     monkeypatch.setattr(db, "engine", file_engine)
@@ -25,6 +36,17 @@ def engine(tmp_path, monkeypatch):
 
 
 def _hello(session, device, kind="pc", name="Notebook"):
+    """Simula o aparelho lendo o código e mandando o "olá".
+
+    Args:
+        session: Sessão do banco.
+        device: Aparelho do código.
+        kind: "pc" ou "phone".
+        name: Nome do aparelho.
+
+    Returns:
+        O aparelho pareado.
+    """
     secret = devices.secret_of(device)
     content = crypto.encrypt(secret, {"t": "hello", "name": name, "kind": kind})
     tags = [["d", crypto.channel_tag(secret, "hello")]]
@@ -33,6 +55,7 @@ def _hello(session, device, kind="pc", name="Notebook"):
 
 
 def test_pairing_screen_has_qr_code_link_and_code(session):
+    """A tela de pareamento mostra o QR code, o link do celular e o código para outro PC."""
     out = io.StringIO()
 
     device = server.show_pairing(session, out)
@@ -48,6 +71,7 @@ def test_pairing_screen_has_qr_code_link_and_code(session):
 
 
 def test_new_code_after_one_is_used(session):
+    """Código usado por um aparelho fica como pareado (e o servidor gera outro)."""
     out = io.StringIO()
     device = server.show_pairing(session, out)
     _hello(session, device, name="Notebook da sala")
@@ -56,6 +80,7 @@ def test_new_code_after_one_is_used(session):
 
 
 def test_new_code_after_one_expires(session):
+    """Código vencido ou que sumiu fica como expirado (e o servidor gera outro)."""
     device = server.show_pairing(session, io.StringIO())
     device.expires_at = utcnow() - timedelta(seconds=1)
     session.add(device)
@@ -66,12 +91,14 @@ def test_new_code_after_one_expires(session):
 
 
 def test_code_waits_while_nobody_used_it(session):
+    """Código que ninguém usou continua esperando."""
     device = server.show_pairing(session, io.StringIO())
 
     assert server.pairing_state(session, device.id) == "waiting"
 
 
 def test_serve_codes_keeps_one_code_ready_and_says_who_connected(engine, session, monkeypatch):
+    """O servidor mantém um código pronto, diz quem conectou e mostra um novo."""
     refreshed = []
     monkeypatch.setattr(sync.service, "refresh", lambda: refreshed.append(1))
     out = io.StringIO()
@@ -94,6 +121,7 @@ def test_serve_codes_keeps_one_code_ready_and_says_who_connected(engine, session
 
 
 def test_main_runs_the_monitor_without_window_until_stopped(monkeypatch):
+    """O modo servidor sobe o monitor sem janela e para tudo no Ctrl+C."""
     calls = []
     monkeypatch.setattr(desktop, "first_instance", lambda: True)
     monkeypatch.setattr(desktop, "migrate", lambda: calls.append("migrate"))
@@ -103,6 +131,16 @@ def test_main_runs_the_monitor_without_window_until_stopped(monkeypatch):
     monkeypatch.setattr(sync.service, "stop", lambda: calls.append("sync-stop"))
 
     def serve(stop, out, poll=2.0):
+        """Simula o Ctrl+C enquanto os códigos estão na tela.
+
+        Args:
+            stop: Evento de parada (ignorado).
+            out: Onde escrever (ignorado).
+            poll: Segundos entre conferências (ignorado).
+
+        Raises:
+            KeyboardInterrupt: Sempre.
+        """
         calls.append("codes")
         raise KeyboardInterrupt  # Ctrl+C no terminal
 
@@ -115,6 +153,7 @@ def test_main_runs_the_monitor_without_window_until_stopped(monkeypatch):
 
 
 def test_main_refuses_a_second_copy(monkeypatch):
+    """Com o app já aberto, o modo servidor não começa e explica."""
     monkeypatch.setattr(desktop, "first_instance", lambda: False)
     out = io.StringIO()
 
@@ -123,6 +162,7 @@ def test_main_refuses_a_second_copy(monkeypatch):
 
 
 def test_main_explains_when_the_port_is_busy(monkeypatch):
+    """Com a porta ocupada, o modo servidor não começa e fala da porta."""
     monkeypatch.setattr(desktop, "first_instance", lambda: True)
     monkeypatch.setattr(desktop, "migrate", lambda: None)
     monkeypatch.setattr(desktop, "start_monitor", lambda: None)
@@ -133,9 +173,15 @@ def test_main_explains_when_the_port_is_busy(monkeypatch):
 
 
 def test_main_explains_when_the_database_fails(monkeypatch):
+    """Com falha no banco, o modo servidor não começa e fala do banco de dados."""
     monkeypatch.setattr(desktop, "first_instance", lambda: True)
 
     def broken():
+        """Simula a falha ao preparar o banco.
+
+        Raises:
+            RuntimeError: Sempre.
+        """
         raise RuntimeError("disco cheio")
 
     monkeypatch.setattr(desktop, "migrate", broken)
@@ -158,6 +204,7 @@ def test_server_mode_does_not_use_another_pc_as_main(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("argv", [["PriceMonitor.exe", "--servidor"], ["x", "--server"]])
 def test_desktop_app_with_server_flag_runs_server_mode(monkeypatch, argv):
+    """O app aberto com --servidor ou --server roda o modo servidor."""
     ran = []
     monkeypatch.setattr(server, "main", lambda **kw: ran.append(True) or 0)
     monkeypatch.setattr(desktop.sys, "argv", argv)

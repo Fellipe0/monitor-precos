@@ -20,6 +20,7 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    """Acrescenta a coluna kind em mobile_devices; os aparelhos que já existem são celulares."""
     with op.batch_alter_table('mobile_devices', schema=None) as batch_op:
         batch_op.add_column(
             sa.Column(
@@ -30,5 +31,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Tira a coluna kind de mobile_devices."""
     with op.batch_alter_table('mobile_devices', schema=None) as batch_op:
         batch_op.drop_column('kind')

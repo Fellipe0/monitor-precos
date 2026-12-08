@@ -6,4 +6,9 @@ O app não abre essas páginas nem tenta contornar o bloqueio. O preço vem do G
 
 
 def readable() -> bool:
+    """Diz se o app pode abrir a página dessas lojas.
+
+    Returns:
+        Sempre False: o preço dessas lojas vem só da busca do Google Shopping.
+    """
     return False

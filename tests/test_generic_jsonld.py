@@ -1,3 +1,5 @@
+"""Testes do leitor genérico de dados estruturados (schema.org/OpenGraph)."""
+
 from decimal import Decimal
 
 import pytest
@@ -10,6 +12,7 @@ from helpers import FIXTURES, html
 
 
 def test_multiple_offers_take_lowest_new_price():
+    """Com várias ofertas, o menor preço de produto novo é o à vista."""
     data = parse(html("multi_offer_pix.html"), "https://www.kabum.com.br/produto/1")
     assert data.title.startswith("Placa de Vídeo Gigabyte GeForce RTX 4060")
     assert data.price_cash == Decimal("1899.99")
@@ -23,6 +26,7 @@ def test_multiple_offers_take_lowest_new_price():
 
 
 def test_graph_with_aggregate_offer():
+    """JSON-LD com @graph e AggregateOffer é lido."""
     data = parse(html("graph_aggregate.html"), "https://www.magazineluiza.com.br/x/p/1/")
     assert data.price_cash == Decimal("349.90")
     assert data.brand == "Mondial"
@@ -31,6 +35,7 @@ def test_graph_with_aggregate_offer():
 
 
 def test_microdata_out_of_stock():
+    """Microdata com produto esgotado é lido como fora de estoque."""
     data = parse(html("microdata_out_of_stock.html"), "https://www.casasbahia.com.br/m/p/2")
     assert data.title == "Mouse Gamer Logitech G203 Lightsync RGB Preto"
     assert data.price_cash == Decimal("149.90")
@@ -38,18 +43,21 @@ def test_microdata_out_of_stock():
 
 
 def test_opengraph_fallback_with_brazilian_price():
+    """Sem schema.org, o OpenGraph com preço em formato BR é usado."""
     data = parse(html("opengraph_only.html"), "https://www.amazon.com.br/dp/B0")
     assert data.title == "Cafeteira Expresso Oster PrimaLatte 110V"
     assert data.price_cash == Decimal("1099.00")
 
 
 def test_used_product_has_no_new_price():
+    """Produto só usado não tem preço de novo."""
     data = parse(html("used_only.html"), "https://www.mercadolivre.com.br/p/MLB1")
     assert data.condition == "used"
     assert data.price_cash is None
 
 
 def test_page_without_product_raises():
+    """Página sem dados de produto levanta ParseError."""
     with pytest.raises(ParseError):
         parse(html("no_product.html"), "https://www.kabum.com.br/")
 
@@ -77,12 +85,22 @@ def test_real_store_pages(page):
     ],
 )
 def test_amazon_brand_from_byline(byline, brand):
+    """A marca sai da linha "Marca:" ou "Visite a loja" da Amazon."""
     from app.sources.stores.amazon import brand_from_byline
 
     assert brand_from_byline(byline) == brand
 
 
 def page(json_ld: str, body: str = "") -> str:
+    """Página mínima com um bloco JSON-LD.
+
+    Args:
+        json_ld: Conteúdo do JSON-LD.
+        body: HTML do corpo.
+
+    Returns:
+        O HTML da página.
+    """
     return (
         f'<html><head><script type="application/ld+json">{json_ld}</script></head>'
         f"<body>{body}</body></html>"
@@ -90,6 +108,7 @@ def page(json_ld: str, body: str = "") -> str:
 
 
 def test_refurbished_offer_is_not_new():
+    """Oferta recondicionada não conta como nova."""
     data = parse(
         page(
             '{"@context": "https://schema.org", "@type": "Product", "name": "Mouse", '
@@ -102,6 +121,7 @@ def test_refurbished_offer_is_not_new():
 
 
 def test_offers_without_type_and_price_specification():
+    """Ofertas sem @type e com priceSpecification são lidas."""
     data = parse(
         page(
             '{"@context": "https://schema.org", "@type": "Product", "name": "Mouse", '
@@ -113,6 +133,7 @@ def test_offers_without_type_and_price_specification():
 
 
 def test_title_from_h1_when_schema_has_no_name():
+    """Sem nome no schema.org, o nome vem do <h1>."""
     data = parse(
         page(
             '{"@context": "https://schema.org", "@type": "Product", '
@@ -125,6 +146,7 @@ def test_title_from_h1_when_schema_has_no_name():
 
 
 def test_page_without_any_title_raises():
+    """Página sem nenhum nome levanta ParseError."""
     with pytest.raises(ParseError, match="nome do produto"):
         parse(
             page(
@@ -136,6 +158,7 @@ def test_page_without_any_title_raises():
 
 
 def test_opengraph_price_completes_schema_without_price():
+    """O preço do OpenGraph completa o schema.org sem preço."""
     html_text = (
         '<html prefix="og: http://ogp.me/ns# product: http://ogp.me/ns/product#"><head>'
         '<meta property="og:title" content="Mouse OG">'

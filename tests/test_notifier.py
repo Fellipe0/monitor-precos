@@ -11,6 +11,7 @@ ARGS = ("Mouse", "Kabum", Decimal("90"), Decimal("100"), Decimal("10"), "https:/
 
 
 def test_notify_outside_windows_uses_system_notification(monkeypatch):
+    """Fora do Windows, o alerta vira notificação simples do sistema."""
     shown = []
     monkeypatch.setattr(notifier.sys, "platform", "linux")
     monkeypatch.setattr(notifier, "show", lambda title, body: shown.append((title, body)))
@@ -19,13 +20,24 @@ def test_notify_outside_windows_uses_system_notification(monkeypatch):
 
 
 def test_notify_on_windows_opens_toast_in_background(monkeypatch):
+    """No Windows, o toast abre numa thread própria, sem travar quem chamou."""
     started = []
 
     class FakeThread:
+        """Thread falsa que só registra o que seria iniciado."""
+
         def __init__(self, target, args, daemon):
+            """Registra a tarefa da thread.
+
+            Args:
+                target: Função da thread.
+                args: Argumentos da função.
+                daemon: Se a thread seria daemon.
+            """
             started.append((target, args, daemon))
 
         def start(self):
+            """Não inicia nada."""
             pass
 
     monkeypatch.setattr(notifier.sys, "platform", "win32")
@@ -37,6 +49,7 @@ def test_notify_on_windows_opens_toast_in_background(monkeypatch):
 
 
 def test_toast_has_open_store_button(monkeypatch):
+    """O toast do Windows tem o botão "Abrir loja" com o link da oferta."""
     calls = []
     fake = types.ModuleType("win11toast")
     fake.toast = lambda *a, **k: calls.append((a, k))
@@ -48,6 +61,7 @@ def test_toast_has_open_store_button(monkeypatch):
 
 
 def test_toast_failure_is_only_logged(monkeypatch, caplog):
+    """Falha no toast do Windows só vai para o log."""
     fake = types.ModuleType("win11toast")
     fake.toast = lambda *a, **k: (_ for _ in ()).throw(OSError("sem WinRT"))
     monkeypatch.setitem(sys.modules, "win11toast", fake)
@@ -56,6 +70,7 @@ def test_toast_failure_is_only_logged(monkeypatch, caplog):
 
 
 def test_linux_uses_notify_send(monkeypatch):
+    """No Linux, a notificação usa o notify-send."""
     calls = []
     monkeypatch.setattr(notifier.sys, "platform", "linux")
     monkeypatch.setattr(notifier.shutil, "which", lambda name: f"/usr/bin/{name}")
@@ -65,7 +80,18 @@ def test_linux_uses_notify_send(monkeypatch):
 
 
 def test_system_notification_failure_is_only_logged(monkeypatch, caplog):
+    """Falha na notificação do sistema só vai para o log."""
+
     def fail(*a, **k):
+        """Simula o notify-send travado.
+
+        Args:
+            *a: Ignorados.
+            **k: Ignorados.
+
+        Raises:
+            subprocess.TimeoutExpired: Sempre.
+        """
         raise subprocess.TimeoutExpired("notify-send", 10)
 
     monkeypatch.setattr(notifier.sys, "platform", "linux")

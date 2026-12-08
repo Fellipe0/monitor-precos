@@ -30,10 +30,20 @@ _token: dict = {"access_token": None, "expires_at": 0.0}
 
 
 def _token_file():
+    """Arquivo onde fica o refresh token renovado.
+
+    Returns:
+        O caminho de ml_token.json na pasta de dados.
+    """
     return settings.data_dir / "ml_token.json"
 
 
 def _stored_refresh_token() -> str:
+    """Refresh token mais recente: o do arquivo, senão o do .env.
+
+    Returns:
+        O refresh token ("" se não houver nenhum).
+    """
     try:
         return json.loads(_token_file().read_text(encoding="utf-8"))["refresh_token"]
     except (FileNotFoundError, KeyError, ValueError):
@@ -41,19 +51,49 @@ def _stored_refresh_token() -> str:
 
 
 def enabled() -> bool:
+    """Diz se a API do Mercado Livre está configurada.
+
+    Returns:
+        True com Client ID, Client Secret e refresh token.
+    """
     return bool(settings.ml_client_id and settings.ml_client_secret and _stored_refresh_token())
 
 
 def readable() -> bool:
-    """Sem API o ML manda para verificação de conta (bloqueio): o preço vem da busca."""
+    """Diz se o app pode ler os anúncios do Mercado Livre.
+
+    Sem API o ML manda para verificação de conta (bloqueio): o preço vem da busca.
+
+    Returns:
+        True se a API está configurada.
+    """
     return enabled()
 
 
 def _client() -> httpx.Client:
+    """Cliente HTTP para a API do Mercado Livre.
+
+    Returns:
+        O cliente, com timeout e aceitando JSON.
+    """
     return httpx.Client(timeout=20, headers={"Accept": "application/json"})
 
 
 def _access_token(client: httpx.Client) -> str:
+    """Token de acesso válido, renovado quando falta menos de 5 minutos.
+
+    Cada renovação devolve um refresh token novo, que é salvo no arquivo.
+
+    Args:
+        client: Cliente HTTP.
+
+    Returns:
+        O token de acesso.
+
+    Raises:
+        SourceDisabled: O Mercado Livre recusou o refresh token.
+        httpx.HTTPStatusError: Outra falha da API ao renovar.
+    """
     with _lock:
         if _token["access_token"] and _token["expires_at"] - 300 > time.time():
             return _token["access_token"]
@@ -83,6 +123,16 @@ def _access_token(client: httpx.Client) -> str:
 
 
 def _get(client: httpx.Client, path: str, params: dict | None = None) -> httpx.Response:
+    """GET autenticado na API; com 401, renova o token e tenta mais uma vez.
+
+    Args:
+        client: Cliente HTTP.
+        path: Caminho na API (ex.: "/items/MLB123").
+        params: Parâmetros da querystring.
+
+    Returns:
+        A resposta da API.
+    """
     for attempt in (1, 2):
         token = _access_token(client)
         response = client.get(
@@ -95,6 +145,17 @@ def _get(client: httpx.Client, path: str, params: dict | None = None) -> httpx.R
 
 
 def _reputation_ok(item: dict) -> bool:
+    """Diz se o vendedor do anúncio tem reputação suficiente.
+
+    Loja oficial e MercadoLíder platinum/gold sempre passam; os outros precisam do nível
+    mínimo configurado.
+
+    Args:
+        item: Anúncio da busca.
+
+    Returns:
+        True se o anúncio pode entrar.
+    """
     if item.get("official_store_id"):
         return True
     reputation = (item.get("seller") or {}).get("seller_reputation") or {}
@@ -105,7 +166,20 @@ def _reputation_ok(item: dict) -> bool:
 
 
 def search(session: Session, query: str, choose=None) -> list[Candidate]:
-    """`choose` é da escolha de produto do Google Shopping; aqui não se aplica."""
+    """Busca anúncios novos de vendedores bem avaliados no Mercado Livre.
+
+    Args:
+        session: Sessão do banco (mesma assinatura das outras fontes).
+        query: Termos da busca.
+        choose: Escolha de produto do Google Shopping; aqui não se aplica.
+
+    Returns:
+        Os anúncios encontrados (vazio se o ML recusar a busca com 403).
+
+    Raises:
+        SourceDisabled: Credenciais do Mercado Livre não configuradas.
+        httpx.HTTPStatusError: A API respondeu com outro erro.
+    """
     if not enabled():
         raise SourceDisabled("Credenciais do Mercado Livre não configuradas")
     with _client() as client:
@@ -133,6 +207,15 @@ def search(session: Session, query: str, choose=None) -> list[Candidate]:
 
 
 def _attribute(item: dict, key: str) -> str | None:
+    """Valor de um atributo do anúncio ou produto (BRAND, MODEL, GTIN...).
+
+    Args:
+        item: Anúncio ou produto da API.
+        key: Id do atributo.
+
+    Returns:
+        O valor, ou None.
+    """
     for attribute in item.get("attributes") or []:
         if attribute.get("id") == key:
             return attribute.get("value_name")
@@ -140,7 +223,16 @@ def _attribute(item: dict, key: str) -> str | None:
 
 
 def fetch(url: str) -> ProductData | None:
-    """Preço atual pela API (sem raspar a página). None faz o app ler a página."""
+    """Preço atual pela API, sem raspar a página.
+
+    Entende links de catálogo (/p/MLB...) e de anúncio (MLB-123...).
+
+    Args:
+        url: Link do produto no Mercado Livre.
+
+    Returns:
+        Os dados do produto, ou None para o app ler a página.
+    """
     if not enabled():
         return None
     catalog = re.search(r"/p/(MLB\d+)", url)
@@ -191,4 +283,16 @@ def fetch(url: str) -> ProductData | None:
 
 
 def parse(html: str, url: str) -> ProductData:
+    """Lê a página do Mercado Livre com o leitor genérico.
+
+    Args:
+        html: HTML da página.
+        url: Endereço da página.
+
+    Returns:
+        Os dados do produto.
+
+    Raises:
+        ParseError: A página não tem dados de produto.
+    """
     return generic_jsonld.parse(html, url)

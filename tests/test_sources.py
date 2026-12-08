@@ -12,11 +12,13 @@ from helpers import html
 
 
 def test_store_without_page_reading_is_refused():
+    """Loja que bloqueia leitura nunca tem a página aberta."""
     with pytest.raises(PageReadingBlocked):
         sources.load_product("https://www.magazineluiza.com.br/x/p/1/", "google_shopping")
 
 
 def test_generic_store_reads_the_page(monkeypatch):
+    """Loja genérica tem os dados lidos da página."""
     url = "https://www.kabum.com.br/produto/1"
     monkeypatch.setattr(
         sources.fetcher, "fetch",
@@ -27,6 +29,7 @@ def test_generic_store_reads_the_page(monkeypatch):
 
 
 def test_api_adapter_is_used_before_the_page(monkeypatch):
+    """Leitor com API é usado antes de abrir a página."""
     from_api = ProductData(title="Rtx", url="u", store_domain="mercadolivre.com.br",
                            price_cash=Decimal("10"))  # fmt: skip
     monkeypatch.setattr(mercadolivre, "enabled", lambda: True)
@@ -38,6 +41,7 @@ def test_api_adapter_is_used_before_the_page(monkeypatch):
 
 
 def test_api_without_answer_falls_back_to_the_page(monkeypatch):
+    """API sem resposta faz o app ler a página."""
     monkeypatch.setattr(mercadolivre, "enabled", lambda: True)
     monkeypatch.setattr(mercadolivre, "fetch", lambda url: None)
     monkeypatch.setattr(
@@ -49,6 +53,7 @@ def test_api_without_answer_falls_back_to_the_page(monkeypatch):
 
 
 def test_get_adapter_by_name():
+    """O leitor é carregado pelo nome guardado na loja."""
     assert sources.get_adapter("generic_jsonld") is generic_jsonld
     assert sources.get_adapter("amazon").__name__ == "app.sources.stores.amazon"
 
@@ -62,10 +67,12 @@ def test_get_adapter_by_name():
     ],
 )
 def test_site_domain(url, expected):
+    """O domínio do site sai sem subdomínio, com sufixos como .com.br."""
     assert sources.site_domain(url) == expected
 
 
 def test_canonical_url_drops_tracking_and_normalizes_amazon():
+    """O link canônico tira rastreio e deixa o da Amazon em /dp/ASIN."""
     assert sources.canonical_url("https://WWW.Kabum.com.br/p/1?utm=x#a") == (
         "https://www.kabum.com.br/p/1"
     )
@@ -75,12 +82,14 @@ def test_canonical_url_drops_tracking_and_normalizes_amazon():
 
 
 def test_title_from_url():
+    """O nome do produto sai do próprio link quando ele traz o nome."""
     url = "https://www.loja.com.br/cooktop-de-inducao-5-bocas-dako/p/dk40/"
     assert sources.title_from_url(url) == "Cooktop de inducao 5 bocas dako"
     assert sources.title_from_url("https://www.loja.com.br/p/123") is None
 
 
 def test_ensure_store_creates_once(session):
+    """Loja nova é criada uma vez só, pelo domínio do site."""
     first = sources.ensure_store(session, "https://www.novaloja.com.br/p/1", name=" Nova Loja ")
     again = sources.ensure_store(session, "https://img.novaloja.com.br/x")
     assert first.id == again.id and first.name == "Nova Loja"
@@ -88,6 +97,7 @@ def test_ensure_store_creates_once(session):
 
 
 def test_login_wall_of_mercado_livre_gives_back_the_product_link():
+    """A tela de verificação do Mercado Livre devolve o link do produto."""
     wall = (
         "https://www.mercadolivre.com.br/gz/account-verification?go=https%3A%2F%2Fwww."
         "mercadolivre.com.br%2Fp%2FMLB70126958%3Fmatt_tool%3D1&tid=x#origin=share"
@@ -103,6 +113,7 @@ def test_login_wall_of_mercado_livre_gives_back_the_product_link():
 
 
 def test_login_wall_only_sends_to_the_same_store():
+    """A tela de verificação só leva para a mesma loja."""
     other = (
         "https://www.mercadolivre.com.br/gz/account-verification?go=https%3A%2F%2Fevil.example%2F"
     )

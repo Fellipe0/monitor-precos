@@ -13,6 +13,19 @@ log = logging.getLogger(__name__)
 def notify_phones(
     session: Session, title: str, body: str, product_id: int, url: str, send=push.send
 ) -> None:
+    """Manda o alerta de preço baixo para os celulares com notificação ligada.
+
+    Celular que desligou as notificações (o serviço de push responde "gone") perde a
+    inscrição e para de receber.
+
+    Args:
+        session: Sessão do banco.
+        title: Título da notificação.
+        body: Texto da notificação.
+        product_id: Id do produto, para o celular abrir a página certa.
+        url: Link da oferta (botão "Abrir loja").
+        send: Função que entrega o push; trocada nos testes.
+    """
     phones = [d for d in devices.paired(session) if d.push_subscription]
     if not phones:
         return

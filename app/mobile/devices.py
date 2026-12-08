@@ -3,10 +3,10 @@
 O mesmo código serve para os dois. O celular lê o QR code; o outro PC recebe o mesmo conteúdo
 como texto (`connection_code`) e diz no "olá" que é um PC (`"kind": "pc"`).
 
-"Conectar celular" cria um aparelho esperando leitura, com chave própria, e o QR code com tudo o
-que o app do celular precisa: a chave pública do PC, a chave do aparelho, os relays e a chave
-das notificações. O celular lê o QR code e publica um "olá" cifrado com essa chave; o PC guarda a
-chave pública do celular e, dali em diante, só conversa com ela.
+"Conectar celular" cria um aparelho esperando leitura, com chave própria, e o QR code com
+tudo o que o app do celular precisa: a chave pública do PC, a chave do aparelho, os relays
+e a chave das notificações. O celular lê o QR code e publica um "olá" cifrado com essa
+chave; o PC guarda a chave pública do celular e, dali em diante, só conversa com ela.
 """
 
 import json
@@ -34,12 +34,28 @@ NAME_MAX = 40
 
 @dataclass
 class Identity:
+    """Identidade do PC perante os celulares.
+
+    Attributes:
+        keys: Chaves Nostr do PC.
+        vapid_private: Chave privada VAPID das notificações, em PEM.
+        vapid_public: Ponto P-256 sem compressão em base64url (applicationServerKey).
+    """
+
     keys: crypto.Keys
     vapid_private: str  # PEM
     vapid_public: str  # base64url do ponto P-256 sem compressão (applicationServerKey)
 
 
 def identity(session: Session) -> Identity:
+    """Identidade do PC; na primeira vez, cria e guarda no banco.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        As chaves Nostr e VAPID do PC.
+    """
     row = session.exec(select(MobileIdentity)).first()
     if row is None:
         vapid = ec.generate_private_key(ec.SECP256R1())
@@ -59,6 +75,15 @@ def identity(session: Session) -> Identity:
 
 
 def pairing_url(session: Session, device: MobileDevice) -> str:
+    """Link do QR code de "Conectar celular".
+
+    Args:
+        session: Sessão do banco.
+        device: Aparelho esperando pareamento.
+
+    Returns:
+        O endereço do app do celular com os dados do pareamento no fragmento (#p=...).
+    """
     me = identity(session)
     data = {
         "v": 1,
@@ -88,6 +113,14 @@ def connection_code(session: Session, device: MobileDevice) -> str:
 
 
 def start_pairing(session: Session) -> tuple[MobileDevice, str]:
+    """Cria um aparelho esperando leitura, com chave própria e validade de 15 min.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        (aparelho, link do QR code).
+    """
     device = MobileDevice(secret=crypto.b64url(os.urandom(32)), expires_at=utcnow() + PAIRING_TTL)
     session.add(device)
     session.commit()
@@ -96,10 +129,27 @@ def start_pairing(session: Session) -> tuple[MobileDevice, str]:
 
 
 def secret_of(device: MobileDevice) -> bytes:
+    """Chave do aparelho em bytes.
+
+    Args:
+        device: Aparelho.
+
+    Returns:
+        A chave de 32 bytes usada na criptografia.
+    """
     return crypto.unb64url(device.secret)
 
 
 def _open(device: MobileDevice, event: dict) -> dict | None:
+    """Decifra o conteúdo de um evento com a chave do aparelho.
+
+    Args:
+        device: Aparelho.
+        event: Evento Nostr recebido.
+
+    Returns:
+        O conteúdo decifrado, ou None se não for dessa chave.
+    """
     try:
         return crypto.decrypt(secret_of(device), event["content"])
     except crypto.DecryptError:
@@ -107,6 +157,14 @@ def _open(device: MobileDevice, event: dict) -> dict | None:
 
 
 def _is_expired(device: MobileDevice) -> bool:
+    """Diz se o QR code do pareamento venceu.
+
+    Args:
+        device: Aparelho.
+
+    Returns:
+        True se passou da validade; aparelho sem validade nunca vence.
+    """
     deadline = device.expires_at
     if deadline is None:
         return False
@@ -116,10 +174,18 @@ def _is_expired(device: MobileDevice) -> bool:
 
 
 def accept_hello(session: Session, event: dict) -> MobileDevice | None:
-    """ "Olá" do celular (evento endereçável com a etiqueta "hello" da chave do aparelho).
+    """Trata o "olá" do celular (evento com a etiqueta "hello" da chave do aparelho).
 
-    Primeiro olá: pareia, se o QR code não venceu. Depois: só o mesmo celular atualiza o nome
-    e a assinatura das notificações; outra chave pública com a mesma chave secreta é recusada.
+    Primeiro olá: pareia, se o QR code não venceu. Depois: só o mesmo celular atualiza o
+    nome e a assinatura das notificações; outra chave pública com a mesma chave secreta é
+    recusada.
+
+    Args:
+        session: Sessão do banco.
+        event: Evento Nostr recebido.
+
+    Returns:
+        O aparelho pareado ou atualizado, ou None se o olá foi recusado.
     """
     if not crypto.verify_event(event):
         return None
@@ -154,6 +220,14 @@ def accept_hello(session: Session, event: dict) -> MobileDevice | None:
 
 
 def paired(session: Session) -> list[MobileDevice]:
+    """Celulares pareados, do mais antigo para o mais novo.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        Os aparelhos com chave pública.
+    """
     return list(
         session.exec(
             select(MobileDevice)
@@ -164,14 +238,38 @@ def paired(session: Session) -> list[MobileDevice]:
 
 
 def phones(session: Session) -> list[MobileDevice]:
+    """Celulares pareados.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        Os celulares, do pareamento mais antigo para o mais novo.
+    """
     return [d for d in paired(session) if d.kind != "pc"]
 
 
 def computers(session: Session) -> list[MobileDevice]:
+    """Outros PCs que usam este como principal.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        Os PCs, do pareamento mais antigo para o mais novo.
+    """
     return [d for d in paired(session) if d.kind == "pc"]
 
 
 def waiting(session: Session) -> list[MobileDevice]:
+    """Aparelhos esperando a leitura do QR code, ainda dentro da validade.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        Os aparelhos sem chave pública e não vencidos.
+    """
     return [
         d
         for d in session.exec(select(MobileDevice).where(col(MobileDevice.pubkey).is_(None)))
@@ -180,10 +278,25 @@ def waiting(session: Session) -> list[MobileDevice]:
 
 
 def by_pubkey(session: Session, pubkey: str) -> MobileDevice | None:
+    """Acha o celular pareado pela chave pública.
+
+    Args:
+        session: Sessão do banco.
+        pubkey: Chave pública Nostr do celular, em hex.
+
+    Returns:
+        O aparelho, ou None.
+    """
     return session.exec(select(MobileDevice).where(MobileDevice.pubkey == pubkey)).first()
 
 
 def seen(session: Session, pubkey: str) -> None:
+    """Marca agora como o último contato do celular.
+
+    Args:
+        session: Sessão do banco.
+        pubkey: Chave pública Nostr do celular, em hex.
+    """
     device = by_pubkey(session, pubkey)
     if device is not None:
         device.last_seen_at = utcnow()
@@ -192,6 +305,15 @@ def seen(session: Session, pubkey: str) -> None:
 
 
 def remove(session: Session, device_id: int) -> MobileDevice | None:
+    """Remove um celular.
+
+    Args:
+        session: Sessão do banco.
+        device_id: Id do aparelho.
+
+    Returns:
+        O aparelho removido, ou None se não existia.
+    """
     device = session.get(MobileDevice, device_id)
     if device is not None:
         session.delete(device)
@@ -200,7 +322,14 @@ def remove(session: Session, device_id: int) -> MobileDevice | None:
 
 
 def drop_push(session: Session, device_id: int) -> None:
-    """A assinatura venceu (o celular desinstalou o app ou tirou a permissão)."""
+    """Esquece a assinatura de notificação do celular.
+
+    A assinatura venceu (o celular desinstalou o app ou tirou a permissão).
+
+    Args:
+        session: Sessão do banco.
+        device_id: Id do aparelho.
+    """
     device = session.get(MobileDevice, device_id)
     if device is not None:
         device.push_subscription = None
@@ -209,6 +338,11 @@ def drop_push(session: Session, device_id: int) -> None:
 
 
 def purge_expired(session: Session) -> None:
+    """Apaga os pareamentos que venceram sem o celular ler o QR code.
+
+    Args:
+        session: Sessão do banco.
+    """
     session.exec(
         delete(MobileDevice).where(
             col(MobileDevice.pubkey).is_(None), col(MobileDevice.expires_at) < utcnow()

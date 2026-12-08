@@ -23,10 +23,12 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    """Troca a busca editada (search_terms) pelos termos tirados (search_removed), vazios."""
     op.execute("ALTER TABLE products RENAME COLUMN search_terms TO search_removed")
     op.execute("UPDATE products SET search_removed = NULL")
 
 
 def downgrade() -> None:
+    """Volta search_removed para search_terms, vazio."""
     op.execute("ALTER TABLE products RENAME COLUMN search_removed TO search_terms")
     op.execute("UPDATE products SET search_terms = NULL")

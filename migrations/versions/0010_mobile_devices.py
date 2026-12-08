@@ -20,6 +20,7 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    """Cria as tabelas do app de celular: mobile_identity e mobile_devices."""
     op.create_table(
         'mobile_identity',
         sa.Column('id', sa.Integer(), nullable=False),
@@ -47,5 +48,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Apaga as tabelas do app de celular."""
     op.drop_table('mobile_devices')
     op.drop_table('mobile_identity')

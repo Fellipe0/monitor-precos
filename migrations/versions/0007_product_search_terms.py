@@ -20,10 +20,12 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    """Adiciona products.search_terms (busca editada pela pessoa)."""
     with op.batch_alter_table('products', schema=None) as batch_op:
         batch_op.add_column(sa.Column('search_terms', sqlmodel.sql.sqltypes.AutoString(), nullable=True))
 
 
 def downgrade() -> None:
+    """Remove products.search_terms."""
     with op.batch_alter_table('products', schema=None) as batch_op:
         batch_op.drop_column('search_terms')

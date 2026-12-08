@@ -1,3 +1,5 @@
+"""Testes de chaves, assinatura e criptografia da conversa PC ↔ celular."""
+
 import json
 from pathlib import Path
 
@@ -9,6 +11,7 @@ VECTORS = Path(__file__).parent / "fixtures" / "mobile" / "vectors.json"
 
 
 def test_signed_event_passes_verification_and_tampering_fails():
+    """Evento assinado passa na verificação; alterado, não passa."""
     keys = crypto.Keys()
     event = crypto.sign_event(keys, 30078, [["d", "x"]], "conteúdo")
 
@@ -18,6 +21,7 @@ def test_signed_event_passes_verification_and_tampering_fails():
 
 
 def test_event_with_garbage_signature_is_rejected_without_error():
+    """Evento com assinatura ou chave quebrada é recusado sem levantar erro."""
     event = crypto.sign_event(crypto.Keys(), 1, [], "x")
 
     assert not crypto.verify_event({**event, "sig": "zz"})
@@ -26,12 +30,14 @@ def test_event_with_garbage_signature_is_rejected_without_error():
 
 
 def test_keys_survive_a_round_trip_through_their_secret():
+    """Chaves recriadas a partir da chave privada têm a mesma chave pública."""
     keys = crypto.Keys()
 
     assert crypto.Keys(keys.secret_hex).public == keys.public
 
 
 def test_encrypted_payload_only_opens_with_the_same_secret():
+    """Conteúdo cifrado só abre com a mesma chave."""
     secret, other = b"k" * 32, b"o" * 32
     content = crypto.encrypt(secret, {"preço": "10,00"})
 
@@ -43,12 +49,14 @@ def test_encrypted_payload_only_opens_with_the_same_secret():
 
 
 def test_large_payload_is_compressed_before_encryption():
+    """Conteúdo grande é comprimido antes de ser cifrado."""
     payload = {"itens": ["mesmo texto repetido"] * 2000}
 
     assert len(crypto.encrypt(b"k" * 32, payload)) < len(json.dumps(payload)) / 10
 
 
 def test_channel_tag_depends_on_the_secret_and_reveals_nothing_of_it():
+    """A etiqueta da caixa depende da chave e não revela a chave."""
     secret = bytes(range(32))
 
     tag = crypto.channel_tag(secret, "snapshot")

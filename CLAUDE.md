@@ -13,8 +13,8 @@ nada no repositório pode depender de dados de uma máquina específica.
 Nenhuma mudança de comportamento entra sem teste. Antes de abrir PR:
 
 ```bash
-uv run ruff check . && uv run ruff format --check .
-uv run pytest --cov   # falha se a cobertura de app/ cair abaixo de 95%
+uv run ruff check . && uv run ruff format --check .   # ou: make check
+uv run pytest --cov   # ou: make cov; falha se a cobertura de app/ cair abaixo de 95%
 ```
 
 ## Como os testes ficam isolados (tests/conftest.py)
@@ -22,7 +22,11 @@ uv run pytest --cov   # falha se a cobertura de app/ cair abaixo de 95%
 - Configurações voltam aos padrões do código: `.env` e variáveis de ambiente não contam.
   Para testar uma configuração, `monkeypatch.setattr(settings, "campo", valor)`.
 - `settings.data_dir` é uma pasta temporária por teste; o banco é SQLite em memória
-  (fixtures `engine`, `session`, `client`).
+  (fixtures `engine`, `session`, `client`). Teste com outra thread usando o banco
+  (sincronização do celular, modo servidor, outro PC) troca a fixture `engine` por um banco
+  em arquivo no `tmp_path` (ver `tests/test_pc_link.py`).
+- Celular e outro PC são testados com o relay Nostr de mentira de `tests/mobile_relay.py`
+  (`FakeRelay`, `Phone`, `wait_for`), em 127.0.0.1.
 - Rede bloqueada: DNS e conexões só para 127.0.0.1 (erro `NetworkBlocked`), proxy removido.
   Simule HTTP com `httpx.MockTransport` e DNS com `monkeypatch` em `socket.getaddrinfo`.
 - Playwright é substituído por um módulo falso; o Chromium real nunca abre. Para testar o
@@ -35,4 +39,12 @@ uv run pytest --cov   # falha se a cobertura de app/ cair abaixo de 95%
 
 - Textos de interface, logs e testes em português.
 - Nome de teste descreve o comportamento (`test_offer_the_user_rejected_never_comes_back`).
+- Toda função nova (pública ou privada, inclusive as internas e as de teste) tem type hints
+  em todos os parâmetros e no retorno, inclusive `-> None`. O ruff não cobra: confira você.
+- Toda função, classe e módulo tem docstring no formato Google (`Args:`, `Returns:`,
+  `Yields:`, `Raises:`, `Attributes:`), com o texto em português. Teste leva só o resumo do
+  comportamento; helpers e fixtures levam as seções. O ruff (regras `D`) cobra só o que é
+  público: funções privadas (`_nome`), funções internas e `migrations/versions/` ficam por
+  sua conta. Migration nova sai do template (`uv run alembic revision -m "..."`), que já
+  gera `upgrade` e `downgrade` com docstring.
 - Atalhos para montar dados: `tests/helpers.py` (`make_product`, `make_offer`, `snapshot`).

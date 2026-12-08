@@ -20,7 +20,14 @@ KABUM = "https://www.kabum.com.br/produto/1/cooktop-electrolux-ie60p"
 
 @pytest.fixture
 def found(monkeypatch):
-    """Fonte de busca falsa: devolve os candidatos postos nesta lista."""
+    """Fonte de busca falsa: devolve os candidatos postos nesta lista.
+
+    Args:
+        monkeypatch: Fixture do pytest para trocar as fontes.
+
+    Returns:
+        Lista de candidatos, que o teste preenche.
+    """
     results = []
     monkeypatch.setattr(
         discovery, "SOURCES", {"serpapi": lambda session, query, **_: list(results)}
@@ -30,9 +37,26 @@ def found(monkeypatch):
 
 @pytest.fixture
 def pages(monkeypatch):
+    """Leitura de página falsa: toda loja legível mostra o cooktop a R$ 1.890.
+
+    Args:
+        monkeypatch: Fixture do pytest para trocar load_product.
+
+    Returns:
+        Lista com os links lidos.
+    """
     calls = []
 
     def load(url, adapter):
+        """Registra o link e devolve a página do cooktop.
+
+        Args:
+            url: Link lido.
+            adapter: Leitor da loja (ignorado).
+
+        Returns:
+            Os dados do produto.
+        """
         calls.append(url)
         return ProductData(
             title=TITLE, url=url, store_domain="kabum.com.br", price_cash=Decimal("1890.00")
@@ -43,16 +67,37 @@ def pages(monkeypatch):
 
 
 def cand(url, price, domain, **fields):
+    """Candidato da SerpApi com o nome do cooktop de teste.
+
+    Args:
+        url: Link da oferta.
+        price: Preço em texto.
+        domain: Domínio da loja.
+        **fields: Outros campos do candidato.
+
+    Returns:
+        O candidato.
+    """
     return Candidate(
         title=TITLE, price=Decimal(price), store_domain=domain, url=url, source="serpapi", **fields
     )
 
 
 def offer_at(session, url):
+    """Oferta salva com o link dado.
+
+    Args:
+        session: Sessão do banco.
+        url: Link da oferta.
+
+    Returns:
+        A oferta.
+    """
     return session.exec(select(Offer).where(Offer.url == url)).one()
 
 
 def test_blocked_store_uses_search_price(session, found, pages):
+    """Loja que bloqueia leitura usa o preço da busca."""
     product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
     found += [cand(MAGALU, "1999.00", "magazineluiza.com.br"), cand(KABUM, "1950", "kabum.com.br")]
     discovery.discover(session, product.id)
@@ -67,6 +112,7 @@ def test_blocked_store_uses_search_price(session, found, pages):
 
 
 def test_confirmed_blocked_offer_gets_new_price_weekly(session, found, pages):
+    """Oferta confirmada de loja que bloqueia ganha preço novo na busca semanal."""
     product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
     found += [cand(MAGALU, "1999.00", "magazineluiza.com.br"), cand(KABUM, "1950", "kabum.com.br")]
     discovery.discover(session, product.id)
@@ -90,6 +136,7 @@ def test_confirmed_blocked_offer_gets_new_price_weekly(session, found, pages):
 
 
 def test_installment_price_and_google_range_from_search(session, found, pages):
+    """O preço parcelado e a faixa do Google vêm da busca."""
     product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
     typical = (Decimal("2564"), Decimal("2799"))
     found += [
@@ -103,6 +150,7 @@ def test_installment_price_and_google_range_from_search(session, found, pages):
 
 
 def test_google_range_of_another_product_is_ignored(session, found, pages):
+    """Faixa do Google de outro produto é ignorada."""
     product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
     other = Candidate(
         title="Cooktop a Gás Continental 5 Bocas KC5GP", price=Decimal("900"),
@@ -115,6 +163,7 @@ def test_google_range_of_another_product_is_ignored(session, found, pages):
 
 
 def test_only_some_stores_block_reading(session):
+    """Só algumas lojas bloqueiam leitura."""
     adapters = {
         s.slug: s.adapter
         for s in (
@@ -132,6 +181,13 @@ MIDEA_SITE = "Forno Elétrico de Embutir 80L Touch Smart com Air fryer Midea - 2
 
 
 def add_link(session, product, title=MIDEA_SITE):
+    """Adiciona um link extra ao produto.
+
+    Args:
+        session: Sessão do banco.
+        product: Produto.
+        title: Nome que a página do link mostra.
+    """
     session.add(
         ProductLink(product_id=product.id, url="https://www.midea.com.br/forno/p", title=title,
                     brand=product.brand)
@@ -155,6 +211,16 @@ def test_links_make_one_search_with_the_common_name(session, monkeypatch, pages)
     queries = []
 
     def search(session, query, **_):
+        """Registra a busca e devolve o candidato de teste.
+
+        Args:
+            session: Sessão do banco (ignorada).
+            query: Termos da busca.
+            **_: Ignorados.
+
+        Returns:
+            Lista com o candidato.
+        """
         queries.append(query)
         return [found]
 
@@ -165,6 +231,7 @@ def test_links_make_one_search_with_the_common_name(session, monkeypatch, pages)
 
 
 def test_names_with_little_in_common_are_searched_one_by_one(session):
+    """Nomes com pouco em comum são buscados um a um."""
     product = make_product(session, title="Cooktop Midea Even Pro 4 Bocas", brand="Midea")
     add_link(session, product, title="Placa de Indução Midea Built In Preta")
     queries = discovery.search_queries(discovery.names(session, product))
@@ -172,6 +239,7 @@ def test_names_with_little_in_common_are_searched_one_by_one(session):
 
 
 def test_common_name_keeps_the_brand(session):
+    """A busca pelo nome comum mantém a marca."""
     product = make_product(session, title="Forno Elétrico Embutir 80L Touch Smart", brand="Midea")
     add_link(session, product, title="Forno Elétrico de Embutir 80 Litros Touch Smart Grill")
     queries = discovery.search_queries(discovery.names(session, product))
@@ -179,6 +247,7 @@ def test_common_name_keeps_the_brand(session):
 
 
 def test_offer_counts_if_it_matches_any_name(session):
+    """A oferta vale se bater com qualquer nome do produto."""
     product = make_product(session, title="Cafeteira Expresso Oster PrimaLatte", brand="Oster")
     add_link(session, product, title="Forno Elétrico de Embutir 80L Touch Smart Midea")
     candidate = Candidate(
@@ -191,6 +260,7 @@ def test_offer_counts_if_it_matches_any_name(session):
 
 
 def test_same_name_twice_is_searched_once(session, monkeypatch, pages):
+    """O mesmo nome duas vezes é buscado uma vez."""
     product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
     add_link(session, product, title="Outro título qualquer")  # marca+modelo: mesma busca
     session.exec(select(ProductLink)).one().model = "IE60P"
@@ -204,6 +274,7 @@ def test_same_name_twice_is_searched_once(session, monkeypatch, pages):
 
 
 def test_removed_terms_stay_out_when_a_link_redoes_the_search(session, monkeypatch, pages):
+    """Termos tirados continuam fora quando um link refaz a busca."""
     product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
     discovery.remove_term(session, product, "Electrolux")
     assert discovery.queries_for(session, product) == ["ie60p"]
@@ -220,6 +291,7 @@ def test_removed_terms_stay_out_when_a_link_redoes_the_search(session, monkeypat
 
 
 def test_last_search_term_stays(session):
+    """O último termo da busca não sai."""
     product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
     discovery.remove_term(session, product, "IE60P")
     discovery.remove_term(session, product, "Electrolux")
@@ -229,7 +301,10 @@ def test_last_search_term_stays(session):
 
 
 def test_brand_with_hyphen_is_not_repeated_in_the_search(session):
-    """ "TP-Link" vira "tp" e "link": já em comum nos nomes, a marca não entra de novo."""
+    """A marca com hífen não se repete na busca.
+
+    "TP-Link" vira "tp" e "link": já em comum nos nomes, a marca não entra de novo.
+    """
     title = "Roteador Tp-link Deco Be22 Mesh Wi-Fi 7"
     product = make_product(session, title=title, brand="TP-Link")
     add_link(session, product, title="Roteador Mesh TP-Link Deco BE22 Wi-Fi 7 Pack")
@@ -239,11 +314,13 @@ def test_brand_with_hyphen_is_not_repeated_in_the_search(session):
 
 
 def test_brand_and_model_search_is_normalized():
+    """A busca por marca e modelo é normalizada."""
     product = SimpleNamespace(title="", brand="TP-Link", model="Deco BE22-Link")
     assert discovery.build_query(product) == "tp link deco be22"
 
 
 def test_saved_offer_that_no_longer_matches_is_rejected(session, found, pages):
+    """Oferta salva que não bate mais é rejeitada."""
     product = make_product(session, title="Forno Elétrico de Embutir 80L Midea", brand="Midea")
     url = "https://www.magazineluiza.com.br/forno-68l/p/2/"
     session.add(Offer(product_id=product.id, store_id=store(session, "magalu").id, url=url,
@@ -256,6 +333,7 @@ def test_saved_offer_that_no_longer_matches_is_rejected(session, found, pages):
 
 
 def test_unknown_store_from_search_is_added(session, found, pages):
+    """Loja desconhecida achada na busca é cadastrada."""
     product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
     url = "https://www.precolandia.com.br/cooktop-electrolux-ie60p/p"
     found.append(cand(url, "2319.00", "precolandia.com.br", seller_name="Preçolandia"))
@@ -269,6 +347,7 @@ def test_unknown_store_from_search_is_added(session, found, pages):
 
 
 def test_blocked_store_is_not_consulted(session, found, pages):
+    """Loja bloqueada pela pessoa não é consultada."""
     product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
     kabum = store(session, "kabum")
     kabum.enabled = False
@@ -279,6 +358,7 @@ def test_blocked_store_is_not_consulted(session, found, pages):
 
 
 def test_lock_blocks_new_packs_but_keeps_saved_ones(session, found, pages):
+    """A trava de pack barra packs novos, mas mantém os salvos."""
     product = make_product(session, title=TITLE, brand="Electrolux", allow_packs=False)
     found.append(Candidate(
         title=f"{TITLE} Kit 2", price=Decimal("3000.00"), store_domain="magazineluiza.com.br",
@@ -309,10 +389,21 @@ def test_lock_blocks_new_packs_but_keeps_saved_ones(session, found, pages):
 
 
 def card(title, source="Loja", several=False):
+    """Produto da lista do Google Shopping, antes de abrir.
+
+    Args:
+        title: Nome do produto.
+        source: Loja mostrada.
+        several: Se tem várias lojas.
+
+    Returns:
+        O produto com title, source e several.
+    """
     return SimpleNamespace(title=title, source=source, several=several)
 
 
 def test_opens_google_products_by_name_kit_or_not(session):
+    """Abre os produtos do Google pelo nome, kit ou não."""
     product = make_product(session, title=TITLE, brand="Electrolux", allow_packs=True)
     make_offer(session, product, "kabum")
     variants = discovery.names(session, product)
@@ -338,12 +429,21 @@ def test_opens_google_products_by_name_kit_or_not(session):
 
 
 def test_names_together_keep_voltage_and_need_common_words(session):
+    """Os nomes juntos mantêm a voltagem e exigem as palavras comuns."""
     product = make_product(session, title="Cooktop de Indução 5 Bocas Dako Select 220v Preto",
                            brand="Dako")  # fmt: skip
     add_link(session, product, title="Cooktop de inducao 5 bocas dako select painel touch")
     variants = discovery.names(session, product)
 
     def status(title):
+        """Decisão da comparação com todos os nomes do produto.
+
+        Args:
+            title: Nome do anúncio.
+
+        Returns:
+            "auto", "pending" ou "rejected".
+        """
         return discovery.best_match(variants, discovery._named(title)).status
 
     assert status("Cooktop de Indução 5 Bocas Dako Select 127V") == "rejected"  # o link sem 220v
@@ -353,6 +453,7 @@ def test_names_together_keep_voltage_and_need_common_words(session):
 
 
 def test_recheck_reviews_saved_offers_without_a_search(session):
+    """A revisão confere as ofertas salvas sem gastar busca."""
     product = make_product(session, title="Lava Louças 14 Serviços Touch Plus Midea - 220v",
                            brand="Midea")  # fmt: skip
     wrong = make_offer(session, product, "magalu", title="Lava Louças 14 Serviços Midea 110V",
@@ -371,6 +472,7 @@ def test_recheck_reviews_saved_offers_without_a_search(session):
 
 
 def test_google_list_price_updates_the_offer_of_that_store(session, found, pages):
+    """O preço da lista do Google atualiza a oferta daquela loja."""
     product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
     week_ago = datetime.now(UTC) - timedelta(days=7)
     magalu = make_offer(session, product, "magalu", "2000.00", checked_at=week_ago,
@@ -378,6 +480,16 @@ def test_google_list_price_updates_the_offer_of_that_store(session, found, pages
     kabum = make_offer(session, product, "kabum", "1900.00", checked_at=week_ago, url=KABUM)
 
     def listed(title, price, seller):
+        """Produto da lista do Google sem link.
+
+        Args:
+            title: Nome do anúncio.
+            price: Preço em texto.
+            seller: Loja mostrada.
+
+        Returns:
+            O candidato sem link.
+        """
         return Candidate(title=title, price=Decimal(price), store_domain="", url="",
                          source="serpapi", seller_name=seller)  # fmt: skip
 
@@ -392,6 +504,7 @@ def test_google_list_price_updates_the_offer_of_that_store(session, found, pages
 
 
 def test_recheck_leaves_likely_kit_pending(session):
+    """A revisão deixa pendente o provável kit."""
     product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
     for slug, price in [("kabum", "1900.00"), ("amazon", "1950.00"), ("magalu", "2000.00")]:
         make_offer(session, product, slug, price)
@@ -403,8 +516,12 @@ def test_recheck_leaves_likely_kit_pending(session):
 
 
 def test_recheck_with_a_new_link_reviews_offer_read_on_the_page(session):
-    """Caso real: a oferta entrou "automática" quando o produto só tinha o próprio nome; o link
-    adicionado durante a busca deixou claro que é outro produto (cooktop portátil de 1 boca)."""
+    """Link novo faz a revisão rever oferta lida na página.
+
+    Caso real: a oferta entrou "automática" quando o produto só tinha o próprio nome; o
+    link adicionado durante a busca deixou claro que é outro produto (cooktop portátil de
+    1 boca).
+    """
     product = make_product(session, title="Cooktop de Indução 5 Bocas Dako Select 220v Preto Com "
                            "Zonas Flexíveis", brand="Dako")  # fmt: skip
     portable = make_offer(session, product, "amazon", "218.40", match_score=0.856,
@@ -416,6 +533,7 @@ def test_recheck_with_a_new_link_reviews_offer_read_on_the_page(session):
 
 
 def test_recheck_leaves_much_cheaper_offer_pending(session):
+    """A revisão deixa pendente a oferta barata demais."""
     product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
     for slug, price in [("kabum", "1900.00"), ("amazon", "1950.00")]:
         make_offer(session, product, slug, price, status=MatchStatus.confirmed)
@@ -429,10 +547,32 @@ def test_recheck_leaves_much_cheaper_offer_pending(session):
 
 
 def test_broken_source_does_not_stop_the_others(session, monkeypatch, pages):
+    """Fonte quebrada não para as outras."""
+
     def broken(session, query, **_):
+        """Simula a API fora do ar.
+
+        Args:
+            session: Sessão do banco (ignorada).
+            query: Termos da busca (ignorados).
+            **_: Ignorados.
+
+        Raises:
+            RuntimeError: Sempre.
+        """
         raise RuntimeError("API fora do ar")
 
     def disabled(session, query, **_):
+        """Simula a fonte sem chave.
+
+        Args:
+            session: Sessão do banco (ignorada).
+            query: Termos da busca (ignorados).
+            **_: Ignorados.
+
+        Raises:
+            SourceDisabled: Sempre.
+        """
         raise discovery.SourceDisabled("sem chave")
 
     monkeypatch.setattr(
@@ -446,6 +586,7 @@ def test_broken_source_does_not_stop_the_others(session, monkeypatch, pages):
 
 
 def test_link_that_is_not_http_is_ignored(session, found, pages):
+    """Link que não é http(s) é ignorado."""
     product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
     found.append(cand("javascript:alert(1)", "10", "kabum.com.br"))
     assert discovery.discover(session, product.id) == 0
@@ -453,6 +594,7 @@ def test_link_that_is_not_http_is_ignored(session, found, pages):
 
 
 def test_offer_the_user_rejected_never_comes_back(session, found, pages):
+    """Oferta que a pessoa rejeitou nunca volta."""
     product = make_product(session, title=TITLE, brand="Electrolux", model="IE60P")
     rejected = make_offer(session, product, url=KABUM, status=MatchStatus.rejected)
     found.append(cand(KABUM, "1950", "kabum.com.br"))
@@ -463,7 +605,18 @@ def test_offer_the_user_rejected_never_comes_back(session, found, pages):
 
 
 def test_unreadable_page_keeps_the_error_and_search_price(session, found, monkeypatch):
+    """Página ilegível guarda o erro e usa o preço da busca."""
+
     def fail(url, adapter):
+        """Simula a loja bloqueando a leitura.
+
+        Args:
+            url: Link (ignorado).
+            adapter: Leitor (ignorado).
+
+        Raises:
+            FetchError: Sempre.
+        """
         raise discovery.FetchError("A loja bloqueou")
 
     monkeypatch.setattr(discovery, "load_product", fail)
@@ -475,9 +628,19 @@ def test_unreadable_page_keeps_the_error_and_search_price(session, found, monkey
 
 
 def test_background_discovery_survives_errors_and_frees_the_product(session, monkeypatch):
+    """A busca em segundo plano sobrevive a erros e libera o produto."""
     product = make_product(session, title=TITLE)
 
     def boom(*a, **k):
+        """Simula a busca falhando.
+
+        Args:
+            *a: Ignorados.
+            **k: Ignorados.
+
+        Raises:
+            RuntimeError: Sempre.
+        """
         raise RuntimeError("falhou")
 
     monkeypatch.setattr(discovery, "_discover", boom)
@@ -489,10 +652,28 @@ def test_background_discovery_survives_errors_and_frees_the_product(session, mon
 
 @pytest.fixture
 def link_prices(monkeypatch):
-    """Preço do link pela busca comum do Google: {url: preço}; guarda os links buscados."""
+    """Preço do link pela busca comum do Google: {url: preço}; guarda os links buscados.
+
+    Args:
+        monkeypatch: Fixture do pytest para trocar link_price.
+
+    Returns:
+        Dicionário com "prices" ({url: preço}, que o teste preenche) e "asked" (links
+        buscados).
+    """
     state = {"prices": {}, "asked": []}
 
     def link_price(session, url, title):
+        """Registra o link e devolve o preço posto pelo teste.
+
+        Args:
+            session: Sessão do banco (ignorada).
+            url: Link da oferta.
+            title: Nome do produto (ignorado).
+
+        Returns:
+            O preço do link, ou None.
+        """
         state["asked"].append(url)
         return state["prices"].get(url)
 
@@ -503,6 +684,7 @@ def link_prices(monkeypatch):
 def test_confirmed_offer_of_a_store_that_blocks_gets_the_price_of_its_link_in_google(
     session, found, link_prices
 ):
+    """Oferta confirmada de loja que bloqueia pega o preço do link na busca do Google."""
     product = make_product(session, title=TITLE)
     offer = make_offer(session, product, slug="magalu", price=None,
                        status=MatchStatus.confirmed, url=MAGALU)  # fmt: skip
@@ -516,6 +698,7 @@ def test_confirmed_offer_of_a_store_that_blocks_gets_the_price_of_its_link_in_go
 def test_offer_already_priced_by_the_search_does_not_spend_another_search(
     session, found, link_prices
 ):
+    """Oferta que a busca do Google Shopping já atualizou não gasta outra busca pelo link."""
     product = make_product(session, title=TITLE)
     make_offer(session, product, slug="magalu", price=None, status=MatchStatus.confirmed,
                url=MAGALU)  # fmt: skip
@@ -525,6 +708,7 @@ def test_offer_already_priced_by_the_search_does_not_spend_another_search(
 
 
 def test_readable_or_automatic_offers_are_not_searched_by_link(session, found, link_prices):
+    """Oferta de loja legível ou que entrou sozinha não é buscada pelo link."""
     product = make_product(session, title=TITLE)
     make_offer(session, product, slug="kabum", price=None, status=MatchStatus.confirmed,
                url=KABUM)  # fmt: skip
@@ -534,6 +718,7 @@ def test_readable_or_automatic_offers_are_not_searched_by_link(session, found, l
 
 
 def test_link_without_price_in_google_keeps_the_offer_without_price(session, found, link_prices):
+    """Link sem preço no Google deixa a oferta sem preço e sem data de verificação."""
     product = make_product(session, title=TITLE)
     offer = make_offer(session, product, slug="magalu", price=None,
                        status=MatchStatus.confirmed, url=MAGALU)  # fmt: skip
@@ -543,9 +728,20 @@ def test_link_without_price_in_google_keeps_the_offer_without_price(session, fou
 
 
 def test_link_search_that_fails_does_not_stop_the_discovery(session, found, monkeypatch):
+    """Falha na busca pelo link (cota esgotada) não interrompe a descoberta."""
     from app.sources.serpapi_shopping import QuotaExceededError
 
     def quota_over(session, url, title):
+        """Simula a cota da SerpApi esgotada.
+
+        Args:
+            session: Sessão do banco (ignorada).
+            url: Link da oferta (ignorado).
+            title: Nome do produto (ignorado).
+
+        Raises:
+            QuotaExceededError: Sempre.
+        """
         raise QuotaExceededError("Cota da SerpApi atingida")
 
     monkeypatch.setattr(discovery, "link_price", quota_over)

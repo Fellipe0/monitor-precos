@@ -17,6 +17,13 @@ FROZEN = getattr(sys, "frozen", False)
 
 
 def _user_data_dir() -> Path:
+    """Pasta de dados do usuário no app instalado, conforme o sistema.
+
+    Returns:
+        PriceMonitor dentro de %LOCALAPPDATA% no Windows, ~/Library/Application
+        Support/PriceMonitor no Mac ou $XDG_DATA_HOME/price-monitor (padrão
+        ~/.local/share) no Linux.
+    """
     if sys.platform == "win32":
         return Path(os.environ["LOCALAPPDATA"]) / "PriceMonitor"
     if sys.platform == "darwin":
@@ -36,11 +43,45 @@ os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(DATA_DIR / "browsers") if 
 
 
 def _in_container() -> bool:
+    """Diz se o app roda dentro de um container Docker.
+
+    Usa o arquivo /.dockerenv, que o Docker cria e o .env não consegue forjar.
+
+    Returns:
+        True dentro de um container.
+    """
     # Arquivo criado pelo Docker em todo container; não dá para forjar pelo .env.
     return Path("/.dockerenv").exists()
 
 
 class Settings(BaseSettings):
+    """Configurações do app, lidas do .env e das variáveis de ambiente.
+
+    Attributes:
+        app_host: Endereço do servidor; só aceita o próprio PC.
+        app_port: Porta do servidor.
+        database_url: URL do banco SQLite.
+        data_dir: Pasta de dados (banco, logs, estado do agendador).
+        check_interval_hours: Intervalo entre as verificações de preço.
+        default_alert_threshold_pct: Quanto abaixo do valor médio (%) o preço precisa
+            ficar para alertar.
+        serpapi_key: Chave antiga do .env; a migração 0006 a leva para o banco.
+        serpapi_monthly_limit: Buscas por mês em cada chave da SerpApi.
+        ml_client_id: Client ID da API do Mercado Livre.
+        ml_client_secret: Client Secret da API do Mercado Livre.
+        ml_refresh_token: Refresh token da API do Mercado Livre.
+        ml_min_reputation_level: Reputação mínima do vendedor no ML (1 a 5); lojas
+            oficiais sempre passam.
+        mobile_app_url: Onde o app do celular está publicado.
+        mobile_relays: Relays Nostr públicos que combinam a conexão e guardam a caixa
+            postal cifrada.
+        mobile_stun_servers: Servidores STUN para descobrir o endereço público do PC.
+        request_min_delay_seconds: Intervalo mínimo entre duas leituras do mesmo site.
+        match_auto_threshold: Nota a partir da qual a oferta entra sozinha.
+        match_pending_threshold: Nota a partir da qual a oferta espera aprovação.
+        debug: Liga o log detalhado e a rota de teste de notificação.
+    """
+
     model_config = SettingsConfigDict(env_file=ENV_FILE, env_file_encoding="utf-8", extra="ignore")
 
     app_host: str = "127.0.0.1"
@@ -81,6 +122,20 @@ class Settings(BaseSettings):
     @field_validator("app_host")
     @classmethod
     def _local_only(cls, value: str) -> str:
+        """Recusa APP_HOST que exponha o app na rede.
+
+        No container o uvicorn precisa ouvir em 0.0.0.0; o docker-compose publica a porta
+        só em 127.0.0.1 do host, então continua inacessível pela rede.
+
+        Args:
+            value: Valor de APP_HOST.
+
+        Returns:
+            O próprio valor, se for permitido.
+
+        Raises:
+            ValueError: O endereço aceitaria conexões de fora do PC.
+        """
         if value in LOCAL_HOSTS:
             return value
         # No container o uvicorn precisa ouvir em 0.0.0.0; o docker-compose publica a porta
@@ -99,7 +154,10 @@ _logging_ready = False
 
 
 def setup_logging() -> None:
-    """Log em <data_dir>/logs/app.log (rotativo) e no console, quando houver console."""
+    """Liga o log em <data_dir>/logs/app.log (rotativo) e no console, se houver.
+
+    Chamar de novo não duplica os handlers.
+    """
     global _logging_ready
     if _logging_ready:
         return

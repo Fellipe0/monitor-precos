@@ -1,5 +1,8 @@
-"""Outro PC usando o PC principal, de ponta a ponta: o principal (Sync) e o outro PC (Link)
-conversam por um relay Nostr de mentira em 127.0.0.1 e pela conexão direta (WebRTC)."""
+"""Outro PC usando o PC principal, de ponta a ponta.
+
+O principal (Sync) e o outro PC (Link) conversam por um relay Nostr de mentira em
+127.0.0.1 e pela conexão direta (WebRTC).
+"""
 
 import asyncio
 import contextlib
@@ -21,7 +24,15 @@ from helpers import make_offer, make_product
 
 @pytest.fixture
 def engine(tmp_path, monkeypatch):
-    # Duas threads (a do Sync e a do teste) no mesmo banco: arquivo em WAL, como no app.
+    """Banco em arquivo (WAL), como no app: a thread do Sync e a do teste usam o mesmo.
+
+    Args:
+        tmp_path: Pasta temporária do teste.
+        monkeypatch: Fixture do pytest para trocar o engine do app.
+
+    Yields:
+        O engine do banco em arquivo.
+    """
     file_engine = db.make_engine(f"sqlite:///{tmp_path / 'main.db'}")
     SQLModel.metadata.create_all(file_engine)
     monkeypatch.setattr(db, "engine", file_engine)
@@ -31,6 +42,11 @@ def engine(tmp_path, monkeypatch):
 
 @pytest.fixture
 def relay():
+    """Relay Nostr de mentira em 127.0.0.1.
+
+    Yields:
+        O relay, fechado no fim do teste.
+    """
     fake = FakeRelay()
     yield fake
     fake.close()
@@ -38,7 +54,16 @@ def relay():
 
 @pytest.fixture
 def main_pc(engine, relay, monkeypatch):
-    """O PC principal, servindo o app de verdade (sem rede: direto no ASGI)."""
+    """O PC principal, servindo o app de verdade (sem rede: direto no ASGI).
+
+    Args:
+        engine: Banco em arquivo.
+        relay: Relay de mentira.
+        monkeypatch: Fixture do pytest para trocar as configurações.
+
+    Yields:
+        A sincronização do principal, ligada.
+    """
     from app.main import app
 
     monkeypatch.setattr(settings, "mobile_relays", [relay.url])
@@ -52,18 +77,38 @@ def main_pc(engine, relay, monkeypatch):
 
 @pytest.fixture
 def other_pc(tmp_path):
+    """O outro PC, com a ligação salva numa pasta própria.
+
+    Args:
+        tmp_path: Pasta temporária do teste.
+
+    Yields:
+        A ligação do outro PC, parada no fim do teste.
+    """
     connection = link.Link(config_file=tmp_path / "outro-pc" / "pc_principal.json")
     yield connection
     connection.stop()
 
 
 def _code() -> str:
+    """Cria um código de conexão no principal.
+
+    Returns:
+        O código (PM1-...).
+    """
     with db.new_session() as s:
         device, _ = devices.start_pairing(s)
         return devices.connection_code(s, device)
 
 
 def _connect(main_pc, other_pc, name="Notebook da sala") -> None:
+    """Liga o outro PC ao principal e espera a conexão direta abrir.
+
+    Args:
+        main_pc: Sincronização do principal.
+        other_pc: Ligação do outro PC.
+        name: Nome do outro PC.
+    """
     code = _code()
     main_pc.refresh()
     wait_for(lambda: main_pc.subscribed_to_hellos() >= 1)
@@ -72,10 +117,21 @@ def _connect(main_pc, other_pc, name="Notebook da sala") -> None:
 
 
 def _get(other_pc, path: str, **kwargs) -> tunnel.Reply:
+    """Pede uma página ao principal pelo outro PC.
+
+    Args:
+        other_pc: Ligação do outro PC.
+        path: Caminho da página.
+        **kwargs: Argumentos a mais para Link.fetch.
+
+    Returns:
+        A resposta do principal.
+    """
     return asyncio.run(other_pc.fetch("GET", path, **kwargs))
 
 
 def test_other_pc_with_the_code_opens_the_main_pc_list(session, main_pc, other_pc):
+    """Outro PC com o código abre a lista do principal e aparece como computador."""
     make_offer(session, make_product(session, title="Cooktop Dako"), "kabum", price="1899.90")
 
     _connect(main_pc, other_pc)
@@ -89,6 +145,7 @@ def test_other_pc_with_the_code_opens_the_main_pc_list(session, main_pc, other_p
 
 
 def test_other_pc_changes_things_on_the_main_pc(session, main_pc, other_pc):
+    """Formulário enviado pelo outro PC muda os dados do principal."""
     product = make_product(session, title="Lava-louças")
     _connect(main_pc, other_pc)
 
@@ -109,6 +166,7 @@ def test_other_pc_changes_things_on_the_main_pc(session, main_pc, other_pc):
 def test_other_pc_keeps_its_connection_after_closing_and_opening(
     session, main_pc, other_pc, tmp_path
 ):
+    """Fechar e abrir o app do outro PC mantém a ligação com o principal."""
     make_product(session, title="Air fryer")
     _connect(main_pc, other_pc)
     other_pc.stop()
@@ -125,10 +183,16 @@ def test_other_pc_keeps_its_connection_after_closing_and_opening(
 
 
 def test_big_page_arrives_whole(engine, relay, other_pc, monkeypatch):
+    """Página grande, quebrada em pedaços, chega inteira."""
     big = FastAPI()
 
     @big.get("/grande")
     def grande():
+        """Página bem maior que um pedaço do canal.
+
+        Returns:
+            O texto da página.
+        """
         return PlainTextResponse("preço " * 40_000)
 
     monkeypatch.setattr(settings, "mobile_relays", [relay.url])
@@ -146,10 +210,19 @@ def test_big_page_arrives_whole(engine, relay, other_pc, monkeypatch):
 
 
 def test_main_pc_forwards_the_request_as_its_own_page(engine, relay, other_pc, monkeypatch):
+    """O principal atende o pedido como se fosse da própria janela, dizendo quem pediu."""
     echo = FastAPI()
 
     @echo.post("/eco")
     async def eco(request: Request):
+        """Devolve os cabeçalhos e o corpo que chegaram.
+
+        Args:
+            request: Requisição recebida pelo principal.
+
+        Returns:
+            Os cabeçalhos que interessam e o corpo.
+        """
         return {
             "host": request.headers.get("host"),
             "origin": request.headers.get("origin"),
@@ -195,10 +268,19 @@ def test_main_pc_forwards_the_request_as_its_own_page(engine, relay, other_pc, m
 
 
 def test_main_pc_ignores_a_host_that_is_not_this_computer(engine, relay, other_pc, monkeypatch):
+    """O principal troca um Host que não é 127.0.0.1 pelo dele."""
     echo = FastAPI()
 
     @echo.get("/host")
     async def host(request: Request):
+        """Devolve o Host que chegou.
+
+        Args:
+            request: Requisição recebida pelo principal.
+
+        Returns:
+            O Host.
+        """
         return {"host": request.headers.get("host")}
 
     monkeypatch.setattr(settings, "mobile_relays", [relay.url])
@@ -216,6 +298,7 @@ def test_main_pc_ignores_a_host_that_is_not_this_computer(engine, relay, other_p
 
 
 def test_main_pc_update_and_debug_are_not_for_other_pcs(session, main_pc, other_pc):
+    """Atualização e testes de notificação do principal dão 403 para outro PC."""
     _connect(main_pc, other_pc)
 
     update = asyncio.run(other_pc.fetch("POST", "/update"))
@@ -226,6 +309,7 @@ def test_main_pc_update_and_debug_are_not_for_other_pcs(session, main_pc, other_
 
 
 def test_main_pc_does_not_show_its_own_update_notice_to_other_pcs(session, main_pc, other_pc):
+    """O aviso de atualização do principal não aparece para outro PC."""
     from app.services import updater
 
     updater.state.available = updater.Release("9.9.9", "https://exemplo/", None, None, None)
@@ -237,6 +321,7 @@ def test_main_pc_does_not_show_its_own_update_notice_to_other_pcs(session, main_
 
 
 def test_removed_pc_loses_access_right_away(session, main_pc, other_pc):
+    """PC removido pelo principal perde o acesso na hora."""
     _connect(main_pc, other_pc)
     assert _get(other_pc, "/").status == 200
 
@@ -250,6 +335,7 @@ def test_removed_pc_loses_access_right_away(session, main_pc, other_pc):
 
 
 def test_wrong_code_is_refused_before_anything_happens(other_pc):
+    """Código errado é recusado antes de salvar qualquer coisa."""
     for code in ("", "abc", "PM1-xxxx", "https://exemplo.com/#p=@@@"):
         with pytest.raises(link.InvalidCode):
             other_pc.connect(code, "Notebook")
@@ -257,6 +343,7 @@ def test_wrong_code_is_refused_before_anything_happens(other_pc):
 
 
 def test_link_of_the_phone_qr_code_also_works_as_code(session, main_pc, other_pc):
+    """O link do QR code do celular também serve como código para outro PC."""
     with db.new_session() as s:
         _, url = devices.start_pairing(s)
     main_pc.refresh()
@@ -268,6 +355,7 @@ def test_link_of_the_phone_qr_code_also_works_as_code(session, main_pc, other_pc
 
 
 def test_main_pc_off_gives_up_with_unavailable(engine, relay, other_pc, monkeypatch):
+    """Com o principal desligado, o pedido desiste com Unavailable e fica offline."""
     monkeypatch.setattr(settings, "mobile_relays", [relay.url])
     code = _code()  # código válido, mas o principal nunca liga
     other_pc.connect(code, "Notebook")
@@ -278,6 +366,7 @@ def test_main_pc_off_gives_up_with_unavailable(engine, relay, other_pc, monkeypa
 
 
 def test_disconnect_forgets_the_main_pc(session, main_pc, other_pc):
+    """Desconectar esquece o principal e apaga a ligação salva."""
     _connect(main_pc, other_pc)
 
     other_pc.disconnect()
@@ -305,12 +394,28 @@ def test_phone_cannot_open_main_pc_pages(session, main_pc, relay):
 
 
 def devices_named(name):
+    """Celulares pareados com esse nome.
+
+    Args:
+        name: Nome do celular.
+
+    Returns:
+        Os celulares com o nome.
+    """
     with db.new_session() as s:
         return [d for d in devices.phones(s) if d.name == name]
 
 
 async def _direct_http(phone, _direct):
-    """O pedido de página vai como o outro PC manda; a resposta volta em pedaços "chunk"."""
+    """O pedido de página vai como o outro PC manda; a resposta volta em pedaços "chunk".
+
+    Args:
+        phone: Celular de mentira que pede a página.
+        _direct: Helper de test_mobile_sync (não usado aqui).
+
+    Returns:
+        A resposta do principal.
+    """
     from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
 
     pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))
@@ -320,11 +425,17 @@ async def _direct_http(phone, _direct):
 
     @channel.on("open")
     def _open():
+        """Manda o pedido de página assim que o canal abre."""
         for frame in tunnel.frames("http", 1, tunnel.request_payload("GET", "/", {}, b"")):
             channel.send(frame)
 
     @channel.on("message")
     def _message(raw):
+        """Junta os pedaços; com todos, entrega a resposta.
+
+        Args:
+            raw: Pedaço recebido.
+        """
         got = joiner.add(raw)
         if got and not done.done():
             done.set_result(got[1])
@@ -343,6 +454,7 @@ async def _direct_http(phone, _direct):
 
 
 def test_phones_get_the_mailbox_and_computers_do_not(session, main_pc, relay, other_pc):
+    """A lista cifrada nos relays vai para os celulares, não para os computadores."""
     _connect(main_pc, other_pc)
     with db.new_session() as s:
         secret = devices.secret_of(devices.computers(s)[0])
@@ -355,6 +467,7 @@ def test_phones_get_the_mailbox_and_computers_do_not(session, main_pc, relay, ot
 
 
 def test_frames_join_back_in_any_order():
+    """Os pedaços se juntam de novo em qualquer ordem."""
     payload = {"status": 200, "body": "x" * 50_000}
     frames = tunnel.frames("res", 7, payload)
     joiner = tunnel.Joiner()
@@ -367,6 +480,7 @@ def test_frames_join_back_in_any_order():
 
 
 def test_joiner_ignores_garbage_and_other_messages():
+    """O Joiner ignora lixo, outras mensagens e pedaços fora do lugar."""
     joiner = tunnel.Joiner()
 
     assert joiner.add("não é json") is None
@@ -375,6 +489,7 @@ def test_joiner_ignores_garbage_and_other_messages():
 
 
 def test_request_and_reply_keep_binary_bodies():
+    """Pedido e resposta mantêm corpos binários e só os cabeçalhos permitidos."""
     raw = bytes(range(256))
     req = tunnel.request_payload("POST", "/x?a=1", {"Content-Type": "a/b"}, raw)
     reply = tunnel.Reply.from_payload(
@@ -389,6 +504,7 @@ def test_request_and_reply_keep_binary_bodies():
 
 
 def test_main_pc_turned_on_later_is_found_alone(session, engine, relay, other_pc, monkeypatch):
+    """Principal ligado depois é achado sozinho pelo outro PC."""
     from app.main import app
 
     monkeypatch.setattr(link, "ANSWER_SECONDS", 0.5)
@@ -410,6 +526,7 @@ def test_main_pc_turned_on_later_is_found_alone(session, engine, relay, other_pc
 
 
 def test_main_pc_restarted_the_other_pc_reconnects(session, main_pc, other_pc, monkeypatch):
+    """Principal reiniciado: o outro PC se reconecta sozinho."""
     from app.main import app
 
     monkeypatch.setattr(link, "ANSWER_SECONDS", 0.5)
