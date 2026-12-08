@@ -684,6 +684,15 @@ def delete_product(request: Request, product_id: int, session: Session = Depends
     return _redirect(request, "/trash?msg=deleted")
 
 
+@router.get("/update")
+def update_notice(request: Request):
+    """Aviso de versão nova para a página aberta: 204 (nada muda) enquanto não houver."""
+    release = updater.available()
+    if release is None:
+        return Response(status_code=204)
+    return templates.TemplateResponse(request, "partials/update.html")
+
+
 @router.post("/update")
 def update(request: Request):
     """Botão "Atualizar agora": baixa o instalador e fecha o app, que volta atualizado."""

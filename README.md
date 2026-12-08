@@ -303,8 +303,8 @@ O `.dmg` entra na release quando o job do Mac termina. Se o GitHub ficar sem má
 cancelar o job, abra a execução em **Actions** e use **Re-run failed jobs**. Para só testar, sem publicar: **Actions > Release > Run workflow** (os instaladores ficam nos
 artefatos da execução).
 
-Com a release publicada, o app instalado avisa da versão nova em até 12 horas (ou na próxima vez
-que abrir). No Windows, **Atualizar agora** baixa o instalador, fecha o app, instala por cima e
+Com a release publicada, o app instalado avisa da versão nova em até meia hora, sem precisar
+reabrir. No Windows, **Atualizar agora** baixa o instalador, fecha o app, instala por cima e
 abre de novo, com os produtos, o histórico e as chaves no lugar. No Debian e no Mac o aviso
 leva à página da release.
 

@@ -357,7 +357,7 @@ o app aberto (sobe e para com o servidor).
   páginas roda sozinha a cada `CHECK_INTERVAL_HOURS`.
 - Links são guardados sem rastreio (`canonical_url`: sem querystring; Amazon vira `/dp/ASIN`),
   para o mesmo produto não entrar duas vezes.
-- No app instalado, `update_check` procura versão nova ao abrir e a cada 12 horas.
+- No app instalado, `update_check` procura versão nova ao abrir e a cada 30 minutos.
 - Recuperação: ao abrir o app, se a última verificação tem mais de `CHECK_INTERVAL_HOURS`, roda
   `check_all` em 1 minuto; se a última redescoberta tem mais de 7 dias, roda em 5 minutos. Na
   primeira subida a semana só começa a contar (o cadastro já buscou ofertas).

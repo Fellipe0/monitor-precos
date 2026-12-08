@@ -1,7 +1,7 @@
 """Atualização pelo próprio app, a partir das releases do GitHub.
 
 Cada tag vX.Y.Z vira uma release com os instaladores (.github/workflows/release.yml). O app
-instalado consulta a última release ao abrir e a cada 12 horas (app/scheduler.py); se ela for
+instalado consulta a última release ao abrir e a cada 30 minutos (app/scheduler.py); se ela for
 mais nova que a versão em uso, a tela mostra o aviso.
 
 No Windows o botão "Atualizar agora" baixa o setup.exe da release, confere o arquivo com o

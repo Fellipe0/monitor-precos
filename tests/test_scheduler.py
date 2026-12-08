@@ -60,7 +60,7 @@ def test_start_registers_recurring_jobs_and_shutdown(monkeypatch):
     scheduler.shutdown()  # parado: não faz nada
 
 
-def test_installed_app_looks_for_new_version_on_start_and_twice_a_day(monkeypatch):
+def test_installed_app_looks_for_new_version_on_start_and_every_half_hour(monkeypatch):
     test_scheduler = BackgroundScheduler()
     monkeypatch.setattr(scheduler, "scheduler", test_scheduler)
     scheduler.start()  # código-fonte: atualiza com git pull, não consulta o GitHub
@@ -77,7 +77,7 @@ def test_installed_app_looks_for_new_version_on_start_and_twice_a_day(monkeypatc
     try:
         job = test_scheduler.get_job("update_check")
         assert job.func is scheduler.updater.check
-        assert job.trigger.interval.total_seconds() == 12 * 3600
+        assert job.trigger.interval.total_seconds() == 30 * 60  # versão nova sem reabrir o app
         assert job.next_run_time is not None  # já ao abrir o app
     finally:
         test_scheduler.remove_all_jobs()
