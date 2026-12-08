@@ -1,7 +1,15 @@
+import pytest
+
 from app.services import preview as preview_module
 from app.services.preview import preview
 from app.sources.fetcher import FetchResult
 from helpers import FIXTURES
+
+
+@pytest.fixture(autouse=True)
+def _no_redirect(monkeypatch):
+    """Sem rede: o encurtador "não redireciona" (o endereço final é o próprio link)."""
+    monkeypatch.setattr(preview_module.fetcher, "resolve", lambda url: url)
 
 
 def test_short_link_uses_reader_of_destination_store(session, monkeypatch):
@@ -115,3 +123,40 @@ def test_store_that_blocks_and_link_without_name_asks_for_the_name(session, monk
     monkeypatch.setattr(preview_module, "load_product", None)
     result = preview(session, "https://www.mercadolivre.com.br/p/MLB70126958")
     assert result.needs_title and result.price_from_search
+
+
+def test_any_short_link_to_a_store_that_blocks_reading_uses_the_final_link(session, monkeypatch):
+    """bit.ly, amzn.to, tinyurl…: segue o redirecionamento e decide pela loja de destino,
+    sem abrir a página dela."""
+
+    def no_fetch(url):
+        raise AssertionError("a página da Magalu não deve ser aberta")
+
+    monkeypatch.setattr(preview_module.fetcher, "resolve", lambda url: MAGALU_LINK)
+    monkeypatch.setattr(preview_module.fetcher, "fetch", no_fetch)
+    result = preview(session, "https://bit.ly/3xYzAbc")
+    assert result.store.slug == "magalu" and result.price_from_search
+    assert result.data.title == "Cooktop de inducao 5 bocas dako select painel touch"
+    assert result.data.url.startswith("https://www.magazineluiza.com.br/")
+
+
+def test_short_link_to_a_readable_store_reads_the_final_page(session, monkeypatch):
+    amazon = (FIXTURES / "html" / "real" / "amazon.com.br__1.html").read_text(encoding="utf-8")
+    final = "https://www.amazon.com.br/dp/B082FQD17H"
+    opened = []
+
+    def fetch(url):
+        opened.append(url)
+        return FetchResult(amazon, url, 200, False)
+
+    monkeypatch.setattr(preview_module.fetcher, "resolve", lambda url: final)
+    monkeypatch.setattr(preview_module.fetcher, "fetch", fetch)
+    result = preview(session, "https://amzn.to/4abcdef")
+    assert opened == [final] and result.store.slug == "amazon"
+
+
+def test_short_link_that_redirects_to_the_login_wall_skips_the_page(session, monkeypatch):
+    monkeypatch.setattr(preview_module.fetcher, "resolve", lambda url: ML_WALL)
+    monkeypatch.setattr(preview_module.fetcher, "fetch", None)
+    result = preview(session, "https://meli.la/2NqusLd")
+    assert result.data.url == "https://www.mercadolivre.com.br/p/MLB70126958"

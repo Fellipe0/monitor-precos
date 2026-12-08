@@ -202,6 +202,29 @@ def install_browser() -> None:
         log.info("Chromium pronto")
 
 
+def resolve(url: str, transport: httpx.BaseTransport | None = None) -> str:
+    """Endereço final de um link curto (bit.ly, amzn.to, meli.la…), sem ler a página.
+
+    Segue os redirecionamentos HTTP mesmo que a loja no fim responda 403: o que importa é
+    para onde o link vai. Encurtador fora do ar devolve o próprio link (a leitura normal tenta).
+    """
+    validate_url(url)
+    _wait_turn(url)
+    try:
+        with httpx.Client(
+            headers=HEADERS,
+            timeout=15,
+            follow_redirects=True,
+            event_hooks={"request": [_check_request]},
+            transport=transport,
+        ) as client:
+            with client.stream("GET", url) as response:
+                return str(response.url)
+    except httpx.HTTPError as exc:
+        log.info("Não deu para seguir o link curto %s (%s)", url, exc)
+        return url
+
+
 def fetch(url: str) -> FetchResult:
     validate_url(url)
     _wait_turn(url)
