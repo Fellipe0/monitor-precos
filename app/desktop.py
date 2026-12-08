@@ -109,12 +109,35 @@ def _message(text: str, error: bool = False) -> None:
     ctypes.windll.user32.MessageBoxW(None, text, "Price Monitor", 0x10 if error else 0x40)
 
 
+SERVER_FLAGS = ("--servidor", "--server")
+
+
+def _console() -> None:  # pragma: no cover - só no Windows, com o app instalado
+    """O app instalado no Windows não tem console: o modo servidor abre um para mostrar o
+    código e o QR code."""
+    if sys.platform != "win32" or not FROZEN:
+        return
+    import ctypes
+
+    kernel32 = ctypes.windll.kernel32
+    if not kernel32.AttachConsole(-1):  # aberto de um terminal: usa ele
+        kernel32.AllocConsole()
+    kernel32.SetConsoleOutputCP(65001)  # UTF-8: os blocos do QR code
+    sys.stdout = open("CONOUT$", "w", encoding="utf-8", buffering=1)  # noqa: SIM115
+    sys.stderr = sys.stdout
+
+
 def main() -> None:
     """Abre o app: prepara o banco, sobe o monitor e mostra a janela.
 
     Bloqueia até a janela fechar; aí para o monitor e roda o instalador da atualização,
     se houver um pendente.
     """
+    if any(flag in SERVER_FLAGS for flag in sys.argv[1:]):
+        _console()
+        from app import server as server_mode  # `server` aqui é o app web (app.main)
+
+        sys.exit(server_mode.main())
     setup_logging()
     if not first_instance():
         _message("O Price Monitor já está aberto.")

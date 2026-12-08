@@ -156,3 +156,21 @@ def test_same_link_twice_does_not_duplicate(session, monkeypatch):
     assert again.ok and again.product_id == first.product_id
     assert again.already
     assert len(session.exec(select(Product)).all()) == 1
+
+
+def test_product_from_a_readable_page_makes_a_store_found_by_search_readable(session):
+    from app.sources import ensure_store
+
+    url = "https://www.leroymerlin.com.br/cooktop-dako-select_1572266843"
+    leroy = ensure_store(session, url, "Leroy Merlin")
+    data = ProductData(title="Cooktop Dako Select", url=url, store_domain="leroymerlin.com.br",
+                       price_cash=Decimal("2499.00"))  # fmt: skip
+    adding.create(session, data, price_from_search=False)
+    assert leroy.adapter == "generic_jsonld"
+
+
+def test_product_from_a_store_that_blocks_keeps_the_price_from_search(session):
+    url = "https://www.magazineluiza.com.br/cooktop-dako-select/p/dk40ahc5j6/"
+    data = ProductData(title="Cooktop Dako Select", url=url, store_domain="magazineluiza.com.br")
+    adding.create(session, data, price_from_search=True)
+    assert store(session, "magalu").adapter == "google_shopping"

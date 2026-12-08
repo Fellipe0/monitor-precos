@@ -122,6 +122,13 @@ async function main() {
   // 3b. Adicionar produto pelo celular: o PC lê o link, salva e a lista do celular já traz.
   await phone.getByRole("link", { name: "+ Adicionar produto" }).click();
   await phone.locator("#add-url").fill("https://www.kabum.com.br/produto/999/air-fryer-e2e");
+  // A lista nova ou o sinal de vida do PC podem chegar enquanto a pessoa digita: a tela
+  // redesenha, mas o link digitado continua lá.
+  await phone.evaluate(() => dispatchEvent(new Event("online")));
+  check(
+    (await phone.locator("#add-url").inputValue()) === "https://www.kabum.com.br/produto/999/air-fryer-e2e",
+    "link digitado continua na tela quando chega novidade do PC",
+  );
   await phone.getByRole("button", { name: "Adicionar" }).click();
   const added = await phone.locator(".notice").waitFor({ timeout: 30000 }).then(() => true, () => false);
   check(added && /Air fryer 5 litros.*entrou na lista/.test(await phone.locator(".notice").innerText()),

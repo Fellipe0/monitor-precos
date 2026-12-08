@@ -27,7 +27,7 @@ from sqlmodel import Session, col, delete, select
 from app.config import settings
 from app.models import ApiUsage, SerpApiKey, Store, utcnow
 from app.money import CENTS, parse_price
-from app.sources import domain_matches, domain_of, site_domain
+from app.sources import canonical_url, domain_matches, domain_of, site_domain
 from app.sources.base import Candidate, SourceDisabled
 
 log = logging.getLogger(__name__)
@@ -567,3 +567,30 @@ def search(session: Session, query: str, choose=None) -> list[Candidate]:
             )
     sync_usage(session)
     return list(found.values()) + listed
+
+
+def _snippet_price(result: dict) -> Decimal | None:
+    """Preço que o Google mostra embaixo do resultado (dados de produto da própria página)."""
+    for where in ("top", "bottom"):
+        part = (result.get("rich_snippet") or {}).get(where) or {}
+        price = parse_price((part.get("detected_extensions") or {}).get("price"))
+        if price:
+            return price.quantize(CENTS)
+        for text in part.get("extensions") or []:
+            if "R$" in str(text) and (price := parse_price(text)):
+                return price.quantize(CENTS)
+    return None
+
+
+def link_price(session: Session, url: str, title: str) -> Decimal | None:
+    """Preço de uma página de loja que o app não abre, pelo resultado dela na busca comum do
+    Google ("nome site:loja"): gasta 1 busca. None se o Google não mostra a página com preço."""
+    if not enabled(session):
+        return None
+    query = f"{title} site:{site_domain(url)}"
+    data = _call(session, {"engine": "google", "q": query, "gl": "br", "hl": "pt-br"})
+    wanted = canonical_url(url)
+    for result in data.get("organic_results") or []:
+        if canonical_url(result.get("link") or "") == wanted:
+            return _snippet_price(result)
+    return None

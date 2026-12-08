@@ -648,3 +648,74 @@ def test_background_discovery_survives_errors_and_frees_the_product(session, mon
     discovery.run_reserved(product.id)  # não propaga o erro
     assert discovery.reserve(product.id)  # liberado para a próxima busca
     discovery.run_reserved(product.id)
+
+
+@pytest.fixture
+def link_prices(monkeypatch):
+    """Preço do link pela busca comum do Google: {url: preço}; guarda os links buscados."""
+    state = {"prices": {}, "asked": []}
+
+    def link_price(session, url, title):
+        state["asked"].append(url)
+        return state["prices"].get(url)
+
+    monkeypatch.setattr(discovery, "link_price", link_price)
+    return state
+
+
+def test_confirmed_offer_of_a_store_that_blocks_gets_the_price_of_its_link_in_google(
+    session, found, link_prices
+):
+    product = make_product(session, title=TITLE)
+    offer = make_offer(session, product, slug="magalu", price=None,
+                       status=MatchStatus.confirmed, url=MAGALU)  # fmt: skip
+    link_prices["prices"][MAGALU] = Decimal("2499.00")
+    discovery.discover(session, product.id)
+    session.refresh(offer)
+    assert offer.last_price == Decimal("2499.00") and offer.price_source == "google"
+    assert link_prices["asked"] == [MAGALU]
+
+
+def test_offer_already_priced_by_the_search_does_not_spend_another_search(
+    session, found, link_prices
+):
+    product = make_product(session, title=TITLE)
+    make_offer(session, product, slug="magalu", price=None, status=MatchStatus.confirmed,
+               url=MAGALU)  # fmt: skip
+    found.append(cand(MAGALU, "2399.00", "magazineluiza.com.br"))
+    discovery.discover(session, product.id)
+    assert link_prices["asked"] == []
+
+
+def test_readable_or_automatic_offers_are_not_searched_by_link(session, found, link_prices):
+    product = make_product(session, title=TITLE)
+    make_offer(session, product, slug="kabum", price=None, status=MatchStatus.confirmed,
+               url=KABUM)  # fmt: skip
+    make_offer(session, product, slug="magalu", price=None, url=MAGALU)  # automática
+    discovery.discover(session, product.id)
+    assert link_prices["asked"] == []
+
+
+def test_link_without_price_in_google_keeps_the_offer_without_price(session, found, link_prices):
+    product = make_product(session, title=TITLE)
+    offer = make_offer(session, product, slug="magalu", price=None,
+                       status=MatchStatus.confirmed, url=MAGALU)  # fmt: skip
+    discovery.discover(session, product.id)
+    session.refresh(offer)
+    assert offer.last_price is None and offer.last_checked_at is None
+
+
+def test_link_search_that_fails_does_not_stop_the_discovery(session, found, monkeypatch):
+    from app.sources.serpapi_shopping import QuotaExceededError
+
+    def quota_over(session, url, title):
+        raise QuotaExceededError("Cota da SerpApi atingida")
+
+    monkeypatch.setattr(discovery, "link_price", quota_over)
+    product = make_product(session, title=TITLE)
+    offer = make_offer(session, product, slug="magalu", price=None,
+                       status=MatchStatus.confirmed, url=MAGALU)  # fmt: skip
+    found.append(cand(KABUM, "1950", "kabum.com.br"))
+    assert discovery.discover(session, product.id) == 1
+    session.refresh(offer)
+    assert offer.last_price is None

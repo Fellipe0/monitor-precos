@@ -1,6 +1,6 @@
 [project]
 name = "price-monitor"
-version = "0.3.2"
+version = "0.4.1"
 description = "Monitor de preÃ§os local para uso pessoal"
 readme = "README.md"
 license = "GPL-3.0-only"
@@ -31,6 +31,7 @@ dependencies = [
 
 [project.scripts]
 price-monitor = "app.main:run"
+price-monitor-server = "app.server:run"
 
 [dependency-groups]
 dev = ["pytest>=8", "pytest-cov>=7.1", "ruff>=0.6"]

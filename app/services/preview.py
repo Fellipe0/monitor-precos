@@ -1,9 +1,11 @@
 """Link colado pelo usuário → dados do produto para confirmar antes de salvar."""
 
+import logging
 from dataclasses import dataclass
 
 from sqlmodel import Session
 
+from app.db import STORES
 from app.models import Store
 from app.sources import (
     canonical_url,
@@ -17,6 +19,12 @@ from app.sources import (
     unwrap_login_wall,
 )
 from app.sources.base import ProductData
+
+log = logging.getLogger(__name__)
+
+FOUND_BY_SEARCH = "google_shopping"
+# Lojas que o app já sabe que bloqueiam (Magalu, Casas Bahia): nem tenta abrir.
+SEEDED = {slug for slug, _name, _domain, adapter in STORES if adapter == FOUND_BY_SEARCH}
 
 
 @dataclass
@@ -56,6 +64,15 @@ def _from_link(url: str, store: Store | None, title: str | None) -> PreviewResul
     return PreviewResult(data=data, store=store, price_from_search=True, needs_title=not title)
 
 
+def _try_reading(url: str) -> ProductData | None:
+    try:
+        data = load_product(url, "generic_jsonld")
+    except Exception as exc:  # bloqueou, não abriu ou página fora do padrão: fica a busca
+        log.info("Página de loja achada pela busca não abriu (%s): %s", url, exc)
+        return None
+    return data if data.price_cash is not None else None
+
+
 def preview(session: Session, url: str, follow: bool = True) -> PreviewResult:
     """Lê o link colado e devolve os dados do produto para confirmar.
 
@@ -81,6 +98,12 @@ def preview(session: Session, url: str, follow: bool = True) -> PreviewResult:
         final = unwrap_login_wall(fetcher.resolve(url))
         if final != url:
             return preview(session, final, follow=False)
+    if store is not None and store.adapter == FOUND_BY_SEARCH and store.slug not in SEEDED:
+        # Loja que entrou pela busca: o app nunca tentou abrir a página dela. O link colado é
+        # a chance de tentar; se abrir com preço, a loja passa a ser lida ao salvar.
+        data = _try_reading(url)
+        if data is not None:
+            return PreviewResult(data=data, store=store)
     if store is not None and not page_readable(store.adapter):
         return _from_link(url, store, title_from_url(url))
     try:

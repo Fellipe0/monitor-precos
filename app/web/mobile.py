@@ -45,7 +45,7 @@ def mobile_page(request: Request, session: Session = Depends(get_session)):
         "mobile.html",
         {
             "app_url": settings.mobile_app_url,
-            "phones": devices.paired(session),
+            "phones": devices.phones(session),
         },
     )
 
@@ -64,7 +64,11 @@ def devices_page(request: Request, session: Session = Depends(get_session)):
     return templates.TemplateResponse(
         request,
         "devices.html",
-        {"phones": devices.paired(session), "sync": sync.service.status()},
+        {
+            "phones": devices.phones(session),
+            "computers": devices.computers(session),
+            "sync": sync.service.status(),
+        },
     )
 
 
@@ -84,8 +88,11 @@ def start_pairing(request: Request, session: Session = Depends(get_session)):
     device, url = devices.start_pairing(session)
     sync.service.start()
     sync.service.refresh()
+    code = devices.connection_code(session, device)
     return templates.TemplateResponse(
-        request, "partials/mobile_pairing.html", {"device": device, "url": url, "state": "waiting"}
+        request,
+        "partials/mobile_pairing.html",
+        {"device": device, "url": url, "code": code, "state": "waiting"},
     )
 
 
@@ -116,7 +123,12 @@ def pairing_status(request: Request, device_id: int, session: Session = Depends(
     return templates.TemplateResponse(
         request,
         "partials/mobile_pairing.html",
-        {"device": device, "url": devices.pairing_url(session, device), "state": "waiting"},
+        {
+            "device": device,
+            "url": devices.pairing_url(session, device),
+            "code": devices.connection_code(session, device),
+            "state": "waiting",
+        },
     )
 
 

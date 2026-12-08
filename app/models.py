@@ -371,7 +371,10 @@ class MobileIdentity(SQLModel, table=True):
 
 
 class MobileDevice(SQLModel, table=True):
-    """Celular pareado pelo QR code (ou um QR code ainda esperando leitura).
+    """Aparelho pareado pelo QR code ou pelo código de conexão.
+
+    Também guarda um código ainda esperando leitura (pubkey vazia). Celular só vê a
+    lista e adiciona; outro PC usa o app inteiro.
 
     `secret` é a chave do aparelho (AES-256, base64url) que vai no QR code: cifra tudo o
     que o PC e esse celular trocam. Remover o aparelho apaga a chave, e o PC para de falar
@@ -379,7 +382,8 @@ class MobileDevice(SQLModel, table=True):
 
     Attributes:
         id: Chave primária.
-        name: Nome do celular.
+        name: Nome do aparelho.
+        kind: "phone" (o app do celular) ou "pc" (outro PC usando este).
         secret: Chave do aparelho.
         pubkey: Chave pública Nostr do celular; vazia enquanto espera a leitura.
         push_subscription: JSON do PushSubscription do navegador.
@@ -393,6 +397,7 @@ class MobileDevice(SQLModel, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     name: str = "Celular"
+    kind: str = "phone"  # "phone" (o app do celular) ou "pc" (outro PC usando este)
     secret: str = Field(unique=True)
     pubkey: str | None = Field(default=None, index=True)
     push_subscription: str | None = None  # JSON do PushSubscription do navegador

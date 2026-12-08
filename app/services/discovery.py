@@ -41,6 +41,7 @@ from app.sources import (
 )
 from app.sources.base import Candidate, SourceDisabled
 from app.sources.fetcher import FetchError
+from app.sources.serpapi_shopping import link_price
 
 log = logging.getLogger(__name__)
 
@@ -542,6 +543,33 @@ def _refresh_listed(session: Session, product: Product, variants: list, listed, 
             offers.remove(same[0])
 
 
+def _price_links(session: Session, product: Product, started) -> None:
+    """Oferta confirmada de loja que o app não abre e que a busca do Google Shopping não
+    atualizou agora: procura a página dela na busca comum do Google ("nome site:loja") e usa o
+    preço que o Google mostra no resultado. 1 busca da SerpApi por oferta."""
+    offers = session.exec(
+        select(Offer).where(
+            Offer.product_id == product.id,
+            Offer.is_active,
+            Offer.match_status == MatchStatus.confirmed,
+        )
+    ).all()
+    for offer in offers:
+        if offer.last_checked_at is not None and offer.last_checked_at >= started:
+            continue  # a busca já trouxe o preço agora
+        store = session.get(Store, offer.store_id)
+        if not store.enabled or page_readable(store.adapter):
+            continue  # lista negra; ou o monitor de 6h lê o preço na página
+        try:
+            price = link_price(session, offer.url, offer.title or product.title)
+        except Exception as exc:  # cota acabou, SerpApi fora: fica sem preço desta vez
+            log.info("Preço do link %s pela busca do Google: %s", offer.url, exc)
+            continue
+        if price is not None:
+            log.info("Preço do link pela busca do Google para %r: %s", offer.title, price)
+            _save_price(session, offer, price, None, True, "google")
+
+
 def _discover(session: Session, product: Product, cards: int, new_first: bool = True) -> int:
     """Busca o produto nas fontes, compara e salva as ofertas.
 
@@ -659,6 +687,7 @@ def _discover(session: Session, product: Product, cards: int, new_first: bool = 
             _save_price(session, offer, price, price_card, in_stock, source)
     session.flush()
     _refresh_listed(session, product, variants, listed, started)
+    _price_links(session, product, started)
     if typical is not None:
         product.typical_price_low, product.typical_price_high = typical
         session.add(product)

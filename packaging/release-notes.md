@@ -37,6 +37,9 @@ xattr -dr com.apple.quarantine "/Applications/Price Monitor.app"
   ele instala por cima e abre de novo. No Debian e no Mac, baixe e instale o arquivo novo por
   cima do antigo. Nos dois casos os dados continuam.
 
+- Vários PCs: um fica como principal e os outros usam ele em **Outro PC**, com o código que
+  aparece em **Aparelhos** no principal. Para um PC que só serve os outros, use o modo servidor
+  (atalho **Price Monitor (servidor)** no Windows, ou `price-monitor --servidor`).
 - Na primeira vez que abre, o app baixa o Chromium (uns 100 MB) em segundo plano. Ele é usado
   para ler as lojas que bloqueiam leitura automática.
 - Banco, logs e configurações ficam na pasta do usuário, e desinstalar não apaga:

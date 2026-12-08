@@ -336,3 +336,65 @@ def test_choose_says_which_google_products_to_open(session, api, monkeypatch):
     ]  # fmt: skip
     assert cards[0].several and cards[0].source
     assert [c["page_token"] for c in api[3:]] == ["TOKEN-RTX", "TOKEN-PACK"]  # +1 busca cada
+
+
+MAGALU_PAGE = "https://www.magazineluiza.com.br/cooktop-dako-select/p/dk40ahc5j6/ed/ck5b/"
+
+
+@pytest.fixture
+def google(session, monkeypatch):
+    """Busca comum do Google (engine=google): devolve os resultados postos em `results`."""
+    add_keys(session, "chave-teste-0001")
+    state = {"results": [], "calls": []}
+
+    def handler(request: httpx.Request):
+        state["calls"].append(dict(request.url.params))
+        return httpx.Response(200, json={"organic_results": state["results"]})
+
+    monkeypatch.setattr(
+        serpapi_shopping, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    return state
+
+
+def organic(link, price=None, extensions=None, where="bottom"):
+    snippet = {where: {"detected_extensions": {"price": price} if price else {},
+                       "extensions": extensions or []}}  # fmt: skip
+    return {"link": link, "title": "Cooktop Dako Select", "rich_snippet": snippet}
+
+
+def test_price_of_a_store_link_comes_from_the_google_result_of_that_page(session, google):
+    google["results"] = [
+        organic("https://www.casasbahia.com.br/outro/p/1", price=1999.0),
+        organic(MAGALU_PAGE + "?seller_id=x", price=2499.9),
+    ]
+    price = serpapi_shopping.link_price(session, MAGALU_PAGE, "Cooktop Dako Select")
+    assert price == Decimal("2499.90")
+    (call,) = google["calls"]
+    assert call["engine"] == "google" and call["gl"] == "br"
+    assert call["q"] == "Cooktop Dako Select site:magazineluiza.com.br"
+    assert usage_this_month(session) == 1  # 1 busca da cota por link
+
+
+def test_price_written_only_in_the_google_snippet_text_is_read(session, google):
+    google["results"] = [
+        organic(MAGALU_PAGE, extensions=["Em estoque", "R$ 2.499,00"], where="top")
+    ]
+    assert serpapi_shopping.link_price(session, MAGALU_PAGE, "Cooktop") == Decimal("2499.00")
+
+
+@pytest.mark.parametrize(
+    "results",
+    [
+        [],  # o Google não achou a página
+        [organic(MAGALU_PAGE)],  # achou, mas sem preço no resultado
+        [organic("https://www.magazineluiza.com.br/outro-produto/p/zz/", price=99.0)],
+    ],
+)
+def test_link_without_price_in_google_gives_no_price(session, google, results):
+    google["results"] = results
+    assert serpapi_shopping.link_price(session, MAGALU_PAGE, "Cooktop") is None
+
+
+def test_link_price_without_serpapi_key_does_not_search(session):
+    assert serpapi_shopping.link_price(session, MAGALU_PAGE, "Cooktop") is None

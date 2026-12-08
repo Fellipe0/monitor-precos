@@ -1,15 +1,21 @@
 {% if state == "waiting" %}
   <div class="pairing" hx-get="/mobile/pair/{{ device.id }}" hx-trigger="every 2s" hx-swap="outerHTML" hx-target="#pairing">
     <div class="qr">{{ url|qr|safe }}</div>
-    <p class="muted">Esperando o celular ler o código… Ele vale por 15 minutos e serve para um celular só.</p>
+    <p class="muted">Esperando o aparelho… O código vale por 15 minutos e serve para um aparelho só.</p>
     <details><summary>Não consegue ler? Copie o link</summary>
       <input type="text" class="input" readonly value="{{ url }}" onclick="this.select()"></details>
+    {% if code %}
+    <details><summary>Código para outro PC</summary>
+      <p class="muted">No outro PC, abra <b>Outro PC</b> no menu e cole este código.</p>
+      <textarea class="input pairing-code" rows="3" readonly onclick="this.select()">{{ code }}</textarea></details>
+    {% endif %}
   </div>
 {% elif state == "done" %}
   <div class="pairing pairing-done" role="status">
-    <p><b>{{ device.name }}</b> conectado. Os preços já estão indo para ele.
+    <p><b>{{ device.name }}</b> conectado.
+      {% if device.kind == "pc" %}Ele já usa os dados deste PC.{% else %}Os preços já estão indo para ele.{% endif %}
       <a href="/devices">Ver aparelhos</a></p>
-    <button type="button" class="btn btn-ghost" hx-post="/mobile/pair" hx-target="#pairing">Conectar outro celular</button>
+    <button type="button" class="btn btn-ghost" hx-post="/mobile/pair" hx-target="#pairing">Conectar outro aparelho</button>
   </div>
 {% else %}
   <div class="pairing" role="status">

@@ -1,4 +1,7 @@
-"""Pareamento e lista de celulares.
+"""Pareamento e lista de aparelhos: celulares e outros PCs.
+
+O mesmo código serve para os dois. O celular lê o QR code; o outro PC recebe o mesmo conteúdo
+como texto (`connection_code`) e diz no "olá" que é um PC (`"kind": "pc"`).
 
 "Conectar celular" cria um aparelho esperando leitura, com chave própria, e o QR code com
 tudo o que o app do celular precisa: a chave pública do PC, a chave do aparelho, os relays
@@ -9,6 +12,7 @@ chave; o PC guarda a chave pública do celular e, dali em diante, só conversa c
 import json
 import logging
 import os
+import socket
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -90,6 +94,22 @@ def pairing_url(session: Session, device: MobileDevice) -> str:
     }
     blob = crypto.b64url(json.dumps(data, separators=(",", ":")).encode())
     return f"{settings.mobile_app_url}#p={blob}"
+
+
+CODE_PREFIX = "PM1-"
+
+
+def connection_code(session: Session, device: MobileDevice) -> str:
+    """O conteúdo do QR code como texto, para colar no outro PC (com o nome deste PC)."""
+    me = identity(session)
+    data = {
+        "v": 1,
+        "pc": me.keys.public,
+        "k": device.secret,
+        "r": list(settings.mobile_relays),
+        "n": socket.gethostname()[:NAME_MAX],
+    }
+    return CODE_PREFIX + crypto.b64url(json.dumps(data, separators=(",", ":")).encode())
 
 
 def start_pairing(session: Session) -> tuple[MobileDevice, str]:
@@ -183,9 +203,10 @@ def accept_hello(session: Session, event: dict) -> MobileDevice | None:
             device.pubkey = event["pubkey"]
             device.paired_at = utcnow()
             device.expires_at = None
-            log.info("Celular pareado: %s", message.get("name"))
+            device.kind = "pc" if message.get("kind") == "pc" else "phone"
+            log.info("Aparelho pareado (%s): %s", device.kind, message.get("name"))
         elif device.pubkey != event["pubkey"]:
-            log.warning("Outro aparelho tentou usar a chave do celular %s; ignorado", device.id)
+            log.warning("Outro aparelho tentou usar a chave do aparelho %s; ignorado", device.id)
             return None
         device.name = str(message.get("name") or device.name)[:NAME_MAX]
         push = message.get("push")
@@ -214,6 +235,14 @@ def paired(session: Session) -> list[MobileDevice]:
             .order_by(col(MobileDevice.paired_at))
         ).all()
     )
+
+
+def phones(session: Session) -> list[MobileDevice]:
+    return [d for d in paired(session) if d.kind != "pc"]
+
+
+def computers(session: Session) -> list[MobileDevice]:
+    return [d for d in paired(session) if d.kind == "pc"]
 
 
 def waiting(session: Session) -> list[MobileDevice]:

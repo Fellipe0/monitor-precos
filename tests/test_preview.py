@@ -221,3 +221,74 @@ def test_short_link_that_redirects_to_the_login_wall_skips_the_page(session, mon
     monkeypatch.setattr(preview_module.fetcher, "fetch", None)
     result = preview(session, "https://meli.la/2NqusLd")
     assert result.data.url == "https://www.mercadolivre.com.br/p/MLB70126958"
+
+
+LEROY_LINK = (
+    "https://www.leroymerlin.com.br/cooktop-de-inducao-5-bocas-dako-select-painel-touch_1572266843"
+)
+
+
+def _store_found_by_search(session):
+    """Loja que entrou pela busca do Google: o app nunca abriu a página dela."""
+    from app.sources import ensure_store
+
+    found = ensure_store(session, LEROY_LINK, "Leroy Merlin")
+    session.commit()
+    assert found.adapter == "google_shopping"
+    return found
+
+
+def test_link_from_a_store_found_by_search_reads_the_page_when_the_store_allows(
+    session, monkeypatch
+):
+    from decimal import Decimal
+
+    from app.sources.base import ProductData
+
+    found = _store_found_by_search(session)
+    data = ProductData(
+        title="Cooktop de Indução 5 Bocas Dako Select",
+        url=LEROY_LINK,
+        store_domain="leroymerlin.com.br",
+        price_cash=Decimal("2499.00"),
+    )
+    readers = []
+    monkeypatch.setattr(
+        preview_module, "load_product", lambda url, adapter: readers.append(adapter) or data
+    )
+    result = preview(session, LEROY_LINK)
+    assert readers == ["generic_jsonld"]
+    assert not result.price_from_search and result.store.id == found.id
+    assert result.data.price_cash == Decimal("2499.00")
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        preview_module.fetcher.BlockedError("403"),
+        preview_module.fetcher.FetchError("tempo esgotado"),
+        ValueError("página fora do padrão"),
+    ],
+)
+def test_link_from_a_store_found_by_search_that_does_not_open_waits_for_the_search(
+    session, monkeypatch, failure
+):
+    _store_found_by_search(session)
+
+    def fails(url, adapter):
+        raise failure
+
+    monkeypatch.setattr(preview_module, "load_product", fails)
+    result = preview(session, LEROY_LINK)
+    assert result.price_from_search and result.data.price_cash is None
+    assert result.data.title == "Cooktop de inducao 5 bocas dako select painel touch"
+
+
+def test_page_of_a_store_found_by_search_without_price_waits_for_the_search(session, monkeypatch):
+    from app.sources.base import ProductData
+
+    _store_found_by_search(session)
+    data = ProductData(title="Cooktop", url=LEROY_LINK, store_domain="leroymerlin.com.br")
+    monkeypatch.setattr(preview_module, "load_product", lambda url, adapter: data)
+    result = preview(session, LEROY_LINK)
+    assert result.price_from_search and result.data.price_cash is None
