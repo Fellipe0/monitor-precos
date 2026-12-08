@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}PC principal fora do ar · Price Monitor{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>{{ link.server_name }} não respondeu</h1>
+    {% if removed %}
+      <p><b>{{ link.server_name }}</b> removeu este PC em Aparelhos. Desconecte e peça um código
+        novo lá para usar de novo.</p>
+    {% else %}
+      <p>Este PC usa os dados de <b>{{ link.server_name }}</b>, o PC principal. Ele precisa estar
+        ligado, com o Price Monitor aberto e com internet.</p>
+    {% endif %}
+  </div>
+</header>
+<div class="link-actions">
+  {% if not removed %}<a class="btn btn-primary" href="">Tentar de novo</a>{% endif %}
+  <form method="post" action="/client/disconnect">
+    <button type="submit" class="btn btn-ghost">Desconectar</button>
+  </form>
+</div>
+<p class="hint">Desconectado, este PC volta a mostrar os próprios dados.</p>
+{% endblock %}

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CI: abre o app empacotado e confere que ele sobe de verdade: banco migrado, /health ok, página
 # inicial, tela Celular (com o que o app do celular precisa), Chromium baixado e janela ainda
-# aberta no fim. Depois fecha o app.
+# aberta no fim. Depois fecha o app e confere o modo servidor (--servidor, sem janela).
 #   bash packaging/smoke_test.sh <executável> <pasta de dados do app>
 set -uo pipefail
 APP="$1"
@@ -42,4 +42,18 @@ for _ in $(seq 300); do
 done
 grep -q "Chromium pronto" "$LOG" || fail "Chromium não foi baixado"
 kill -0 $PID 2>/dev/null || fail "a janela fechou"
-echo "OK: app abriu, respondeu, passou no teste do celular e baixou o Chromium"
+kill $PID 2>/dev/null
+wait $PID 2>/dev/null
+
+# Modo servidor: o mesmo executável, sem janela, sobe o monitor e a sincronização.
+"$APP" --servidor &
+PID=$!
+for _ in $(seq 120); do
+  kill -0 $PID 2>/dev/null || fail "o modo servidor fechou sozinho"
+  curl -fsS "$URL/health" >/dev/null 2>&1 && grep -q "Modo servidor" "$LOG" 2>/dev/null && break
+  sleep 1
+done
+grep -q "Modo servidor" "$LOG" || fail "modo servidor não subiu"
+devices="$(curl -fsS "$URL/devices")" || fail "tela Aparelhos não respondeu no modo servidor"
+grep -q "Aparelhos" <<<"$devices" || fail "tela Aparelhos não abriu no modo servidor"
+echo "OK: app abriu, respondeu, passou no teste do celular, baixou o Chromium e roda como servidor"

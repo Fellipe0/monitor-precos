@@ -53,8 +53,36 @@ comparar lojas do mesmo jeito.
 - **Lixeira.** Produtos removidos. Dá para restaurar; depois de 30 dias são apagados de vez.
 - **Celular.** QR code para instalar o app do celular e botão **Conectar celular** (mostra o QR
   code do pareamento, válido por 15 minutos).
-- **Aparelhos.** Um card por celular conectado (desde quando, último contato, alertas ligados ou
-  não) com o botão **Remover**, e o estado da conexão com os relays.
+- **Aparelhos.** Um card por celular e por PC conectado (desde quando, último contato, alertas
+  ligados ou não) com o botão **Remover**, e o estado da conexão com os relays. **Adicionar
+  aparelho** mostra o QR code (celular) e o código para outro PC.
+- **Outro PC.** Liga este PC a um PC principal pelo código de conexão (ver abaixo).
+
+### Outro PC usando o PC principal
+
+Um PC fica como principal (o que monitora) e os outros, com o Price Monitor instalado, usam ele:
+
+1. No principal, abra **Aparelhos**, clique em **Adicionar aparelho** e abra **Código para outro
+   PC** (vale por 15 minutos e serve para um PC só).
+2. No outro PC, abra **Outro PC** no menu, cole o código, dê um nome e clique em **Conectar**.
+
+Dali em diante, o outro PC mostra as telas do principal e faz tudo o que dá para fazer nele:
+adicionar e remover produtos, buscar ofertas, bloquear lojas, mudar chaves. Uma faixa no topo
+diz qual PC está em uso. Funciona em casa ou fora, pelo mesmo caminho do celular (conexão direta
+WebRTC combinada por relays Nostr, tudo cifrado com a chave do código). Enquanto estiver ligado a
+um principal, o outro PC não verifica os próprios produtos; **Desconectar** em **Outro PC** volta
+aos dados dele. Remover o PC em **Aparelhos**, no principal, corta o acesso na hora. O principal
+precisa estar ligado com o app aberto (ou no modo servidor); a atualização de cada PC continua
+sendo dele.
+
+### Modo servidor (sem janela)
+
+Para um PC que fica ligado servindo os outros: no Windows, o atalho **Price Monitor (servidor)**
+no menu Iniciar (ou `PriceMonitor.exe --servidor`); no Debian, `price-monitor --servidor` no
+terminal; no Mac, `"/Applications/Price Monitor.app/Contents/MacOS/PriceMonitor" --servidor`; do
+código-fonte, `uv run price-monitor-server`. Ele roda o monitor sem janela e
+mostra no terminal o QR code para o celular e o código para outro PC. Quando um código é usado ou
+vence, aparece outro. Neste PC a tela continua em <http://127.0.0.1:8765/>; Ctrl+C para.
 
 ### App do celular
 

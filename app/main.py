@@ -17,8 +17,10 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from app import __version__, db, scheduler
 from app.config import LOCAL_HOSTS, settings, setup_logging
 from app.mobile import devices as mobile_devices
+from app.mobile import link as pc_link
 from app.mobile import sync as mobile_sync
 from app.sources import serpapi_shopping
+from app.web import link as link_web
 from app.web import mobile as mobile_web
 from app.web.routes import router, templates
 
@@ -50,17 +52,25 @@ async def lifespan(_app: FastAPI):
         has_phones = bool(mobile_devices.paired(session))
     if has_phones:
         mobile_sync.service.start()
+    # Este PC usa outro como principal: reabre a ligação com ele.
+    if pc_link.service.active:
+        pc_link.service.start()
     yield
+    pc_link.service.stop()
     mobile_sync.service.stop()
     scheduler.shutdown()
 
 
 app = FastAPI(title="Price Monitor", version=__version__, lifespan=lifespan)
+# Ligado a um PC principal, as páginas vêm dele. Por dentro dos filtros abaixo: o pedido passa
+# pelas mesmas checagens de host e origem antes de ir para o principal.
+app.middleware("http")(link_web.proxy_to_main_pc)
 # Host diferente de 127.0.0.1/localhost = DNS rebinding de algum site: recusa.
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(LOCAL_HOSTS))
 app.mount("/static", StaticFiles(directory=WEB / "static"), name="static")
 app.include_router(router)
 app.include_router(mobile_web.router)
+app.include_router(link_web.router)
 
 
 @app.middleware("http")

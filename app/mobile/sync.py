@@ -9,6 +9,8 @@ Roda numa thread própria, com o seu loop asyncio, e conversa com os relays Nost
 - **Conexão direta**: o celular pede (evento efêmero com a oferta WebRTC), o PC responde e manda
   a lista pelo canal de dados, em pedaços.
 - **Olá**: o celular que leu o QR code se apresenta; é aí que o pareamento termina.
+- **Outro PC**: pareado com o mesmo código, abre a conexão direta e pede as páginas deste PC
+  (app/mobile/tunnel.py); cada pedido passa pelo app daqui como se viesse da própria janela.
 
 Falha de rede nunca derruba o app: relay fora do ar é tentado de novo com espera crescente.
 """
@@ -20,12 +22,14 @@ import logging
 import threading
 import time
 from dataclasses import dataclass
+from urllib.parse import quote, urlsplit
 
+import httpx
 import websockets
 
 from app import db
-from app.config import settings
-from app.mobile import crypto, devices, snapshot
+from app.config import LOCAL_HOSTS, settings
+from app.mobile import crypto, devices, snapshot, tunnel
 from app.services import adding, discovery
 
 log = logging.getLogger(__name__)
@@ -35,6 +39,10 @@ POLL_SECONDS = 60
 REPUBLISH_SECONDS = 6 * 3600  # caixa postal sem mudança: renovada para os relays não a perderem
 CHUNK = 16_000  # pedaço do canal direto (o Safari aceita mensagens de até 64 KB)
 MAILBOX_LIMIT = 60_000  # bytes de conteúdo por evento: alguns relays recusam mais que isso
+PAGE_TIMEOUT = 180  # "Adicionar" lê a página da loja: pode demorar
+# Do PC principal, não de quem usa de longe: a atualização dele, o diagnóstico e a ligação dele
+# com outro PC.
+NOT_FOR_OTHER_PCS = ("/update", "/debug", "/client")
 
 
 def mailbox_payload(data: dict) -> dict:
@@ -57,6 +65,7 @@ class Phone:
     name: str
     pubkey: str
     secret: bytes
+    kind: str = "phone"
 
 
 class Relays:
@@ -137,6 +146,9 @@ class Sync:
         self._last_beat = 0.0
         self._wake: asyncio.Event | None = None
         self._ready = threading.Event()
+        # Para onde vão as páginas pedidas por outro PC: o servidor deste app (nos testes, o
+        # app direto, sem rede).
+        self.http_transport: httpx.AsyncBaseTransport | None = None
 
     # ---------------------------------------------------------------- chamado de outras threads
 
@@ -198,7 +210,7 @@ class Sync:
         self._ready.set()
         with contextlib.suppress(asyncio.CancelledError):
             self.loop.run_until_complete(asyncio.gather(*self._tasks))
-        self.loop.close()
+        _finish(self.loop)
 
     async def _shutdown(self) -> None:
         for peer in list(self.peers):
@@ -240,7 +252,7 @@ class Sync:
             return
         with db.new_session() as session:
             devices.purge_expired(session)
-            phones = [(d.id, devices.secret_of(d)) for d in devices.paired(session)]
+            phones = [(d.id, devices.secret_of(d)) for d in devices.phones(session)]
             data = snapshot.build(session) if phones else None
         now = time.time()
         beat = now - self._last_beat >= self.beat_seconds
@@ -291,7 +303,7 @@ class Sync:
             device = devices.by_pubkey(session, event["pubkey"])
             if device is None:
                 return
-            phone = Phone(device.name, device.pubkey, devices.secret_of(device))
+            phone = Phone(device.name, device.pubkey, devices.secret_of(device), device.kind)
             try:
                 message = crypto.decrypt(phone.secret, event["content"])
             except crypto.DecryptError:
@@ -342,8 +354,16 @@ class Sync:
 
         @peer.on("datachannel")
         def _channel(channel):
+            joiner = tunnel.Joiner()
+
             @channel.on("message")
             def _message(raw):
+                whole = joiner.add(raw)
+                if whole is not None:
+                    request_id, request = whole
+                    if request.get("t") == "http":
+                        asyncio.ensure_future(self._page(channel, phone, request_id, request))
+                    return
                 try:
                     msg = json.loads(raw)
                 except (TypeError, ValueError):
@@ -359,12 +379,65 @@ class Sync:
         await peer.setLocalDescription(await peer.createAnswer())  # já com os candidatos
         await self._send(phone, {"t": "answer", "sdp": peer.localDescription.sdp})
 
+    async def _page(self, channel, phone: "Phone", request_id: int, request: dict) -> None:
+        try:
+            reply = await self._fetch_page(phone, request)
+        except Exception:
+            log.exception("Falha na página pedida por %s", phone.name)
+            reply = tunnel.response_payload(502, [], b"Falha no PC principal.")
+        for frame in tunnel.frames("res", request_id, reply):
+            channel.send(frame)
+
+    async def _fetch_page(self, phone: "Phone", request: dict) -> dict:
+        with db.new_session() as session:
+            device = devices.by_pubkey(session, phone.pubkey)
+            kind = device.kind if device is not None else None
+        if kind is None:  # removido daqui: perde o acesso na hora
+            return tunnel.response_payload(401, [], b"Este PC foi removido.")
+        path = str(request.get("p") or "/")
+        if kind != "pc" or not path.startswith("/") or path.startswith("//"):
+            return tunnel.response_payload(403, [], "Não permitido.".encode())
+        if path.split("?")[0].startswith(NOT_FOR_OTHER_PCS):
+            return tunnel.response_payload(403, [], "Só no PC principal.".encode())
+        headers = {k: v for k, v in (request.get("h") or {}).items() if k in tunnel.REQUEST_HEADERS}
+        if urlsplit("//" + headers.get("host", "")).hostname not in LOCAL_HOSTS:
+            headers.pop("host", None)
+        headers[tunnel.REMOTE_HEADER] = quote(phone.name)
+        transport = self.http_transport or httpx.AsyncHTTPTransport()
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url=f"http://127.0.0.1:{settings.app_port}",
+            timeout=PAGE_TIMEOUT,
+            trust_env=False,
+        ) as client:
+            response = await client.request(
+                str(request.get("m") or "GET"),
+                path,
+                headers=headers,
+                content=tunnel.request_body(request),
+            )
+        return tunnel.response_payload(
+            response.status_code, list(response.headers.multi_items()), response.content
+        )
+
     @staticmethod
     def _send_chunks(channel, payload: dict) -> None:
         text = json.dumps(payload, separators=(",", ":"))
         parts = [text[i : i + CHUNK] for i in range(0, len(text), CHUNK)] or [""]
         for index, part in enumerate(parts):
             channel.send(json.dumps({"t": "part", "i": index, "of": len(parts), "data": part}))
+
+
+def _finish(loop: asyncio.AbstractEventLoop) -> None:
+    """Espera as tarefas que sobraram (conexões com os relays, WebRTC) saírem antes de fechar."""
+    pending = asyncio.all_tasks(loop)
+    for task in pending:
+        task.cancel()
+    with contextlib.suppress(Exception):
+        loop.run_until_complete(
+            asyncio.wait_for(asyncio.gather(*pending, return_exceptions=True), 5)
+        )
+    loop.close()
 
 
 def _add_product(url: str, title: str | None) -> "adding.Added":

@@ -6,8 +6,9 @@
 <header class="page-head">
   <div>
     <h1>Aparelhos</h1>
-    <p>Celulares conectados a este PC. Eles recebem a lista, os preços e os alertas. Remover um
-      aparelho corta a ligação na hora: ele para de receber e precisa ler um QR code novo.</p>
+    <p>Celulares e outros PCs conectados a este. Os celulares recebem a lista, os preços e os
+      alertas; os outros PCs usam este como principal, com tudo o que dá para fazer aqui. Remover
+      um aparelho corta a ligação na hora: ele precisa de um código novo para voltar.</p>
   </div>
 </header>
 
@@ -15,22 +16,44 @@
   <div id="pairing">
     <button type="button" class="btn btn-primary" hx-post="/mobile/pair" hx-target="#pairing">{{ ui.icon("plus") }} Adicionar aparelho</button>
   </div>
-  <p class="muted small-note">O celular precisa ter o app instalado. Ainda não tem?
-    Veja como instalar em <a href="/mobile">Celular</a>.</p>
+  <p class="muted small-note">Celular: precisa ter o app instalado (veja em <a href="/mobile">Celular</a>)
+    e ler o QR code. Outro PC: com o Price Monitor instalado, abra <b>Outro PC</b> no menu dele e
+    cole o código para outro PC.</p>
 </section>
 
 <section id="aparelhos" hx-get="/devices" hx-trigger="mobile-devices-changed from:body" hx-select="#aparelhos" hx-target="this" hx-swap="outerHTML">
 <div class="list-head">
   <h2>Conectados</h2>
-  <span class="count">{{ phones|length }}</span>
-  {% if phones %}
+  <span class="count">{{ phones|length + computers|length }}</span>
+  {% if phones or computers %}
     <span class="muted sync-state">
       {% if sync.running %}Sincronizando · {{ sync.relays_connected }} de {{ sync.relays_total }} servidores de conexão no ar
       {% else %}Sincronização parada{% endif %}</span>
   {% endif %}
 </div>
 
+{% if computers %}
+  <h3 class="device-group">Computadores</h3>
+  <ul class="device-cards">
+    {% for pc in computers %}
+      <li class="device-card">
+        <div class="device-card-head">
+          <span class="device-icon">{{ ui.icon("monitor", 28) }}</span>
+          <h3>{{ pc.name }}</h3>
+        </div>
+        <dl class="device-facts">
+          <div><dt>Conectado em</dt><dd>{{ pc.paired_at|localtime }}</dd></div>
+          <div><dt>Último contato</dt><dd>{{ pc.last_seen_at|localtime if pc.last_seen_at else "ainda não" }}</dd></div>
+        </dl>
+        <button type="button" class="btn btn-ghost btn-sm" hx-post="/mobile/devices/{{ pc.id }}/delete"
+                data-confirm-title="Remover {{ pc.name }}?" data-confirm-ok="Remover" data-confirm-tone="danger"
+                hx-confirm="Ele perde o acesso a este PC na hora. Para usar de novo, conecte com um código novo.">Remover</button>
+      </li>
+    {% endfor %}
+  </ul>
+{% endif %}
 {% if phones %}
+  {% if computers %}<h3 class="device-group">Celulares</h3>{% endif %}
   <ul class="device-cards">
     {% for phone in phones %}
       <li class="device-card">
@@ -51,9 +74,11 @@
       </li>
     {% endfor %}
   </ul>
-{% else %}
+{% endif %}
+{% if not phones and not computers %}
   <div class="empty">Nenhum aparelho conectado. Toque em <b>Adicionar aparelho</b> e leia o
-    QR code com o app do celular (como instalar: <a href="/mobile">Celular</a>).</div>
+    QR code com o app do celular (como instalar: <a href="/mobile">Celular</a>) ou cole o código
+    em <b>Outro PC</b>, no outro computador.</div>
 {% endif %}
 </section>
 {% endblock %}

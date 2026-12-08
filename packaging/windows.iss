@@ -46,6 +46,8 @@ Source: "..\dist\PriceMonitor\*"; DestDir: "{app}"; Flags: ignoreversion recurse
 [Icons]
 Name: "{autoprograms}\Price Monitor"; Filename: "{app}\PriceMonitor.exe"
 Name: "{autodesktop}\Price Monitor"; Filename: "{app}\PriceMonitor.exe"; Tasks: desktopicon
+; Sem janela, para o PC que fica ligado servindo os outros: mostra o código e o QR code num terminal.
+Name: "{autoprograms}\Price Monitor (servidor)"; Filename: "{app}\PriceMonitor.exe"; Parameters: "--servidor"
 
 [Run]
 Filename: "{app}\PriceMonitor.exe"; Description: "{cm:LaunchProgram,Price Monitor}"; Flags: nowait postinstall skipifsilent

@@ -13,6 +13,7 @@ from sqlmodel import Session, col, func, select
 from app import __version__, db, scheduler
 from app.config import settings
 from app.db import get_session
+from app.mobile import tunnel
 from app.models import (
     Alert,
     MatchStatus,
@@ -64,7 +65,7 @@ MESSAGES = {
     "already_searching": "A busca de ofertas deste produto já está rodando.",
     "packs_on": "Packs aceitos: a busca também traz ofertas em pack, pelo preço por unidade.",
     "packs_off": "A busca não traz mais pack novo. Os que já estão continuam sendo monitorados.",
-    "device_removed": "Celular removido: ele não recebe mais preços nem alertas.",
+    "device_removed": "Aparelho removido: ele perdeu o acesso a este PC.",
 }
 STATUS_LABELS = {
     ProductStatus.monitoring: "Monitorando",
@@ -85,6 +86,8 @@ def _count(session: Session, status: ProductStatus) -> int:
 
 
 def _header(request: Request) -> dict:
+    # Página pedida por outro PC: a atualização deste PC não é assunto dele.
+    remote = tunnel.REMOTE_HEADER in request.headers
     with db.new_session() as session:
         used = serpapi_shopping.usage_this_month(session)
         limit = serpapi_shopping.monthly_limit(session)
@@ -108,8 +111,8 @@ def _header(request: Request) -> dict:
         "flash": MESSAGES.get(request.query_params.get("msg", "")),
         "status_labels": STATUS_LABELS,
         "app_version": __version__,
-        "update": updater.available(),
-        "can_update": updater.can_install(updater.available()),
+        "update": None if remote else updater.available(),
+        "can_update": not remote and updater.can_install(updater.available()),
     }
 
 
