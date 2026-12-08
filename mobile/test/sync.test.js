@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import * as crypto from "../src/crypto.js";
-import { KIND_STORED, Store, Sync, mergeSnapshot, parsePairing } from "../src/sync.js";
+import { KIND_SIGNAL, KIND_STORED, Store, Sync, mergeSnapshot, parsePairing, sharedLink } from "../src/sync.js";
 
 class MemoryStorage {
   constructor() { this.items = new Map(); }
@@ -56,6 +56,16 @@ async function started() {
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 20));
+
+// Igual a started(), mas sem esperar com setTimeout (para os testes de relógio falso).
+async function startedWith() {
+  const relay = fakeRelay();
+  const store = new Store(new MemoryStorage());
+  const sync = new Sync({ pairing: pairing(), store, WebSocketImpl: relay.FakeWebSocket, RTCImpl: null });
+  await sync.start();
+  await vi.advanceTimersByTimeAsync(5);
+  return { relay, store, sync };
+}
 
 describe("QR code de pareamento", () => {
   it("lê o link do PC", () => {
@@ -133,6 +143,56 @@ describe("olá para o PC", () => {
     expect(ev.kind).toBe(KIND_STORED);
     expect(ev.tags).toEqual([["d", await crypto.channelTag(secret, "hello")]]);
     expect(await crypto.decrypt(secret, ev.content)).toEqual({ t: "hello", name: "iPhone", push: { endpoint: "https://push/x" } });
+  });
+});
+
+describe("adicionar produto pelo celular", () => {
+  async function pcReply(sync, payload) {
+    const content = await crypto.encrypt(secret, payload);
+    return crypto.signEvent(pcKey, KIND_SIGNAL, [["p", crypto.publicKey(sync.pairing.me)]], content);
+  }
+
+  it("manda o link cifrado só para o PC e devolve a resposta dele", async () => {
+    const { relay, sync } = await started();
+    const pending = sync.addProduct("https://www.kabum.com.br/produto/1", "Cooktop");
+    await tick();
+    const ev = relay.published.at(-1);
+    expect(ev.kind).toBe(KIND_SIGNAL);
+    expect(ev.tags).toEqual([["p", crypto.publicKey(pcKey)]]);
+    const sent = await crypto.decrypt(secret, ev.content);
+    expect(sent).toMatchObject({ t: "add", url: "https://www.kabum.com.br/produto/1", title: "Cooktop" });
+    relay.deliver(await pcReply(sync, { t: "added", req: "outro", ok: false, error: "não é este" }));
+    relay.deliver(await pcReply(sync, { t: "added", req: sent.req, ok: true, id: 7, title: "Cooktop" }));
+    expect(await pending).toMatchObject({ ok: true, id: 7, title: "Cooktop" });
+  });
+
+  it("PC que não responde: explica que ele precisa estar ligado", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      const { sync } = await startedWith();
+      const pending = sync.addProduct("https://www.kabum.com.br/produto/1");
+      for (let i = 0; i < 12; i++) await vi.advanceTimersByTimeAsync(10_000); // o pedido sai e o tempo passa
+      const answer = await pending;
+      expect(answer.ok).toBe(false);
+      expect(answer.error).toMatch(/PC não respondeu/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sem conexão com nenhum servidor: diz isso na hora", async () => {
+    const { sync } = await started();
+    sync.relays.sockets.clear();
+    const answer = await sync.addProduct("https://www.kabum.com.br/produto/1");
+    expect(answer.ok).toBe(false);
+    expect(answer.error).toMatch(/internet/);
+  });
+
+  it("Compartilhar no Android: acha o link no que o app da loja mandou", () => {
+    expect(sharedLink("?url=https%3A%2F%2Fwww.kabum.com.br%2Fp%2F1")).toBe("https://www.kabum.com.br/p/1");
+    expect(sharedLink("?text=Olha+esse+https%3A%2F%2Fmeli.la%2FabC1+barato")).toBe("https://meli.la/abC1");
+    expect(sharedLink("?title=nada")).toBeNull();
+    expect(sharedLink("")).toBeNull();
   });
 });
 

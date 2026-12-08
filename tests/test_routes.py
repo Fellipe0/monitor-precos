@@ -17,7 +17,7 @@ from app.models import (
     utcnow,
 )
 from app.money import brl
-from app.services import products
+from app.services import adding, products
 from app.services.preview import PreviewResult
 from app.services.products import MONITORING_PER_KEY
 from app.sources import serpapi_shopping
@@ -45,7 +45,7 @@ def test_preview_shows_product(client, session, monkeypatch):
         store_domain="kabum.com.br", price_cash=Decimal("149.90"),
     )  # fmt: skip
     monkeypatch.setattr(
-        routes, "preview", lambda s, url: PreviewResult(data=data, store=store(session, "kabum"))
+        adding, "preview", lambda s, url: PreviewResult(data=data, store=store(session, "kabum"))
     )
     response = client.post("/preview", data={"url": "https://www.kabum.com.br/produto/1"})
     assert response.status_code == 200
@@ -57,7 +57,7 @@ def test_preview_reports_blocked_page(client, monkeypatch):
     def blocked(s, url):
         raise BlockedError("x")
 
-    monkeypatch.setattr(routes, "preview", blocked)
+    monkeypatch.setattr(adding, "preview", blocked)
     response = client.post("/preview", data={"url": "https://www.amazon.com.br/dp/1"})
     assert response.status_code == 200
     assert "bloqueou" in response.text
@@ -289,7 +289,7 @@ def test_preview_hides_monitor_button_when_full(client, session, monkeypatch):
     fill_slots(session)
     data = ProductData(title="Mouse", url="https://www.kabum.com.br/produto/1",
                        store_domain="kabum.com.br", price_cash=Decimal("10"))  # fmt: skip
-    monkeypatch.setattr(routes, "preview", lambda s, url: PreviewResult(data=data, store=None))
+    monkeypatch.setattr(adding, "preview", lambda s, url: PreviewResult(data=data, store=None))
     html = client.post("/preview", data={"url": data.url}).text
     assert "Pause um para" in html and ">Monitorar<" not in html
 
@@ -297,7 +297,7 @@ def test_preview_hides_monitor_button_when_full(client, session, monkeypatch):
 def link_preview(monkeypatch, url, store=None, title="Forno Elétrico 80L Air fryer Midea"):
     data = ProductData(title=title, url=url, store_domain=url.split("/")[2], gtin="7908198022503",
                        price_cash=Decimal("3499.80"))  # fmt: skip
-    monkeypatch.setattr(routes, "preview", lambda s, u: PreviewResult(data=data, store=store))
+    monkeypatch.setattr(adding, "preview", lambda s, u: PreviewResult(data=data, store=store))
 
 
 def test_add_link_from_another_site(client, session, monkeypatch):
@@ -342,7 +342,7 @@ def test_unreadable_link_shows_error(client, session, monkeypatch):
     def blocked(s, u):
         raise BlockedError("403")
 
-    monkeypatch.setattr(routes, "preview", blocked)
+    monkeypatch.setattr(adding, "preview", blocked)
     response = client.post(
         f"/products/{product.id}/links", data={"url": "https://www.magazineluiza.com.br/x/p/1/"}
     )
@@ -447,7 +447,7 @@ def test_unexpected_link_error_is_a_message_not_500(client, session, monkeypatch
     def broken(s, u):
         raise RuntimeError("algo estranho")
 
-    monkeypatch.setattr(routes, "preview", broken)
+    monkeypatch.setattr(adding, "preview", broken)
     response = client.post(f"/products/{product.id}/links", data={"url": "https://x.example/p"})
     assert response.status_code == 200 and "Não deu para ler este link" in response.text
 
@@ -458,7 +458,7 @@ def test_blocked_new_site_becomes_a_search_price_store(client, session, monkeypa
     data = ProductData(title="Cooktop de inducao 5 bocas dako select", url=url,
                        store_domain="extra.com.br")  # fmt: skip
     monkeypatch.setattr(
-        routes, "preview", lambda s, u: PreviewResult(data=data, store=None, price_from_search=True)
+        adding, "preview", lambda s, u: PreviewResult(data=data, store=None, price_from_search=True)
     )
     client.post(f"/products/{product.id}/links", data={"url": url})
     offer = session.exec(select(Offer)).one()
@@ -565,7 +565,7 @@ def _nameless(session):
 
 
 def test_link_without_name_asks_the_user_to_type_it(client, session, monkeypatch):
-    monkeypatch.setattr(routes, "preview", lambda s, u: _nameless(session))
+    monkeypatch.setattr(adding, "preview", lambda s, u: _nameless(session))
     response = client.post("/preview", data={"url": "https://meli.la/2NqusLd"})
     assert "Nome do produto" in response.text
     assert 'name="title" type="text"' in response.text and "required" in response.text
@@ -584,7 +584,7 @@ def test_product_without_name_is_not_saved(client, session, monkeypatch):
 
 def test_link_without_name_added_to_a_product_uses_the_product_name(client, session, monkeypatch):
     product = make_product(session, title="Cooktop Dako Select 5 Bocas", brand="Dako")
-    monkeypatch.setattr(routes, "preview", lambda s, u: _nameless(session))
+    monkeypatch.setattr(adding, "preview", lambda s, u: _nameless(session))
     client.post(f"/products/{product.id}/links", data={"url": "https://meli.la/2NqusLd"})
     link = session.exec(select(ProductLink)).one()
     offer = session.exec(select(Offer)).one()

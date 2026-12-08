@@ -385,6 +385,12 @@ Não tem servidor do projeto nem conta: cada PC é o servidor dos próprios celu
 - **Ritmo** (`app/mobile/sync.py`, thread com loop asyncio próprio): o PC confere o banco a
   cada 60 s e republica a lista quando ela muda (ou a cada 6 h). Só roda se houver celular
   pareado ou QR esperando leitura.
+- **Adicionar pelo celular.** O celular manda `{t:"add", req, url, title}` num evento efêmero
+  (21059) cifrado. O PC só aceita de celular pareado e faz o mesmo caminho da tela **Adicionar**
+  (`app/services/adding.py`: valida o link, lê a página, recusa repetido, sem preço ou com a lista
+  cheia), dispara a busca nas outras lojas e responde `{t:"added", req, ok, id, title, error,
+  needs_title, already}`. Sem resposta em 90 s, o celular avisa que o PC não respondeu. O
+  manifesto tem `share_target`: no Android, **Compartilhar** numa loja abre a tela de adicionar.
 - **PC desligado.** O celular considera o PC ligado se o último sinal de vida tem menos de 12
   minutos. Fora disso, mostra a lista salva (localStorage) com o aviso de que os preços não estão
   sendo atualizados. Sem internet, o service worker abre o app do cache.
@@ -408,5 +414,6 @@ Não tem servidor do projeto nem conta: cada PC é o servidor dos próprios celu
 - Links externos abrem com `rel="noopener noreferrer"`; links de ofertas só `http`/`https`.
 - Celular: o PC continua sem porta aberta para fora; tudo sai por conexões que ele abre (relays,
   WebRTC). Cada celular tem o próprio segredo; remover o celular na tela **Celular** apaga o
-  segredo e ele para de receber. O app do celular só lê e escapa todo texto vindo das lojas; a
+  segredo e ele para de receber. O app do celular só lê, fora o pedido de adicionar um link (que o PC valida como na tela
+  **Adicionar**), e escapa todo texto vindo das lojas; a
   CSP do PWA só deixa conectar em `wss:` (e no relay local do teste).

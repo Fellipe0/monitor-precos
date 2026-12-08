@@ -4,7 +4,7 @@ import jsQR from "jsqr";
 import * as crypto from "./crypto.js";
 import { status } from "./status.js";
 import { wireChart } from "./chart.js";
-import { Store, Sync, parsePairing } from "./sync.js";
+import { Store, Sync, parsePairing, sharedLink } from "./sync.js";
 import * as views from "./views.js";
 
 const VERSION = globalThis.__APP_VERSION__ || "dev";
@@ -16,6 +16,8 @@ const store = new Store();
 let sync = null;
 let scanning = null;
 let period = "all"; // período do gráfico, como o padrão do PC
+let adding = {}; // tela Adicionar produto: link, nome, esperando o PC, erro
+let notice = null; // recado no topo da lista ("Pronto: … entrou na lista")
 
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
 const standalone = () =>
@@ -52,12 +54,19 @@ function render() {
       };
     });
     main.querySelectorAll("[data-chart]").forEach(wireChart);
+  } else if (route === "#/add") {
+    main.innerHTML = views.addScreen(adding);
+    $("add-form").onsubmit = (e) => {
+      e.preventDefault();
+      addProduct($("add-url").value, $("add-title")?.value);
+    };
   } else if (route === "#/settings") {
     main.innerHTML = views.settingsScreen({ pairedAt: pairing.pairedAt, alerts: alertsOn(), version: VERSION });
     $("unpair").onclick = unpair;
   } else {
     main.innerHTML = views.listScreen(snapshot, {
       alertsBanner: pushSupported() && !alertsOn() && Notification.permission !== "denied",
+      notice: notice && Date.now() < notice.until ? notice.text : null,
     });
   }
   const enable = $("enable-alerts");
@@ -162,6 +171,24 @@ async function enableAlerts() {
   render();
 }
 
+async function addProduct(url, title) {
+  if (!sync) return;
+  adding = { url, title, needsTitle: adding.needsTitle, busy: true };
+  render();
+  const answer = await sync.addProduct(url.trim(), title?.trim());
+  if (answer.ok) {
+    adding = {};
+    const text = answer.already
+      ? `"${answer.title}" já estava na lista.`
+      : `Pronto: "${answer.title}" entrou na lista. O PC já está buscando o mesmo produto nas outras lojas.`;
+    notice = { text, until: Date.now() + 60_000 }; // a lista redesenha quando chega a versão nova
+    location.hash = "#/";
+  } else {
+    adding = { url, title, needsTitle: !!answer.needs_title || adding.needsTitle, error: answer.error };
+  }
+  render();
+}
+
 function unpair() {
   if (!confirm("Desconectar este celular do PC? A lista salva aqui é apagada.")) return;
   sync?.stop();
@@ -189,6 +216,12 @@ function tick() {
 
 export async function boot() {
   if (navigator.serviceWorker) navigator.serviceWorker.register("sw.js").catch(() => {});
+  // Compartilhar → Price Monitor (Android): o link vem no endereço; vai para Adicionar produto.
+  const shared = sharedLink(location.search);
+  if (shared) {
+    adding = { url: shared };
+    history.replaceState(null, "", location.pathname + "#/add");
+  }
   // Câmera do Android abrindo o link do QR code direto no navegador.
   if (location.hash.startsWith("#p=")) {
     const link = location.href;

@@ -68,6 +68,24 @@ with db.new_session() as session:
                                           captured_at=now - timedelta(days=days)))  # fmt: skip
             session.commit()
 
+# "Adicionar produto" pelo celular sem internet: a página da loja de teste é lida daqui.
+from app.services import adding, discovery  # noqa: E402
+from app.services.preview import PreviewResult  # noqa: E402
+from app.sources.base import ProductData  # noqa: E402
+
+TEST_LINK = "https://www.kabum.com.br/produto/999/air-fryer-e2e"
+
+
+def _fake_preview(session, url):
+    data = ProductData(title="Air fryer 5 litros", url=url, store_domain="kabum.com.br",
+                       price_cash=Decimal("399.90"))  # fmt: skip
+    return PreviewResult(data=data, store=None)
+
+
+adding.preview = _fake_preview
+adding.validate_url = lambda url: None
+discovery.run_reserved = lambda product_id: None  # sem buscar nas outras lojas (sem internet)
+
 import uvicorn  # noqa: E402
 
 from app.main import app  # noqa: E402

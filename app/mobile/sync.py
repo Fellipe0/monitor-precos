@@ -26,6 +26,7 @@ import websockets
 from app import db
 from app.config import settings
 from app.mobile import crypto, devices, snapshot
+from app.services import adding, discovery
 
 log = logging.getLogger(__name__)
 
@@ -296,11 +297,30 @@ class Sync:
             except crypto.DecryptError:
                 return
             devices.seen(session, phone.pubkey)
-        if message.get("t") == "offer" and isinstance(message.get("sdp"), str):
+        if message.get("t") == "add" and isinstance(message.get("url"), str):
+            asyncio.ensure_future(self._add(phone, message))
+        elif message.get("t") == "offer" and isinstance(message.get("sdp"), str):
             try:
                 await self._answer(phone, message["sdp"])
             except Exception as exc:
                 log.info("Conexão direta com %s não abriu: %s", phone.name, exc)
+
+    async def _add(self, phone: "Phone", message: dict) -> None:
+        """ "Adicionar produto" do celular: o PC lê o link (rede, em outra thread), salva,
+        responde e já manda a lista nova. A busca nas outras lojas roda em segundo plano."""
+        title = message.get("title") if isinstance(message.get("title"), str) else None
+        loop = asyncio.get_running_loop()
+        try:
+            result = await loop.run_in_executor(None, _add_product, message["url"], title)
+        except Exception:
+            log.exception("Falha ao adicionar o produto que veio do %s", phone.name)
+            result = adding.Added(ok=False, error="O PC não conseguiu salvar este produto.")
+        if result.ok and not result.already:
+            threading.Thread(
+                target=discovery.run_reserved, args=(result.product_id,), daemon=True
+            ).start()
+        await self._send(phone, {"t": "added", "req": message.get("req"), **result.message()})
+        self._wake.set()
 
     async def _answer(self, phone: "Phone", sdp: str) -> None:
         from aiortc import (
@@ -345,6 +365,11 @@ class Sync:
         parts = [text[i : i + CHUNK] for i in range(0, len(text), CHUNK)] or [""]
         for index, part in enumerate(parts):
             channel.send(json.dumps({"t": "part", "i": index, "of": len(parts), "data": part}))
+
+
+def _add_product(url: str, title: str | None) -> "adding.Added":
+    with db.new_session() as session:
+        return adding.add_from_link(session, url, title)
 
 
 service = Sync()

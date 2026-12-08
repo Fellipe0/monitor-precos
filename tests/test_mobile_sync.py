@@ -11,6 +11,7 @@ from sqlmodel import SQLModel
 from app import db
 from app.config import settings
 from app.mobile import crypto, devices, sync
+from app.services import adding
 from helpers import make_offer, make_product
 
 
@@ -269,3 +270,62 @@ def test_garbage_from_a_relay_is_ignored():
     asyncio.run(feed())
 
     assert received == [good]
+
+
+def test_phone_adds_a_product_by_link_and_the_pc_starts_tracking_it(
+    session, service, relay, monkeypatch
+):
+    searched = []
+    monkeypatch.setattr(sync.discovery, "run_reserved", searched.append)
+
+    def add_from_link(s, url, title=None):
+        product = make_product(s, title="Cooktop do celular")
+        make_offer(s, product, "kabum", price="1500.00")
+        return adding.Added(ok=True, product_id=product.id, title=product.title)
+
+    monkeypatch.setattr(sync.adding, "add_from_link", add_from_link)
+    service.start()
+    phone = _pair(service, relay)
+
+    phone.signal({"t": "add", "req": "r1", "url": "https://www.kabum.com.br/produto/1"})
+
+    reply = wait_for(lambda: [a for a in phone.answers() if a.get("t") == "added"])[0]
+    assert reply == {"t": "added", "req": "r1", "ok": True, "id": reply["id"],
+                     "title": "Cooktop do celular", "error": None, "needs_title": False,
+                     "already": False}  # fmt: skip
+    wait_for(lambda: searched == [reply["id"]])  # busca nas outras lojas já começou
+    wait_for(
+        lambda: any(
+            p["title"] == "Cooktop do celular"
+            for p in (phone.mailbox("snapshot") or {}).get("data", {}).get("products", [])
+        )
+    )
+
+
+def test_refused_link_answers_the_reason(session, service, relay, monkeypatch):
+    monkeypatch.setattr(
+        sync.adding,
+        "add_from_link",
+        lambda s, url, title=None: adding.Added(ok=False, error="Link inválido: x"),
+    )
+    service.start()
+    phone = _pair(service, relay)
+
+    phone.signal({"t": "add", "req": "r2", "url": "nada"})
+
+    reply = wait_for(lambda: [a for a in phone.answers() if a.get("t") == "added"])[0]
+    assert reply["ok"] is False and reply["error"] == "Link inválido: x"
+
+
+def test_add_from_a_phone_that_is_not_paired_is_ignored(session, service, relay, monkeypatch):
+    called = []
+    monkeypatch.setattr(sync.adding, "add_from_link", lambda *a, **k: called.append(a))
+    service.start()
+    with db.new_session() as s:
+        _, url = devices.start_pairing(s)
+    stranger = Phone(relay, url)  # leu o QR code mas não mandou o "olá"
+
+    stranger.signal({"t": "add", "req": "r3", "url": "https://www.kabum.com.br/produto/1"})
+
+    with pytest.raises(AssertionError):
+        wait_for(lambda: called, timeout=1.5)
