@@ -635,3 +635,10 @@ def test_confirmed_offer_without_price_says_it_waits_for_google(client, session)
     page = client.get(f"/products/{product.id}").text
     assert "sem preço no Google" in page
     assert "confirmada" not in page
+
+
+def test_offer_priced_by_its_link_in_google_says_so(client, session):
+    product = make_product(session)
+    make_offer(session, product, slug="magalu", status=MatchStatus.confirmed,
+               price_source="google")  # fmt: skip
+    assert "via busca do Google" in client.get(f"/products/{product.id}").text

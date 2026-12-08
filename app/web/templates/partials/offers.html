@@ -55,9 +55,10 @@
           <td class="muted" data-label="Situação">
             {% if not r.offer.is_active %}desativada (falhou 5 vezes)
             {% elif r.offer.price_source == "serpapi" %}<span title="O app não abre o site desta loja: o preço vem do Google Shopping e é atualizado na busca semanal ou em Buscar ofertas de novo.">via Google Shopping</span>
+            {% elif r.offer.price_source == "google" %}<span title="O app não abre o site desta loja: o preço é o que o Google mostra no resultado deste link, atualizado na busca semanal ou em Buscar ofertas de novo.">via busca do Google</span>
             {% elif r.offer.price_source == "mercadolivre" %}<span title="Preço da busca do Mercado Livre, atualizado toda semana.">via busca do Mercado Livre</span>
             {% elif r.offer.last_error %}<span class="warn" title="{{ r.offer.last_error }}">erro: {{ r.offer.last_error|truncate(60) }}</span>
-            {% elif r.offer.last_price is none and not r.readable %}<span title="Esta loja não deixa o app abrir a página: o preço vem do Google Shopping, e o Google ainda não mostrou este produto nela. Aparece quando o Google listar (busca semanal ou Buscar ofertas).">sem preço no Google</span>
+            {% elif r.offer.last_price is none and not r.readable %}<span title="Esta loja não deixa o app abrir a página: o preço vem do Google Shopping, e o Google ainda não mostrou este produto nela. O app procura de novo na busca semanal ou em Buscar ofertas.">sem preço no Google</span>
             {% elif r.offer.match_status.value == "confirmed" %}confirmada
             {% else %}automática{% endif %}
           </td>
