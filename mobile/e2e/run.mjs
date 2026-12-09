@@ -1,4 +1,4 @@
-// Teste de ponta a ponta: o app do PC de verdade (com banco, tela Celular e sincronização), um
+// Teste de ponta a ponta: o app do PC de verdade (com banco, tela Aparelhos e sincronização), um
 // relay Nostr local e o app do celular no Chromium, com uma câmera de mentira mostrando o QR
 // code da tela do PC. Mede o fluxo que a pessoa faz: abrir o app, ler o QR code, ver os preços.
 //
@@ -83,14 +83,29 @@ async function main() {
   const pc = run([join(MOBILE, "e2e/pc.py"), join(work, "pc"), String(PC_PORT), relayUrl, appUrl]);
   await waitHttp(`http://127.0.0.1:${PC_PORT}/health`);
 
-  // 1. No PC: tela Celular, "Conectar celular", QR code na tela.
+  // 1. No PC: tela Aparelhos (o menu não tem mais Celular), "Adicionar aparelho", QR code na tela.
   const desktop = await launch();
   const pcPage = await desktop.newPage({ baseURL: `http://127.0.0.1:${PC_PORT}` });
   await pcPage.goto("/mobile");
-  check((await pcPage.locator(".qr svg").count()) >= 1, "tela Celular mostra o QR code para instalar o app");
-  await pcPage.getByRole("button", { name: "Conectar celular" }).click();
+  check(new URL(pcPage.url()).pathname === "/devices", "endereço antigo da tela Celular abre Aparelhos");
+  check((await pcPage.locator(".sidenav").getByRole("link", { name: "Celular" }).count()) === 0, "menu sem a aba Celular");
+  check(/Adicionar à Tela de Início/.test(await pcPage.locator("main").innerText()), "Aparelhos ensina a instalar o app do celular");
+  await pcPage.getByRole("button", { name: "Adicionar aparelho" }).click();
   const link = await pcPage.locator("#pairing input").inputValue();
+  check((await pcPage.locator("#pairing .qr svg").count()) === 1, "QR code do pareamento na tela");
   check(link.startsWith(`${appUrl}#p=`), "QR code de pareamento aponta para o app do celular");
+
+  // 1b. iPhone lendo o QR code com a câmera (Safari): pede para instalar e não gasta o código.
+  const iphoneBrowser = await launch();
+  const iphone = await (await iphoneBrowser.newContext({
+    viewport: { width: 390, height: 844 },
+    userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+  })).newPage();
+  await iphone.goto(link);
+  await iphone.locator(".hint").waitFor();
+  check(/continua valendo/.test(await iphone.locator(".hint").innerText()), "iPhone no Safari pede para instalar antes de conectar");
+  check((await iphone.evaluate(() => location.hash)) === "#/", "código some do endereço do Safari");
+  await iphoneBrowser.close();
 
   // 2. No celular: abre o app e lê o QR code com a câmera.
   const video = join(work, "qr.y4m");
@@ -138,10 +153,8 @@ async function main() {
   await phone.screenshot({ path: join(work, "adicionado.png") });
   await pcPage.goto("/");
   check(/Air fryer 5 litros/.test(await pcPage.locator("main").innerText()), "PC mostra o produto que veio do celular");
-  await pcPage.goto("/mobile");
 
   // O PC passa a listar o celular: menu Aparelhos, um card por aparelho.
-  await pcPage.getByRole("link", { name: "Ver aparelhos" }).waitFor({ timeout: 20000 });
   await pcPage.locator(".sidenav").getByRole("link", { name: "Aparelhos" }).click();
   await pcPage.locator(".device-card h3").first().waitFor({ timeout: 20000 });
   check((await pcPage.locator(".device-card h3").first().innerText()) === "Android", "menu Aparelhos mostra o celular num card");
@@ -164,8 +177,6 @@ async function main() {
   await phone.locator(".chart svg").click();
   check(await phone.locator(".chart-tip").isVisible(), "toque no gráfico mostra o dia");
   await phone.screenshot({ path: join(work, "produto.png"), fullPage: true });
-  await pcPage.goto("/mobile");
-  await pcPage.screenshot({ path: join(work, "pc-celular.png"), fullPage: true });
   await pcPage.goto("/devices");
   await pcPage.screenshot({ path: join(work, "pc-aparelhos.png"), fullPage: true });
   await phone.goto(appUrl + "#/");

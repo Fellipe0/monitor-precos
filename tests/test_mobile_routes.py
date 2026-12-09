@@ -1,4 +1,4 @@
-"""Testes das telas Celular e Aparelhos."""
+"""Testes da tela Aparelhos (celulares e outros PCs) e do pareamento."""
 
 import json
 from datetime import timedelta
@@ -96,27 +96,38 @@ def _link_data(html: str) -> dict:
     return json.loads(crypto.unb64url(link))
 
 
-def test_menu_has_the_phone_page(client, service):
-    """O menu tem a tela Celular."""
-    page = client.get("/")
+def test_menu_has_no_phone_page_apart_from_devices(client, service):
+    """O menu não tem mais a tela Celular: celular e outro PC se conectam em Aparelhos."""
+    page = LexborHTMLParser(client.get("/").text)
 
-    assert 'href="/mobile"' in page.text
+    hrefs = [a.attributes["href"] for a in page.css(".sidenav a")]
+    assert "/mobile" not in hrefs
+    assert "/devices" in hrefs
 
 
-def test_phone_page_shows_how_to_install_the_app(client, service, monkeypatch):
-    """A tela Celular mostra como instalar o app."""
+def test_old_phone_page_takes_you_to_devices(client, service):
+    """Quem abre o endereço antigo da tela Celular cai em Aparelhos."""
+    response = client.get("/mobile", follow_redirects=False)
+
+    assert response.status_code in (302, 303, 307, 308)
+    assert response.headers["location"] == "/devices"
+
+
+def test_devices_page_shows_how_to_install_the_phone_app(client, service, monkeypatch):
+    """A tela Aparelhos ensina a instalar o app do celular, no iPhone e no Android."""
     monkeypatch.setattr(settings, "mobile_app_url", "https://exemplo.github.io/app/")
 
-    page = client.get("/mobile")
+    page = client.get("/devices")
 
     assert page.status_code == 200
-    assert "https://exemplo.github.io/app/" in page.text
-    assert "<svg" in page.text  # QR code para abrir o app no celular
-    assert "Conectar celular" in page.text
+    assert 'href="https://exemplo.github.io/app/"' in page.text
+    assert "Adicionar à Tela de Início" in page.text
+    assert "Instalar app" in page.text
+    assert "Outro PC" in page.text
 
 
 def test_connect_button_shows_a_pairing_qr_code_and_starts_sync(client, service, session):
-    """O botão "Conectar celular" mostra o QR code e liga a sincronização."""
+    """O botão "Adicionar aparelho" mostra o QR code e liga a sincronização."""
     response = client.post("/mobile/pair")
 
     assert response.status_code == 200
@@ -151,15 +162,16 @@ def test_pairing_status_says_waiting_then_connected(client, service, session):
 
 
 def test_expired_pairing_asks_for_a_new_qr_code(client, service, session):
-    """Pareamento vencido pede um QR code novo."""
+    """Pareamento vencido pede um QR code novo, para celular ou outro PC."""
     device, _ = devices.start_pairing(session)
     device.expires_at = utcnow() - timedelta(minutes=1)
     session.add(device)
     session.commit()
 
-    page = client.get(f"/mobile/pair/{device.id}")
+    page = LexborHTMLParser(client.get(f"/mobile/pair/{device.id}").text)
 
-    assert "venceu" in page.text
+    assert "venceu" in page.text()
+    assert page.css_first("button").text().strip() == "Gerar código novo"
 
 
 def test_menu_has_the_devices_page(client, service):
@@ -186,13 +198,14 @@ def test_each_paired_phone_is_a_card_with_a_remove_button(client, service, sessi
         assert "Conectado em" in card.text()
 
 
-def test_devices_page_without_phones_points_to_the_phone_page(client, service):
-    """Sem celulares, a tela Aparelhos aponta para a tela Celular."""
+def test_devices_page_without_devices_says_how_to_add_one(client, service):
+    """Sem aparelhos, a tela Aparelhos diz como adicionar e não manda para outra tela."""
     page = client.get("/devices")
 
     assert page.status_code == 200
     assert "Nenhum aparelho conectado" in page.text
-    assert 'href="/mobile"' in page.text
+    assert "Adicionar aparelho" in page.text
+    assert 'href="/mobile"' not in page.text
 
 
 def test_devices_page_is_highlighted_in_the_menu(client, service):
@@ -200,16 +213,6 @@ def test_devices_page_is_highlighted_in_the_menu(client, service):
     page = LexborHTMLParser(client.get("/devices").text)
 
     assert page.css_first('.sidenav a[aria-current="page"]').attributes["href"] == "/devices"
-
-
-def test_phone_page_links_to_the_devices_list(client, service, session):
-    """A tela Celular leva à lista de aparelhos."""
-    _pair_phone(session)
-
-    page = LexborHTMLParser(client.get("/mobile").text)
-
-    link = page.css_first('main a[href="/devices"]')
-    assert "1" in link.text()
 
 
 def test_removing_a_phone_forgets_it_and_updates_sync(client, service, session):
@@ -304,15 +307,13 @@ def test_pairing_link_in_page_opens_the_phone_app(client, service, monkeypatch, 
     assert _link_data(text)["pc"] == devices.identity(session).keys.public
 
 
-def test_link_to_devices_refreshes_after_pairing(client, service, session):
-    """O link para Aparelhos se atualiza depois do pareamento."""
-    _pair_phone(session, "iPhone")
-
-    page = LexborHTMLParser(client.get("/mobile").text)
+def test_device_list_refreshes_after_pairing(client, service, session):
+    """A lista de Aparelhos se atualiza sozinha depois do pareamento."""
+    page = LexborHTMLParser(client.get("/devices").text)
     section = page.css_first("[hx-trigger='mobile-devices-changed from:body']")
 
+    assert section.attributes["hx-get"] == "/devices"
     assert section.attributes["hx-select"] == f"#{section.attributes['id']}"
-    assert section.css_first('a[href="/devices"]') is not None
 
 
 def test_pairing_done_offers_the_devices_list(client, service, session):

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addScreen, esc, listScreen, pairingScreen, productScreen } from "../src/views.js";
+import { addScreen, esc, listScreen, pairingScreen, productScreen, settingsScreen } from "../src/views.js";
 
 const product = {
   id: 3,
@@ -110,6 +110,26 @@ describe("pareamento", () => {
     expect(pairingScreen({ ios: true, standalone: false })).toContain("Adicionar à Tela de Início");
     expect(pairingScreen({ ios: true, standalone: true })).not.toContain("Adicionar à Tela de Início");
     expect(pairingScreen({ ios: false, standalone: false })).toContain("Ler QR code");
+  });
+
+  it("manda adicionar o aparelho em Aparelhos, no PC", () => {
+    const screen = pairingScreen({ ios: false, standalone: false });
+    expect(screen).toContain("<b>Aparelhos</b>");
+    expect(screen).toContain("<b>Adicionar aparelho</b>");
+    expect(screen).not.toContain("<b>Celular</b>");
+  });
+
+  it("QR code lido pelo Safari do iPhone avisa que o código continua valendo", () => {
+    const screen = pairingScreen({ ios: true, standalone: false, linkWaiting: true });
+    expect(screen).toContain("Adicionar à Tela de Início");
+    expect(screen).toContain("continua valendo");
+    expect(pairingScreen({ ios: true, standalone: false })).not.toContain("continua valendo");
+  });
+
+  it("configurações mandam remover o celular em Aparelhos", () => {
+    const screen = settingsScreen({ pairedAt: null, alerts: false, version: "1" });
+    expect(screen).toContain("<b>Aparelhos</b>");
+    expect(screen).not.toContain("<b>Celular</b>");
   });
 });
 

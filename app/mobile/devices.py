@@ -3,7 +3,7 @@
 O mesmo código serve para os dois. O celular lê o QR code; o outro PC recebe o mesmo conteúdo
 como texto (`connection_code`) e diz no "olá" que é um PC (`"kind": "pc"`).
 
-"Conectar celular" cria um aparelho esperando leitura, com chave própria, e o QR code com
+"Adicionar aparelho" cria um aparelho esperando leitura, com chave própria, e o QR code com
 tudo o que o app do celular precisa: a chave pública do PC, a chave do aparelho, os relays
 e a chave das notificações. O celular lê o QR code e publica um "olá" cifrado com essa
 chave; o PC guarda a chave pública do celular e, dali em diante, só conversa com ela.
@@ -75,7 +75,7 @@ def identity(session: Session) -> Identity:
 
 
 def pairing_url(session: Session, device: MobileDevice) -> str:
-    """Link do QR code de "Conectar celular".
+    """Link do QR code de "Adicionar aparelho".
 
     Args:
         session: Sessão do banco.

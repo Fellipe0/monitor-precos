@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as crypto from "../src/crypto.js";
-import { KIND_SIGNAL, KIND_STORED, Store, Sync, mergeSnapshot, parsePairing, sharedLink } from "../src/sync.js";
+import { KIND_SIGNAL, KIND_STORED, Store, Sync, linkOnOpen, mergeSnapshot, parsePairing, sharedLink } from "../src/sync.js";
 
 class MemoryStorage {
   constructor() { this.items = new Map(); }
@@ -196,6 +196,16 @@ describe("adicionar produto pelo celular", () => {
     expect(sharedLink("?text=Olha+esse+https%3A%2F%2Fmeli.la%2FabC1+barato")).toBe("https://meli.la/abC1");
     expect(sharedLink("?title=nada")).toBeNull();
     expect(sharedLink("")).toBeNull();
+  });
+
+  it("QR code lido pela câmera conecta na hora, menos no iPhone fora da tela inicial", () => {
+    const hash = "#p=abc";
+    expect(linkOnOpen({ hash, ios: false, standalone: false })).toBe("pair");
+    expect(linkOnOpen({ hash, ios: true, standalone: true })).toBe("pair");
+    // No Safari o código seria gasto e o app instalado não veria o pareamento.
+    expect(linkOnOpen({ hash, ios: true, standalone: false })).toBe("install");
+    expect(linkOnOpen({ hash: "#/", ios: true, standalone: false })).toBeNull();
+    expect(linkOnOpen({ hash: "", ios: false, standalone: false })).toBeNull();
   });
 });
 

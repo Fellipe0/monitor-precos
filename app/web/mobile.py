@@ -1,6 +1,7 @@
-"""Telas Celular (instalar o app e conectar pelo QR code) e Aparelhos (ver e remover)."""
+"""Tela Aparelhos: conectar celulares e outros PCs pelo QR code ou código, ver e remover."""
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import RedirectResponse
 from sqlmodel import Session
 
 from app.config import settings
@@ -30,29 +31,18 @@ templates.env.filters["qr"] = qr_svg
 
 
 @router.get("/mobile")
-def mobile_page(request: Request, session: Session = Depends(get_session)):
-    """Tela Celular: QR code para instalar o app e botão para conectar.
-
-    Args:
-        request: Requisição atual.
-        session: Sessão do banco.
+def mobile_page() -> RedirectResponse:
+    """Endereço da antiga tela Celular: celular e outro PC agora se conectam em Aparelhos.
 
     Returns:
-        A página renderizada.
+        Redirecionamento para a tela Aparelhos.
     """
-    return templates.TemplateResponse(
-        request,
-        "mobile.html",
-        {
-            "app_url": settings.mobile_app_url,
-            "phones": devices.phones(session),
-        },
-    )
+    return RedirectResponse("/devices", status_code=303)
 
 
 @router.get("/devices")
 def devices_page(request: Request, session: Session = Depends(get_session)):
-    """Tela Aparelhos: celulares conectados e o estado da sincronização.
+    """Tela Aparelhos: como conectar, os aparelhos conectados e o estado da sincronização.
 
     Args:
         request: Requisição atual.
@@ -65,6 +55,7 @@ def devices_page(request: Request, session: Session = Depends(get_session)):
         request,
         "devices.html",
         {
+            "app_url": settings.mobile_app_url,
             "phones": devices.phones(session),
             "computers": devices.computers(session),
             "sync": sync.service.status(),
@@ -74,7 +65,7 @@ def devices_page(request: Request, session: Session = Depends(get_session)):
 
 @router.post("/mobile/pair")
 def start_pairing(request: Request, session: Session = Depends(get_session)):
-    """Começa um pareamento e mostra o QR code de "Conectar celular".
+    """Começa um pareamento e mostra o QR code de "Adicionar aparelho".
 
     Liga a sincronização, que passa a esperar o celular nos relays.
 
