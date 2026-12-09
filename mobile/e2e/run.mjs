@@ -161,6 +161,11 @@ async function main() {
   await pcPage.locator(".sidenav").getByRole("link", { name: "Aparelhos" }).click();
   await pcPage.locator(".device-card h3").first().waitFor({ timeout: 20000 });
   check((await pcPage.locator(".device-card h3").first().innerText()) === "Android", "menu Aparelhos mostra o celular num card");
+  await pcPage.getByRole("button", { name: "Renomear Android" }).click();
+  await pcPage.getByLabel("Apelido").fill("Celular da cozinha");
+  await pcPage.getByRole("button", { name: "Salvar" }).click();
+  await pcPage.locator(".device-card h3", { hasText: "Celular da cozinha" }).waitFor({ timeout: 10000 });
+  check((await pcPage.locator(".device-card .device-model").first().innerText()) === "Android", "apelido no card, com o nome do aparelho embaixo");
 
   // 4. Conexão direta: o PC manda a lista pelo WebRTC (além da caixa postal nos relays).
   const direct = await phone.waitForFunction(() => document.body.dataset.link === "direct", null, { timeout: 30000 })

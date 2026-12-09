@@ -177,3 +177,67 @@ def test_seen_updates_last_contact(session):
     devices.seen(session, phone.public)
 
     assert session.get(MobileDevice, device.id).last_seen_at is not None
+
+
+def _paired(session, name: str = "iPhone") -> tuple[MobileDevice, crypto.Keys]:
+    """Celular já pareado.
+
+    Args:
+        session: Sessão do banco.
+        name: Nome que o celular manda no "olá".
+
+    Returns:
+        O aparelho pareado e as chaves do celular, para ele mandar outro "olá".
+    """
+    device, _ = devices.start_pairing(session)
+    phone = crypto.Keys()
+    return devices.accept_hello(session, _hello(device, phone, name=name)), phone
+
+
+def test_nickname_names_the_device_on_screen(session):
+    """O apelido passa a ser o nome do aparelho na tela; sem apelido, vale o nome que ele mandou."""
+    device, phone = _paired(session)
+    assert devices.label(device) == "iPhone"
+
+    renamed = devices.rename(session, device.id, "  iPhone da Ana  ")
+
+    assert renamed.nickname == "iPhone da Ana"
+    assert devices.label(renamed) == "iPhone da Ana"
+    assert renamed.name == "iPhone"  # o nome que o aparelho mandou continua guardado
+
+
+def test_empty_nickname_goes_back_to_the_device_name(session):
+    """Apagar o apelido volta ao nome que o aparelho mandou."""
+    device, phone = _paired(session)
+    devices.rename(session, device.id, "Trabalho")
+
+    renamed = devices.rename(session, device.id, "   ")
+
+    assert renamed.nickname is None
+    assert devices.label(renamed) == "iPhone"
+
+
+def test_nickname_is_cut_to_the_name_limit(session):
+    """Apelido longo é cortado no mesmo limite do nome."""
+    device, phone = _paired(session)
+
+    renamed = devices.rename(session, device.id, "x" * 100)
+
+    assert len(renamed.nickname) == devices.NAME_MAX
+
+
+def test_renaming_an_unknown_device_returns_none(session):
+    """Renomear um aparelho que não existe não faz nada."""
+    assert devices.rename(session, 999, "Casa") is None
+
+
+def test_nickname_survives_when_the_phone_says_hello_again(session):
+    """O apelido não some quando o celular manda outro "olá" (por exemplo, ao ligar os alertas)."""
+    device, phone = _paired(session)
+    devices.rename(session, device.id, "Celular da cozinha")
+
+    again = devices.accept_hello(session, _hello(device, phone, name="iPhone 15"))
+
+    assert again.name == "iPhone 15"
+    assert again.nickname == "Celular da cozinha"
+    assert devices.label(again) == "Celular da cozinha"

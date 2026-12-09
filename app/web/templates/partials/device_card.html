@@ -1,0 +1,41 @@
+{# Card de um aparelho na tela Aparelhos. Com editing, o título vira o formulário do apelido. #}
+{% import "partials/ui.html" as ui with context %}
+{% set pc = device.kind == "pc" %}
+{% set title = device_label(device) %}
+<li class="device-card" id="device-{{ device.id }}">
+  {% if editing %}
+    <form class="rename-form" hx-post="/mobile/devices/{{ device.id }}/rename" hx-target="closest .device-card" hx-swap="outerHTML">
+      <label for="nickname-{{ device.id }}">Apelido</label>
+      <input id="nickname-{{ device.id }}" name="nickname" type="text" class="input" maxlength="{{ name_max }}"
+             value="{{ device.nickname or '' }}" placeholder="{{ device.name }}" autocomplete="off" autofocus>
+      <p class="muted small-note">Vazio volta ao nome do aparelho ({{ device.name }}).</p>
+      <div class="rename-actions">
+        <button type="submit" class="btn btn-primary btn-sm">Salvar</button>
+        <button type="button" class="btn btn-ghost btn-sm" hx-get="/mobile/devices/{{ device.id }}/card"
+                hx-target="closest .device-card" hx-swap="outerHTML">Cancelar</button>
+      </div>
+    </form>
+  {% else %}
+    <div class="device-card-head">
+      <span class="device-icon">{{ ui.icon("monitor" if pc else "phone", 28) }}</span>
+      <div class="device-title">
+        <h3>{{ title }}</h3>
+        {% if device.nickname %}<p class="device-model muted">{{ device.name }}</p>{% endif %}
+      </div>
+      <button type="button" class="icon-btn" title="Dar um apelido" aria-label="Renomear {{ title }}"
+              hx-get="/mobile/devices/{{ device.id }}/rename" hx-target="closest .device-card" hx-swap="outerHTML">{{ ui.icon("edit") }}</button>
+    </div>
+  {% endif %}
+  <dl class="device-facts">
+    <div><dt>Conectado em</dt><dd>{{ device.paired_at|localtime }}</dd></div>
+    <div><dt>Último contato</dt><dd>{{ device.last_seen_at|localtime if device.last_seen_at else "ainda não" }}</dd></div>
+    {% if not pc %}
+    <div><dt>Alertas</dt><dd>
+      {% if device.push_subscription %}<span class="tag tag-on">ligados</span>
+      {% else %}<span class="muted">desligados</span>{% endif %}</dd></div>
+    {% endif %}
+  </dl>
+  <button type="button" class="btn btn-ghost btn-sm" hx-post="/mobile/devices/{{ device.id }}/delete"
+          data-confirm-title="Remover {{ title }}?" data-confirm-ok="Remover" data-confirm-tone="danger"
+          hx-confirm="{% if pc %}Ele perde o acesso a este PC na hora. Para usar de novo, conecte com um código novo.{% else %}Ele deixa de receber os preços e os alertas. Para usar de novo, conecte pelo QR code.{% endif %}">Remover</button>
+</li>

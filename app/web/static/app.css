@@ -741,8 +741,15 @@ tr.inactive td { color: var(--muted); }
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: var(--shadow); padding: var(--s4);
 }
-.device-card-head { display: flex; align-items: center; gap: var(--s3); }
-.device-card-head h3 { margin: 0; font-size: var(--fs-lg); }
+.device-card-head { display: flex; align-items: center; gap: var(--s3); width: 100%; }
+.device-card-head h3 { margin: 0; font-size: var(--fs-lg); overflow-wrap: anywhere; }
+.device-title { flex: 1; min-width: 0; }
+.device-model { margin: 2px 0 0; font-size: var(--fs-sm); }
+.device-card-head .icon-btn:hover { color: var(--accent); background: var(--accent-soft); }
+.rename-form { display: grid; gap: var(--s2); width: 100%; }
+.rename-form label { font-weight: 600; font-size: var(--fs-sm); }
+.rename-form .input { width: 100%; }
+.rename-actions { display: flex; gap: var(--s2); }
 .device-icon {
   display: grid; place-items: center; flex: none; width: 48px; height: 48px;
   border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent);

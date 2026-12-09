@@ -13,7 +13,7 @@
 
 <div id="pairing"></div>
 
-<section id="aparelhos" hx-get="/devices" hx-trigger="mobile-devices-changed from:body" hx-select="#aparelhos" hx-target="this" hx-swap="outerHTML">
+<section id="aparelhos" hx-disinherit="*" hx-get="/devices" hx-trigger="mobile-devices-changed from:body" hx-select="#aparelhos" hx-target="this" hx-swap="outerHTML">
 <div class="list-head">
   <h2>Conectados</h2>
   <span class="count">{{ phones|length + computers|length }}</span>
@@ -27,44 +27,13 @@
 {% if computers %}
   <h3 class="device-group">Computadores</h3>
   <ul class="device-cards">
-    {% for pc in computers %}
-      <li class="device-card">
-        <div class="device-card-head">
-          <span class="device-icon">{{ ui.icon("monitor", 28) }}</span>
-          <h3>{{ pc.name }}</h3>
-        </div>
-        <dl class="device-facts">
-          <div><dt>Conectado em</dt><dd>{{ pc.paired_at|localtime }}</dd></div>
-          <div><dt>Último contato</dt><dd>{{ pc.last_seen_at|localtime if pc.last_seen_at else "ainda não" }}</dd></div>
-        </dl>
-        <button type="button" class="btn btn-ghost btn-sm" hx-post="/mobile/devices/{{ pc.id }}/delete"
-                data-confirm-title="Remover {{ pc.name }}?" data-confirm-ok="Remover" data-confirm-tone="danger"
-                hx-confirm="Ele perde o acesso a este PC na hora. Para usar de novo, conecte com um código novo.">Remover</button>
-      </li>
-    {% endfor %}
+    {% for device in computers %}{% include "partials/device_card.html" %}{% endfor %}
   </ul>
 {% endif %}
 {% if phones %}
   {% if computers %}<h3 class="device-group">Celulares</h3>{% endif %}
   <ul class="device-cards">
-    {% for phone in phones %}
-      <li class="device-card">
-        <div class="device-card-head">
-          <span class="device-icon">{{ ui.icon("phone", 28) }}</span>
-          <h3>{{ phone.name }}</h3>
-        </div>
-        <dl class="device-facts">
-          <div><dt>Conectado em</dt><dd>{{ phone.paired_at|localtime }}</dd></div>
-          <div><dt>Último contato</dt><dd>{{ phone.last_seen_at|localtime if phone.last_seen_at else "ainda não" }}</dd></div>
-          <div><dt>Alertas</dt><dd>
-            {% if phone.push_subscription %}<span class="tag tag-on">ligados</span>
-            {% else %}<span class="muted">desligados</span>{% endif %}</dd></div>
-        </dl>
-        <button type="button" class="btn btn-ghost btn-sm" hx-post="/mobile/devices/{{ phone.id }}/delete"
-                data-confirm-title="Remover {{ phone.name }}?" data-confirm-ok="Remover" data-confirm-tone="danger"
-                hx-confirm="Ele deixa de receber os preços e os alertas. Para usar de novo, conecte pelo QR code.">Remover</button>
-      </li>
-    {% endfor %}
+    {% for device in phones %}{% include "partials/device_card.html" %}{% endfor %}
   </ul>
 {% endif %}
 {% if not phones and not computers %}

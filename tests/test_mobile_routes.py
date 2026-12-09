@@ -215,7 +215,7 @@ def test_each_paired_phone_is_a_card_with_a_remove_button(client, service, sessi
     cards = page.css(".device-card")
     assert [c.css_first("h3").text().strip() for c in cards] == ["iPhone do Felipe", "Android"]
     for card in cards:
-        assert card.css_first("button").text().strip() == "Remover"
+        assert [b.text().strip() for b in card.css("button")][-1] == "Remover"
         assert "Conectado em" in card.text()
 
 
@@ -389,3 +389,94 @@ def test_qr_code_scales_to_the_screen_width():
 
     assert svg.attributes.get("viewBox")
     assert "width" not in svg.attributes
+
+
+def test_each_device_card_has_a_rename_button(client, service, session):
+    """Cada card tem um botão para dar um apelido ao aparelho."""
+    device = _pair_phone(session, "iPhone")
+
+    page = LexborHTMLParser(client.get("/devices").text)
+
+    button = page.css_first('.device-card button[aria-label="Renomear iPhone"]')
+    assert button.attributes["hx-get"] == f"/mobile/devices/{device.id}/rename"
+    assert button.attributes["hx-target"] == "closest .device-card"
+
+
+def test_rename_form_shows_the_nickname_and_the_device_name(client, service, session):
+    """O formulário traz o apelido atual e lembra o nome que o aparelho mandou."""
+    device = _pair_phone(session, "iPhone")
+    devices.rename(session, device.id, "Celular da Ana")
+
+    page = LexborHTMLParser(client.get(f"/mobile/devices/{device.id}/rename").text)
+
+    form = page.css_first(".device-card form")
+    assert form.attributes["hx-post"] == f"/mobile/devices/{device.id}/rename"
+    field = form.css_first('input[name="nickname"]')
+    assert field.attributes["value"] == "Celular da Ana"
+    assert field.attributes["placeholder"] == "iPhone"
+    assert [b.text().strip() for b in form.css("button")] == ["Salvar", "Cancelar"]
+
+
+def test_saving_a_nickname_shows_it_on_the_card(client, service, session):
+    """Salvar o apelido mostra o card com o apelido e, embaixo, o nome do aparelho."""
+    device = _pair_phone(session, "iPhone")
+
+    page = LexborHTMLParser(
+        client.post(f"/mobile/devices/{device.id}/rename", data={"nickname": "iPhone da Ana"}).text
+    )
+
+    card = page.css_first(".device-card")
+    assert card.css_first("h3").text().strip() == "iPhone da Ana"
+    assert card.css_first(".device-model").text().strip() == "iPhone"
+    session.refresh(device)
+    assert device.nickname == "iPhone da Ana"
+
+
+def test_devices_page_shows_nicknames(client, service, session):
+    """A lista mostra o apelido como título e confirma a remoção pelo apelido."""
+    device = _pair_phone(session, "iPhone")
+    _pair_phone(session, "iPhone")
+    devices.rename(session, device.id, "iPhone da Ana")
+
+    page = LexborHTMLParser(client.get("/devices").text)
+
+    cards = page.css(".device-card")
+    assert [c.css_first("h3").text().strip() for c in cards] == ["iPhone da Ana", "iPhone"]
+    assert cards[1].css_first(".device-model") is None  # sem apelido, não repete o nome
+    remove = cards[0].css("button")[-1]
+    assert remove.attributes["data-confirm-title"] == "Remover iPhone da Ana?"
+
+
+def test_cancel_rename_brings_the_card_back(client, service, session):
+    """Cancelar volta ao card como estava."""
+    device = _pair_phone(session, "iPhone")
+
+    page = LexborHTMLParser(client.get(f"/mobile/devices/{device.id}/card").text)
+
+    assert page.css_first(".device-card h3").text().strip() == "iPhone"
+    assert page.css_first(".device-card form") is None
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [("get", "/mobile/devices/999/rename"), ("get", "/mobile/devices/999/card"),
+     ("post", "/mobile/devices/999/rename")],
+)  # fmt: skip
+def test_rename_of_unknown_device_is_404(client, service, method, path):
+    """Renomear um aparelho que não existe dá 404."""
+    if method == "post":
+        response = client.post(path, data={"nickname": "x"})
+    else:
+        response = client.get(path)
+
+    assert response.status_code == 404
+
+
+def test_card_buttons_do_not_inherit_the_list_refresh(client, service, session):
+    """Os botões do card não herdam o hx-select da lista: senão o card some ao renomear."""
+    _pair_phone(session, "iPhone")
+
+    page = LexborHTMLParser(client.get("/devices").text)
+    section = page.css_first("[hx-trigger='mobile-devices-changed from:body']")
+
+    assert section.attributes.get("hx-disinherit") == "*"

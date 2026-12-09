@@ -1,7 +1,7 @@
 """Tela Aparelhos: conectar celulares e outros PCs pelo QR code ou código, ver e remover."""
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import RedirectResponse, Response
 from sqlmodel import Session
 
 from app.db import get_session
@@ -29,6 +29,8 @@ def qr_svg(text: str) -> str:
 
 
 templates.env.filters["qr"] = qr_svg
+templates.env.globals["device_label"] = devices.label
+templates.env.globals["name_max"] = devices.NAME_MAX
 
 
 @router.get("/mobile")
@@ -142,6 +144,78 @@ def remove_device(request: Request, device_id: int, session: Session = Depends(g
         raise HTTPException(404, "Celular não encontrado")
     sync.service.refresh()
     return _redirect(request, "/devices?msg=device_removed")
+
+
+def _device_card(request: Request, device: MobileDevice | None, editing: bool = False) -> Response:
+    """Card de um aparelho, para trocar no lugar do que está na tela.
+
+    Args:
+        request: Requisição atual.
+        device: Aparelho, ou None se não existe.
+        editing: Mostra o formulário do apelido no lugar do título.
+
+    Returns:
+        O trecho da página com o card.
+
+    Raises:
+        HTTPException: 404 se o aparelho não existe.
+    """
+    if device is None or device.pubkey is None:
+        raise HTTPException(404, "Aparelho não encontrado")
+    return templates.TemplateResponse(
+        request, "partials/device_card.html", {"device": device, "editing": editing}
+    )
+
+
+@router.get("/mobile/devices/{device_id}/card")
+def device_card(request: Request, device_id: int, session: Session = Depends(get_session)):
+    """Card do aparelho como está (o Cancelar do apelido).
+
+    Args:
+        request: Requisição atual.
+        device_id: Id do aparelho.
+        session: Sessão do banco.
+
+    Returns:
+        O trecho da página com o card.
+    """
+    return _device_card(request, session.get(MobileDevice, device_id))
+
+
+@router.get("/mobile/devices/{device_id}/rename")
+def rename_form(request: Request, device_id: int, session: Session = Depends(get_session)):
+    """Card com o formulário do apelido.
+
+    Args:
+        request: Requisição atual.
+        device_id: Id do aparelho.
+        session: Sessão do banco.
+
+    Returns:
+        O trecho da página com o formulário.
+    """
+    return _device_card(request, session.get(MobileDevice, device_id), editing=True)
+
+
+@router.post("/mobile/devices/{device_id}/rename")
+def rename_device(
+    request: Request,
+    device_id: int,
+    nickname: str = Form(""),
+    session: Session = Depends(get_session),
+):
+    """Salva o apelido do aparelho (vazio volta ao nome que ele mandou).
+
+    Args:
+        request: Requisição atual.
+        device_id: Id do aparelho.
+        nickname: Apelido digitado.
+        session: Sessão do banco.
+
+    Returns:
+        O card com o apelido novo.
+    """
+    return _device_card(request, devices.rename(session, device_id, nickname))
 
 
 @router.get("/mobile/selftest")
