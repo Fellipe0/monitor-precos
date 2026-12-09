@@ -1,6 +1,6 @@
 [project]
 name = "price-monitor"
-version = "0.4.2"
+version = "0.4.3"
 description = "Monitor de preÃ§os local para uso pessoal"
 readme = "README.md"
 license = "GPL-3.0-only"
