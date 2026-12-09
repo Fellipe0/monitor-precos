@@ -24,19 +24,20 @@ export function statusBar(s) {
   return `<div class="status ${s.tone}" role="status">${esc(s.text)}</div>`;
 }
 
-export function pairingScreen({ standalone, ios, error }) {
+export function pairingScreen({ standalone, ios, error, linkWaiting }) {
   const installHint =
     ios && !standalone
       ? `<div class="card hint"><b>Instale primeiro.</b> Toque em Compartilhar
          <span aria-hidden="true">⎙</span> e em <b>Adicionar à Tela de Início</b>. Depois abra o
-         Price Monitor pelo ícone e leia o QR code de lá: no iPhone, os alertas só funcionam assim.</div>`
+         Price Monitor pelo ícone e leia o QR code de lá: no iPhone, os alertas só funcionam assim.
+         ${linkWaiting ? "O QR code que você leu continua valendo por alguns minutos: use o mesmo." : ""}</div>`
       : "";
   return `
     <section class="pair">
       <h1>Ver os preços no celular</h1>
       ${installHint}
       <ol class="steps">
-        <li>No PC, abra o Price Monitor, vá em <b>Celular</b> e clique em <b>Conectar celular</b>.</li>
+        <li>No PC, abra o Price Monitor, vá em <b>Aparelhos</b> e clique em <b>Adicionar aparelho</b>.</li>
         <li>Toque em <b>Ler QR code</b> e aponte para o código da tela do PC.</li>
       </ol>
       ${error ? `<p class="error" role="alert">${esc(error)}</p>` : ""}
@@ -138,7 +139,7 @@ export function settingsScreen({ pairedAt, alerts, version }) {
       ${alerts ? "" : `<button id="enable-alerts" class="btn">Ativar alertas</button>`}
       <hr>
       <p class="muted small">Desconectar apaga deste celular a lista e a ligação com o PC. Para usar de
-        novo, leia outro QR code. No PC, remova o celular em <b>Celular</b>.</p>
+        novo, leia outro QR code. No PC, remova o celular em <b>Aparelhos</b>.</p>
       <button id="unpair" class="btn danger">Desconectar deste PC</button>
       <p class="muted small">Versão ${esc(version)}</p>
     </section>`;

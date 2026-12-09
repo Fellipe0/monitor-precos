@@ -37,6 +37,14 @@ export function sharedLink(search) {
   return null;
 }
 
+// O que fazer ao abrir com o link do QR code (#p=…), lido pela câmera do celular: conectar na
+// hora, ou, no iPhone fora da tela inicial, pedir para instalar antes. O app instalado no iPhone
+// não vê o que o Safari guardou, e o código serve para um aparelho só: conectar no Safari o gastaria.
+export function linkOnOpen({ hash, ios, standalone }) {
+  if (!(hash || "").startsWith("#p=")) return null;
+  return ios && !standalone ? "install" : "pair";
+}
+
 // ------------------------------------------------------------------ o que fica no celular
 
 export class Store {

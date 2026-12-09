@@ -16,9 +16,25 @@
   <div id="pairing">
     <button type="button" class="btn btn-primary" hx-post="/mobile/pair" hx-target="#pairing">{{ ui.icon("plus") }} Adicionar aparelho</button>
   </div>
-  <p class="muted small-note">Celular: precisa ter o app instalado (veja em <a href="/mobile">Celular</a>)
-    e ler o QR code. Outro PC: com o Price Monitor instalado, abra <b>Outro PC</b> no menu dele e
-    cole o código para outro PC.</p>
+  <div class="add-how">
+    <article>
+      <h2>{{ ui.icon("phone") }} Celular</h2>
+      <p class="small-note">Clique em <b>Adicionar aparelho</b> e aponte a câmera do celular para o
+        QR code: ele abre o app do Price Monitor
+        (<a href="{{ app_url }}" target="_blank" rel="noopener">{{ app_url }}</a>), no Android ou no iPhone.</p>
+      <ul class="hint-list">
+        <li><b>iPhone:</b> no Safari, toque em Compartilhar e em <b>Adicionar à Tela de Início</b>.
+          Abra o app pelo ícone e toque em <b>Ler QR code</b>: no iPhone, os alertas só funcionam assim.</li>
+        <li><b>Android:</b> o app já conecta ao abrir. Para ter o ícone, toque em <b>Instalar app</b>
+          no Chrome (ou no menu ⋮, <b>Adicionar à tela inicial</b>).</li>
+      </ul>
+    </article>
+    <article>
+      <h2>{{ ui.icon("monitor") }} Outro PC</h2>
+      <p class="small-note">Com o Price Monitor instalado, abra <b>Outro PC</b> no menu dele e cole o
+        <b>Código para outro PC</b>, que aparece embaixo do QR code.</p>
+    </article>
+  </div>
 </section>
 
 <section id="aparelhos" hx-get="/devices" hx-trigger="mobile-devices-changed from:body" hx-select="#aparelhos" hx-target="this" hx-swap="outerHTML">
@@ -76,9 +92,8 @@
   </ul>
 {% endif %}
 {% if not phones and not computers %}
-  <div class="empty">Nenhum aparelho conectado. Toque em <b>Adicionar aparelho</b> e leia o
-    QR code com o app do celular (como instalar: <a href="/mobile">Celular</a>) ou cole o código
-    em <b>Outro PC</b>, no outro computador.</div>
+  <div class="empty">Nenhum aparelho conectado. Clique em <b>Adicionar aparelho</b> e leia o
+    QR code com o celular ou cole o código em <b>Outro PC</b>, no outro computador.</div>
 {% endif %}
 </section>
 {% endblock %}

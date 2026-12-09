@@ -4,7 +4,7 @@ import jsQR from "jsqr";
 import * as crypto from "./crypto.js";
 import { status } from "./status.js";
 import { wireChart } from "./chart.js";
-import { Store, Sync, parsePairing, sharedLink } from "./sync.js";
+import { Store, Sync, linkOnOpen, parsePairing, sharedLink } from "./sync.js";
 import * as views from "./views.js";
 
 const VERSION = globalThis.__APP_VERSION__ || "dev";
@@ -17,6 +17,7 @@ let sync = null;
 let scanning = null;
 let period = "all"; // período do gráfico, como o padrão do PC
 let adding = {}; // tela Adicionar produto: link, nome, esperando o PC, erro
+let linkWaiting = false; // iPhone no Safari leu o QR code: instalar antes de conectar
 let notice = null; // recado no topo da lista ("Pronto: … entrou na lista")
 
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
@@ -35,7 +36,7 @@ function render() {
   const bar = $("status-bar");
   if (!pairing) {
     bar.innerHTML = "";
-    main.innerHTML = views.pairingScreen({ ios, standalone: standalone(), error: render.error });
+    main.innerHTML = views.pairingScreen({ ios, standalone: standalone(), error: render.error, linkWaiting });
     $("scan").onclick = scanQr;
     $("paste").onclick = () => pair($("link").value);
     return;
@@ -142,7 +143,7 @@ async function subscribePush(vapid) {
 async function pair(text) {
   const data = parsePairing(text);
   if (!data) {
-    render.error = "Esse código não é do Price Monitor. Gere um novo no PC, em Celular.";
+    render.error = "Esse código não é do Price Monitor. Gere um novo no PC, em Aparelhos.";
     render();
     return;
   }
@@ -233,12 +234,15 @@ export async function boot() {
     adding = { url: shared };
     history.replaceState(null, "", location.pathname + "#/add");
   }
-  // Câmera do Android abrindo o link do QR code direto no navegador.
-  if (location.hash.startsWith("#p=")) {
+  // Câmera do celular abrindo o link do QR code direto no navegador.
+  const onLink = linkOnOpen({ hash: location.hash, ios, standalone: standalone() });
+  if (onLink) {
     const link = location.href;
     history.replaceState(null, "", location.pathname + "#/");
-    await pair(link);
-  } else if (store.pairing) {
+    if (onLink === "pair") await pair(link);
+    else linkWaiting = true;
+  }
+  if (onLink !== "pair" && store.pairing) {
     await startSync();
   }
   render();

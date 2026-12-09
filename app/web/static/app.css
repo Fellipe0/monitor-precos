@@ -708,19 +708,7 @@ tr.inactive td { color: var(--muted); }
   animation: spin 0.8s linear infinite; vertical-align: -0.1rem;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
-/* Celular */
-.mobile-steps { display: grid; gap: var(--s4); }
-.mobile-step {
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-  box-shadow: var(--shadow); padding: var(--s4) var(--s5);
-}
-.mobile-step h2 { display: flex; align-items: center; gap: var(--s2); }
-.mobile-step p { font-size: var(--fs-sm); }
-.step-n {
-  display: inline-grid; place-items: center; width: 1.6em; height: 1.6em; flex: none;
-  border-radius: var(--radius-full); background: var(--accent-soft); color: var(--accent);
-  font-size: var(--fs-sm);
-}
+/* Aparelhos */
 .qr { display: inline-block; background: #fff; padding: var(--s2); border-radius: var(--radius-sm); line-height: 0; }
 .hint-list { margin: var(--s2) 0 0; padding-left: 1.2em; font-size: var(--fs-sm); color: var(--muted); }
 .hint-list li + li { margin-top: var(--s1); }
@@ -729,14 +717,14 @@ tr.inactive td { color: var(--muted); }
 .pairing details { width: 100%; font-size: var(--fs-sm); }
 .pairing .input { width: 100%; margin-top: var(--s2); }
 .sync-state { font-size: var(--fs-sm); }
-.devices-link { margin-top: var(--s5); }
-.devices-link .btn { display: inline-flex; align-items: center; gap: var(--s2); }
 .add-device {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: var(--shadow); padding: var(--s4) var(--s5); display: grid; gap: var(--s3);
 }
 .add-device .btn { display: inline-flex; align-items: center; gap: var(--s2); }
 .small-note { margin: 0; font-size: var(--fs-sm); }
+.add-how { display: grid; gap: var(--s4); align-items: start; }
+.add-how h2 { display: flex; align-items: center; gap: var(--s2); margin: 0 0 var(--s2); font-size: var(--fs-md, 1rem); }
 .device-cards {
   list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3);
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
@@ -757,7 +745,7 @@ tr.inactive td { color: var(--muted); }
 .device-facts dt { color: var(--muted); }
 .device-facts dd { margin: 0; text-align: right; }
 @media (min-width: 900px) {
-  .mobile-steps { grid-template-columns: 1fr 1fr; align-items: start; }
+  .add-how { grid-template-columns: 1fr 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {

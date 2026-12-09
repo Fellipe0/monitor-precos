@@ -190,7 +190,7 @@ class Phone:
 
         Args:
             relay: Relay usado.
-            pairing_url: Link do QR code de "Conectar celular".
+            pairing_url: Link do QR code de "Adicionar aparelho".
         """
         self.relay = relay
         self.data = json.loads(crypto.unb64url(pairing_url.split("#p=")[1]))

@@ -57,11 +57,11 @@ comparar lojas do mesmo jeito.
 - **Lojas.** Lojas liberadas e bloqueadas. Uma loja bloqueada deixa de ser consultada, some de
   todos os produtos e sai do valor médio.
 - **Lixeira.** Produtos removidos. Dá para restaurar; depois de 30 dias são apagados de vez.
-- **Celular.** QR code para instalar o app do celular e botão **Conectar celular** (mostra o QR
-  code do pareamento, válido por 15 minutos).
-- **Aparelhos.** Um card por celular e por PC conectado (desde quando, último contato, alertas
-  ligados ou não) com o botão **Remover**, e o estado da conexão com os relays. **Adicionar
-  aparelho** mostra o QR code (celular) e o código para outro PC.
+- **Aparelhos.** Onde se conectam o celular e o outro PC. **Adicionar aparelho** mostra o QR code
+  (celular) e, embaixo, o código para outro PC, os dois válidos por 15 minutos e para um aparelho
+  só; a tela também ensina a instalar o app do celular. Um card por celular e por PC conectado
+  (desde quando, último contato, alertas ligados ou não) com o botão **Remover**, e o estado da
+  conexão com os relays.
 - **Outro PC.** Liga este PC a um PC principal pelo código de conexão (ver abaixo).
 
 ### Outro PC usando o PC principal
@@ -92,10 +92,11 @@ vence, aparece outro. Neste PC a tela continua em <http://127.0.0.1:8765/>; Ctrl
 
 ### App do celular
 
-1. No celular, leia o primeiro QR code da tela **Celular** (ou abra
-   <https://fellipe0.github.io/monitor-precos/>). No iPhone, toque em Compartilhar e em
-   **Adicionar à Tela de Início** e abra pelo ícone; no Android, **Instalar app**.
-2. No app do celular, toque em **Ler QR code** e aponte para o código de **Conectar celular**.
+1. No PC, abra **Aparelhos** e clique em **Adicionar aparelho**. Aponte a câmera do celular
+   para o QR code: ele abre o app (<https://fellipe0.github.io/monitor-precos/>).
+2. No Android, o app já conecta; para ter o ícone, toque em **Instalar app**. No iPhone, o app
+   pede para instalar antes (o código não é gasto): toque em Compartilhar e em **Adicionar à Tela
+   de Início**, abra pelo ícone, toque em **Ler QR code** e aponte para o mesmo QR code.
 3. A lista chega em segundos. Tocar num produto abre as lojas, o botão **Abrir loja** e o
    mesmo gráfico do PC (7 dias, 30 dias ou tudo, até um ano).
 

@@ -435,10 +435,11 @@ PWA em `mobile/` (JavaScript puro, empacotado com esbuild), publicado no GitHub 
 workflow `mobile-pages.yml` (<https://fellipe0.github.io/monitor-precos/>, `MOBILE_APP_URL`).
 Não tem servidor do projeto nem conta: cada PC é o servidor dos próprios celulares.
 
-- **Pareamento.** **Conectar celular** cria um `mobile_devices` com um segredo de 32 bytes e
+- **Pareamento.** **Adicionar aparelho**, em Aparelhos, cria um `mobile_devices` com um segredo de 32 bytes e
   mostra `MOBILE_APP_URL#p=<base64url de {v, pc, k, r, vapid}>`: chave pública do PC, segredo,
   relays e chave VAPID. O que vem depois do `#` não sai do celular. O app lê o QR (jsQR na câmera,
-  ou a câmera do sistema abrindo o link), cria a própria chave e publica um "olá" assinado e
+  ou a câmera do sistema abrindo o link; no iPhone fora da Tela de Início o app só pede para
+  instalar e não gasta o código, porque o app instalado não vê o que o Safari guardou), cria a própria chave e publica um "olá" assinado e
   cifrado. O PC aceita o primeiro olá dentro dos 15 minutos; depois disso, só da mesma chave.
 - **Transporte.** Eventos Nostr (NIP-01) nos relays de `MOBILE_RELAYS`. Conteúdo sempre em
   AES-256-GCM com o segredo do celular, sobre zlib. A tag `d` de cada caixa é um hash do segredo,

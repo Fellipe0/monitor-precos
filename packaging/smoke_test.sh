@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # CI: abre o app empacotado e confere que ele sobe de verdade: banco migrado, /health ok, página
-# inicial, tela Celular (com o que o app do celular precisa), Chromium baixado e janela ainda
+# inicial, tela Aparelhos (com o QR code e o que o app do celular precisa), Chromium baixado e janela ainda
 # aberta no fim. Depois fecha o app e confere o modo servidor (--servidor, sem janela).
 #   bash packaging/smoke_test.sh <executável> <pasta de dados do app>
 set -uo pipefail
@@ -32,8 +32,10 @@ grep -q "Price Monitor" <<<"$home" || fail "página inicial não abriu"
 # Celular: criptografia, QR code, notificação e conexão direta (bibliotecas nativas no pacote).
 mobile="$(curl -fsS "$URL/mobile/selftest")" || fail "/mobile/selftest não respondeu"
 grep -q '"ok":true' <<<"$mobile" || fail "app do celular sem o que precisa: $mobile"
-page="$(curl -fsS "$URL/mobile")" || fail "tela Celular não abriu"
-grep -q "<svg" <<<"$page" || fail "tela Celular sem QR code"
+page="$(curl -fsS "$URL/devices")" || fail "tela Aparelhos não abriu"
+grep -q "Adicionar aparelho" <<<"$page" || fail "tela Aparelhos sem o botão Adicionar aparelho"
+qr="$(curl -fsS -X POST "$URL/mobile/pair")" || fail "Adicionar aparelho não respondeu"
+grep -q "<svg" <<<"$qr" || fail "Adicionar aparelho sem QR code"
 
 for _ in $(seq 300); do
   grep -q "Chromium pronto" "$LOG" 2>/dev/null && break
