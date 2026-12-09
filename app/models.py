@@ -382,7 +382,8 @@ class MobileDevice(SQLModel, table=True):
 
     Attributes:
         id: Chave primária.
-        name: Nome do aparelho.
+        name: Nome que o aparelho manda (o modelo ou o nome do PC); muda a cada "olá".
+        nickname: Apelido dado no PC; quando existe, é o nome que aparece na tela.
         kind: "phone" (o app do celular) ou "pc" (outro PC usando este).
         secret: Chave do aparelho.
         pubkey: Chave pública Nostr do celular; vazia enquanto espera a leitura.
@@ -397,6 +398,7 @@ class MobileDevice(SQLModel, table=True):
 
     id: int | None = Field(default=None, primary_key=True)
     name: str = "Celular"
+    nickname: str | None = None
     kind: str = "phone"  # "phone" (o app do celular) ou "pc" (outro PC usando este)
     secret: str = Field(unique=True)
     pubkey: str | None = Field(default=None, index=True)

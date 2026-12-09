@@ -60,8 +60,9 @@ comparar lojas do mesmo jeito.
 - **Aparelhos.** Onde se conectam o celular e o outro PC. **Adicionar aparelho** abre um painel
   com o QR code (celular), o passo a passo do iPhone e do Android e o código para outro PC, com o
   botão **Copiar**; o código vale por 15 minutos e para um aparelho só. Um card por celular e por
-  PC conectado (desde quando, último contato, alertas ligados ou não) com o botão **Remover**, e o
-  estado da conexão com os relays.
+  PC conectado (desde quando, último contato, alertas ligados ou não) com o botão **Remover**, o
+  lápis para dar um apelido (para saber qual é qual; vazio volta ao nome do aparelho) e o estado
+  da conexão com os relays.
 - **Outro PC.** Liga este PC a um PC principal pelo código de conexão (ver abaixo).
 
 ### Outro PC usando o PC principal

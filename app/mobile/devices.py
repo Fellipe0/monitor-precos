@@ -321,6 +321,41 @@ def remove(session: Session, device_id: int) -> MobileDevice | None:
     return device
 
 
+def label(device: MobileDevice) -> str:
+    """Nome do aparelho na tela: o apelido, se houver, ou o nome que ele mandou.
+
+    Args:
+        device: Aparelho.
+
+    Returns:
+        O nome para mostrar.
+    """
+    return device.nickname or device.name
+
+
+def rename(session: Session, device_id: int, nickname: str) -> MobileDevice | None:
+    """Dá um apelido ao aparelho, para saber qual é qual (texto vazio tira o apelido).
+
+    O apelido fica separado do nome que o aparelho manda: um "olá" novo não o apaga.
+
+    Args:
+        session: Sessão do banco.
+        device_id: Id do aparelho.
+        nickname: Apelido; espaços nas pontas saem e o texto é cortado em NAME_MAX.
+
+    Returns:
+        O aparelho com o apelido novo, ou None se não existia.
+    """
+    device = session.get(MobileDevice, device_id)
+    if device is None:
+        return None
+    device.nickname = nickname.strip()[:NAME_MAX] or None
+    session.add(device)
+    session.commit()
+    session.refresh(device)
+    return device
+
+
 def drop_push(session: Session, device_id: int) -> None:
     """Esquece a assinatura de notificação do celular.
 

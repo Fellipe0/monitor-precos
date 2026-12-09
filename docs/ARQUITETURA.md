@@ -173,7 +173,8 @@ código a cada subida e nunca mexe em `enabled`.
 
 Celular e outro PC: `mobile_identity` (uma linha: chave Nostr do PC e chave VAPID dos alertas,
 criadas no primeiro uso) e `mobile_devices` (um por aparelho pareado ou código esperando
-leitura: nome, `kind` = `phone` ou `pc`, segredo próprio, chave pública do aparelho, assinatura
+leitura: nome que o aparelho manda, `nickname` (apelido dado no PC, que um "olá" novo não apaga),
+`kind` = `phone` ou `pc`, segredo próprio, chave pública do aparelho, assinatura
 de push, `expires_at` do código, `paired_at`, `last_seen_at`). Um código que não foi usado em 15
 minutos vence e a linha é apagada.
 
