@@ -59,7 +59,7 @@ comparar lojas do mesmo jeito.
 - **Lixeira.** Produtos removidos. Dá para restaurar; depois de 30 dias são apagados de vez.
 - **Aparelhos.** Onde se conectam o celular e o outro PC. **Adicionar aparelho** mostra o QR code
   (celular) e, embaixo, o código para outro PC, os dois válidos por 15 minutos e para um aparelho
-  só; a tela também ensina a instalar o app do celular. Um card por celular e por PC conectado
+  só, junto com o passo a passo do celular (iPhone e Android) e o botão **Copiar** do código. Um card por celular e por PC conectado
   (desde quando, último contato, alertas ligados ou não) com o botão **Remover**, e o estado da
   conexão com os relays.
 - **Outro PC.** Liga este PC a um PC principal pelo código de conexão (ver abaixo).

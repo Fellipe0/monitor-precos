@@ -113,17 +113,38 @@ def test_old_phone_page_takes_you_to_devices(client, service):
     assert response.headers["location"] == "/devices"
 
 
-def test_devices_page_shows_how_to_install_the_phone_app(client, service, monkeypatch):
-    """A tela Aparelhos ensina a instalar o app do celular, no iPhone e no Android."""
-    monkeypatch.setattr(settings, "mobile_app_url", "https://exemplo.github.io/app/")
+def test_devices_page_starts_clean_with_the_add_button_in_the_header(client, service):
+    """A tela Aparelhos abre só com o cabeçalho, o botão e a lista: o passo a passo vem com o QR."""
+    page = LexborHTMLParser(client.get("/devices").text)
 
-    page = client.get("/devices")
+    button = page.css_first(".page-head button")
+    assert "Adicionar aparelho" in button.text()
+    assert page.css_first("#pairing").text().strip() == ""
+    assert "Adicionar à Tela de Início" not in page.text()
 
-    assert page.status_code == 200
-    assert 'href="https://exemplo.github.io/app/"' in page.text
-    assert "Adicionar à Tela de Início" in page.text
-    assert "Instalar app" in page.text
-    assert "Outro PC" in page.text
+
+def test_pairing_panel_explains_phone_and_other_pc_next_to_the_qr_code(client, service, session):
+    """O painel do QR code explica o celular (iPhone e Android) e mostra o código do outro PC."""
+    page = LexborHTMLParser(client.post("/mobile/pair").text)
+    code = devices.connection_code(session, devices.waiting(session)[0])
+
+    panel = page.css_first(".pairing-panel")
+    assert panel.css_first(".qr svg") is not None
+    titles = [h.text().strip() for h in panel.css(".pairing-way h3")]
+    assert titles == ["Celular", "Outro PC"]
+    assert "Adicionar à Tela de Início" in panel.text()
+    assert "Instalar app" in panel.text()
+    assert panel.css_first(".pairing-code").attributes["value"] == code
+    assert panel.css_first("button.copy").text().strip() == "Copiar"
+
+
+def test_waiting_pairing_refreshes_only_itself(client, service):
+    """O QR code em espera se atualiza sem apagar o lugar onde a tela o mostra."""
+    page = LexborHTMLParser(client.post("/mobile/pair").text)
+
+    panel = page.css_first(".pairing-panel")
+    assert panel.attributes["hx-target"] == "this"
+    assert panel.attributes["hx-swap"] == "outerHTML"
 
 
 def test_connect_button_shows_a_pairing_qr_code_and_starts_sync(client, service, session):
@@ -316,13 +337,16 @@ def test_device_list_refreshes_after_pairing(client, service, session):
     assert section.attributes["hx-select"] == f"#{section.attributes['id']}"
 
 
-def test_pairing_done_offers_the_devices_list(client, service, session):
-    """Pareamento concluído oferece a lista de aparelhos."""
+def test_pairing_done_offers_to_add_another_device(client, service, session):
+    """Pareamento concluído diz quem conectou e oferece adicionar outro."""
     device = _pair_phone(session, "iPhone")
 
-    page = client.get(f"/mobile/pair/{device.id}")
+    page = LexborHTMLParser(client.get(f"/mobile/pair/{device.id}").text)
 
-    assert 'href="/devices"' in page.text
+    assert "iPhone conectado" in page.text()
+    button = page.css_first("button")
+    assert button.text().strip() == "Adicionar outro"
+    assert button.attributes["hx-target"] == "#pairing"
 
 
 def test_remove_button_reloads_the_devices_page(client, service, session):
@@ -339,7 +363,7 @@ def test_devices_page_has_an_add_button_that_shows_the_pairing_qr_code(client, s
     """A tela Aparelhos tem um botão que mostra o QR code do pareamento."""
     page = LexborHTMLParser(client.get("/devices").text)
 
-    button = page.css_first("#pairing button")
+    button = page.css_first(".page-head button")
     assert "Adicionar aparelho" in button.text()
     assert button.attributes["hx-post"] == "/mobile/pair"
     assert button.attributes["hx-target"] == "#pairing"
@@ -355,3 +379,13 @@ def test_cards_refresh_when_a_phone_is_added_from_the_devices_page(client, servi
     assert section.attributes["hx-get"] == "/devices"
     assert section.attributes["hx-select"] == f"#{section.attributes['id']}"
     assert section.css_first(".device-card h3").text().strip() == "iPhone"
+
+
+def test_qr_code_scales_to_the_screen_width():
+    """O QR code não tem tamanho fixo: cabe na tela do celular e a tela do PC limita pelo CSS."""
+    from app.web.mobile import qr_svg
+
+    svg = LexborHTMLParser(qr_svg("https://exemplo.github.io/app/#p=abc")).css_first("svg")
+
+    assert svg.attributes.get("viewBox")
+    assert "width" not in svg.attributes

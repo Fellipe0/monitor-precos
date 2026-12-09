@@ -4,7 +4,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlmodel import Session
 
-from app.config import settings
 from app.db import get_session
 from app.mobile import devices, selftest, sync
 from app.models import MobileDevice
@@ -20,11 +19,13 @@ def qr_svg(text: str) -> str:
         text: Texto ou link a codificar.
 
     Returns:
-        O SVG para pôr direto no HTML.
+        O SVG para pôr direto no HTML, sem tamanho fixo (o CSS define a largura).
     """
     import segno
 
-    return segno.make(text, error="l").svg_inline(scale=5, border=2, dark="#111", light="#fff")
+    return segno.make(text, error="l").svg_inline(
+        scale=5, border=2, dark="#111", light="#fff", omitsize=True
+    )
 
 
 templates.env.filters["qr"] = qr_svg
@@ -55,7 +56,6 @@ def devices_page(request: Request, session: Session = Depends(get_session)):
         request,
         "devices.html",
         {
-            "app_url": settings.mobile_app_url,
             "phones": devices.phones(session),
             "computers": devices.computers(session),
             "sync": sync.service.status(),
