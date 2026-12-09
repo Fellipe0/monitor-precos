@@ -1,18 +1,20 @@
 # Arquitetura do Price Monitor
 
-Monitor de preços pessoal. É um app do Windows com janela própria e custa R$ 0. O monitor roda
-só enquanto o app está aberto. Não tem login: aceita conexões apenas do próprio PC.
+Monitor de preços pessoal para Windows, Debian e Mac, com janela própria (ou sem janela, no
+modo servidor), e custa R$ 0. O monitor roda só enquanto o app está aberto. Não tem login:
+aceita conexões apenas do próprio PC.
 
 ## Fluxo do produto
 
-1. O usuário cola o link de um produto. O app mostra um preview (nome, imagem, preço, loja).
+1. O usuário cola o link de um produto. O app mostra um preview (nome, imagem, preço, loja;
+   ver "Cadastro").
 2. "Monitorar" salva o produto e a oferta de origem (confirmada).
 3. Em segundo plano, o app busca o mesmo produto em todas as lojas que o Google Shopping
    devolve (menos as da lista negra) e calcula o valor médio.
 4. Ofertas duvidosas aparecem para o usuário aprovar ou rejeitar.
 5. A cada 6h, com o app aberto, ele relê o preço de cada oferta e guarda o histórico.
-6. Se alguma loja ficar X% abaixo do valor médio (padrão 5%), chega uma notificação do Windows
-   com o botão "Abrir loja".
+6. Se alguma loja ficar X% abaixo do valor médio (padrão 5%), chega uma notificação do sistema
+   (no Windows, com o botão "Abrir loja") e, nos celulares conectados, um Web Push.
 7. O usuário compra por conta própria e marca o produto como **comprado**: o monitoramento
    termina e o histórico fica.
 
@@ -24,10 +26,11 @@ só enquanto o app está aberto. Não tem login: aceita conexões apenas do pró
 | Instalado (release) | PyInstaller (`packaging/`): `setup.exe` (Inno Setup), `.deb` (Debian 12+, janela Qt) e `.dmg` (Apple Silicon) | Windows: toast. Mac: `osascript`. Linux: `notify-send`. Fora do Windows, sem o botão "Abrir loja" |
 | Desenvolvimento | `docker compose up`: Python 3.12 + uv + Chromium, código montado com auto-reload, banco próprio no volume `pm-data` | Só log e tabela `alerts` (container Linux não mostra toast) |
 
-**App do Windows** (`app/desktop.py`): ao abrir, roda as migrations, sobe o servidor FastAPI e o
-agendador numa thread do próprio processo e mostra as telas numa janela pywebview (WebView2 do
-Windows). Quando a janela fecha, o servidor e o agendador param: o monitor só funciona com o app
-aberto. Um mutex do Windows impede dois apps abertos ao mesmo tempo. Se já houver um servidor no
+**App com janela** (`app/desktop.py`): ao abrir, roda as migrations, sobe o servidor FastAPI e o
+agendador numa thread do próprio processo e mostra as telas numa janela pywebview (WebView2 no
+Windows, WebKit no Mac, Qt no Linux). Quando a janela fecha, o servidor e o agendador param: o monitor só funciona com o app
+aberto. Um mutex do Windows impede dois apps abertos ao mesmo tempo (nos outros sistemas, a porta em
+uso faz esse papel). Se já houver um servidor no
 ar (ex.: `scripts\run.bat`), a janela só mostra esse servidor. Links `target=_blank` ("Abrir
 loja") abrem no navegador padrão; `file://` é bloqueado na janela.
 
@@ -38,8 +41,8 @@ segundo plano. No Linux a janela é Qt (PySide6, dentro do pacote): o WebKitGTK 
 com a versão do sistema.
 
 **Atualização** (`app/services/updater.py`): cada tag `vX.Y.Z` vira uma release com os
-instaladores. O app instalado consulta `releases/latest` da API do GitHub ao abrir e a cada 12
-horas (job `update_check`); versão maior que `app.__version__` (comparação numérica, pré-versões
+instaladores. O app instalado consulta `releases/latest` da API do GitHub ao abrir e a cada 30
+minutos (job `update_check`; do código-fonte não consulta); versão maior que `app.__version__` (comparação numérica, pré-versões
 como `-rc1` ficam de fora) mostra o aviso "Nova versão" no topo de todas as telas. No Windows,
 "Atualizar agora" (`POST /update`) baixa o `setup.exe` da release para `<dados>/updates`,
 confere o SHA-256 que o GitHub publica (`digest`), fecha a janela e, com o monitor parado, abre o
@@ -60,7 +63,8 @@ dentro do `.venv` (`PLAYWRIGHT_BROWSERS_PATH=0`, padrão do app fora do Docker).
 
 Python 3.12 + uv · FastAPI + Uvicorn · Jinja2 + HTMX (servido de `static/`, sem CDN) ·
 SQLite + SQLModel + Alembic · httpx + extruct + selectolax (lexbor), Playwright como plano B ·
-APScheduler (threads) · win11toast · pydantic-settings · rapidfuzz · pytest + ruff.
+APScheduler (threads) · pywebview (+ PySide6 no Linux) · win11toast · pydantic-settings ·
+rapidfuzz · pytest + ruff. Celular e outro PC: aiortc, coincurve, pywebpush, segno, websockets.
 
 ## Modelo de dados
 
@@ -76,11 +80,13 @@ products        id, title, brand, model, gtin, image_url, source_url,
                 alert_threshold_pct (padrão 5), created_at, purchased_at, trashed_at,
                 search_removed (termos tirados da busca, um por linha),
                 allow_packs (caixa "Aceitar packs"; produto novo: desmarcada)
+product_links   id, product_id, url, title, brand, model, gtin, created_at
 offers          id, product_id, store_id, url (única por produto), title, seller_name,
                 condition (new | used | refurbished),
                 match_status (auto | pending | confirmed | rejected),
                 match_score, is_active, last_price, last_checked_at, last_error,
-                consecutive_failures, price_source (page | serpapi | mercadolivre)
+                consecutive_failures,
+                price_source (page | serpapi | google | mercadolivre)
 price_snapshots id, offer_id, price_cash, price_card, in_stock, captured_at
 alerts          id, product_id, offer_id, price, reference_price, sent_at
 api_usage       id, provider, year_month, count   (único por provider + mês)
@@ -89,7 +95,9 @@ serpapi_keys    id, key (única), created_at   (ordem de uso = ordem do id)
 
 `offers.consecutive_failures` e `offers.price_source` não estavam no desenho original. O
 primeiro é o contador para desativar uma oferta após 5 falhas seguidas. O segundo diz de onde
-veio o preço: da página da loja ou da busca, quando a loja bloqueia leitura automática.
+veio o preço: da página da loja (`page`), da lista do Google Shopping (`serpapi`), do resultado
+do próprio link na busca comum do Google (`google`) ou da busca do Mercado Livre
+(`mercadolivre`).
 
 Ciclo de vida (`app/services/products.py`):
 
@@ -127,7 +135,8 @@ uma busca ficar vazia ela é pulada; se todas ficarem, vale a automática. Tirar
 nada: vale na próxima busca (botão ou semanal). A comparação das ofertas continua com os nomes
 dos links.
 
-A comparação recusa capacidade diferente em GB/TB e em litros (80L × 68L).
+A comparação recusa medidas diferentes (80L × 68L, 128GB × 256GB; ver "Comparação de
+produtos").
 
 Histórico de preços (`app/services/history.py`, seção no fim da página do produto, filtrada
 por `GET /products/{id}/history?period=7|30|all&store=<id>`):
@@ -144,10 +153,13 @@ por `GET /products/{id}/history?period=7|30|all&store=<id>`):
 Na tabela de ofertas, as ativas vêm do menor preço para o maior, com o desvio do valor médio:
 verde abaixo (−x%), cinza até 1% de diferença, vermelho acima (+x%).
 
-Lojas: toda loja vale. As 5 do seed têm leitor próprio; loja que aparece só na busca é
-cadastrada sozinha (`ensure_store`, domínio sem subdomínio, nome que o Google mostra) com
-`adapter = google_shopping`: o app não abre o site dela, o preço vem da busca. Site colado pelo
-usuário (cadastro ou link extra) vira loja com `generic_jsonld`, lida a cada verificação.
+Lojas: toda loja vale. As 5 do seed (`db.STORES`) têm o leitor fixado no código; loja que
+aparece só na busca é cadastrada sozinha (`ensure_store`, domínio sem subdomínio, nome que o
+Google mostra) com `adapter = google_shopping`: o app não abre o site dela, o preço vem da
+busca. Site colado pelo usuário (cadastro ou link extra) vira loja com `generic_jsonld`, lida a
+cada verificação. Link colado de uma loja que entrou pela busca (fora Magalu e Casas Bahia, que
+já se sabe que bloqueiam) faz a prévia tentar a página; se abrir com preço, a loja passa para
+`generic_jsonld` ao salvar (`adding.page_opened`).
 
 Lista negra = `stores.enabled = False`, geral para todos os produtos (ícone ⦸ na oferta, ou o
 menu Lojas: `/stores` lista as bloqueadas e as liberadas, com bloquear/desbloquear). Loja
@@ -159,13 +171,16 @@ com oferta nela. O alerta vale para qualquer loja fora da lista negra.
 módulo em `app/sources/stores/` (hoje: `amazon`). O seed mantém o `adapter` das 5 lojas igual ao
 código a cada subida e nunca mexe em `enabled`.
 
-Celular: `mobile_identity` (uma linha: chave Nostr do PC e chave VAPID dos alertas, criadas no
-primeiro uso) e `mobile_devices` (um por QR code de pareamento: nome, segredo próprio, chave
-pública do celular, assinatura de push, `expires_at` do QR, `paired_at`, `last_seen_at`). Um QR
-que não foi lido em 15 minutos vence e a linha é apagada.
+Celular e outro PC: `mobile_identity` (uma linha: chave Nostr do PC e chave VAPID dos alertas,
+criadas no primeiro uso) e `mobile_devices` (um por aparelho pareado ou código esperando
+leitura: nome, `kind` = `phone` ou `pc`, segredo próprio, chave pública do aparelho, assinatura
+de push, `expires_at` do código, `paired_at`, `last_seen_at`). Um código que não foi usado em 15
+minutos vence e a linha é apagada.
 
-Fora do banco, em `data/`: `scheduler_state.json` (última verificação geral e última
-redescoberta) e `ml_token.json` (refresh token atual do Mercado Livre).
+Fora do banco, na pasta de dados (`data/` no código-fonte): `scheduler_state.json` (última
+verificação geral e última redescoberta), `ml_token.json` (refresh token atual do Mercado
+Livre), `pc_principal.json` (a ligação com o PC principal, em "Outro PC") e `logs/`. No app
+instalado, também `browsers/` (Chromium) e `updates/` (instalador baixado).
 
 ## Regras
 
@@ -210,11 +225,22 @@ redescoberta) e `ml_token.json` (refresh token atual do Mercado Livre).
 
 1. GTIN igual nos dois: `auto` (score 1,0). GTIN diferente nos dois: `rejected`.
 2. Candidato que não é novo: `rejected`.
-3. Atributo-chave conflitante: `rejected`. Atributos: capacidade (maior GB/TB do título),
-   voltagem (110 = 127; bivolt), cor (inglês vira português), versão
-   (pro/max/plus/mini/ultra/lite/slim/air), usado/recondicionado/vitrine, número de uma mesma
-   palavra ("5 bocas" × "4 bocas", "14 serviços", "65 polegadas"). Quantidade (pack/kit) não é
-   conflito: ver "Pack e kit".
+3. Atributo-chave conflitante: `rejected`. Atributos:
+   - medidas com unidade, por grandeza e convertendo a unidade (1L = 1000ml, 1TB = 1024GB):
+     volume, peso, potência, bateria, frequência, BTU, polegadas e GB/TB. Conflita quando cada
+     nome tem um valor que o outro não tem: medida a mais num dos nomes não conta (RAM não
+     dita), mas RAM diferente com o mesmo armazenamento é outro produto;
+   - gás × indução (cooktop e fogão);
+   - voltagem (110 = 127; bivolt) e cor (inglês vira português);
+   - versão (pro/max/plus/mini/ultra/lite/slim/air/fe/neo/edge): a que todos os nomes do
+     produto dizem é obrigatória, a que só um diz é opcional, e nenhuma que nenhum diz;
+   - usado/recondicionado/vitrine/seminovo/mostruário/open box/com defeito;
+   - número de uma mesma palavra, no singular ou no plural ("5 bocas" × "1 boca", "14
+     serviços", "65 polegadas").
+
+   Quantidade (pack/kit) não é conflito: ver "Pack e kit".
+   Anúncio que começa por acessório ("Capa", "Película", "Carregador", "Refil"...) é recusado,
+   se o produto não é ele mesmo esse acessório.
    Com links extras, os atributos de todos os nomes do produto valem juntos
    (`matching.product_facts`): um nome sem voltagem não deixa passar outra voltagem que outro
    nome diz.
@@ -230,18 +256,27 @@ redescoberta) e `ml_token.json` (refresh token atual do Mercado Livre).
 4. Similaridade `token_set_ratio` dos títulos limpos, com peso para marca (30%) e modelo (30%).
    Hífen e símbolos viram espaço e a ordem não importa ("TP-Link" = "tp link" = "Link TP"). A
    marca confere se aparecer junta ("tplink") ou com todas as palavras, em qualquer ordem; o
-   modelo é comparado sem símbolos e junto ("SM-A155M" = "SMA155M").
+   modelo é comparado sem símbolos e junto ("SM-A155M" = "SMA155M"). Outra linha da mesma
+   marca (a palavra logo depois da marca: "Dako Select" × "Dako Supreme") nunca passa de
+   `pending`.
 5. Score ≥ 0,85 → `auto`; 0,60–0,85 → `pending`; abaixo → `rejected` (limiares no `.env`).
 6. Revisão sem busca (`discovery.recheck`, a cada verificação de 6h e no fim de cada
    descoberta): as ofertas `auto`/`pending` são comparadas de novo pelo nome salvo, com as regras
-   e os nomes de hoje. A que não bate mais vira `rejected`. Oferta lida na página não cai de
-   `auto` para `pending` pelo nome (pode ter batido pelo GTIN, que não fica salvo).
+   e os nomes de hoje. A que não bate mais vira `rejected`. Oferta lida na página que entrou
+   pelo GTIN (nota 1,0) não cai de `auto` para `pending` pelo nome, porque o GTIN não fica
+   salvo; a que entrou só pelo nome cai, se a regra de hoje (com os links do produto) pedir
+   confirmação.
+   Preço por unidade abaixo da metade da mediana das outras lojas (precisa de 2;
+   `pricing.too_cheap`) também fica `pending`: quase sempre é outro produto com nome parecido.
    Kit sem a quantidade no nome (`pricing.likely_kit`): preço de 1,5 a 4,2 vezes a mediana do
    preço por unidade das outras lojas (precisa de 3) fica `pending`, e a tela de confirmação diz
    "preço de N unidades das outras lojas" (N arredondado contando ~10% de desconto do kit).
 7. Enquanto o produto tem oferta `pending` de loja fora da lista negra, o card dele na lista
    fica com borda e bolinha amarelas, e a tela do produto pede "Confirme se esse produto
    coincide" ("É o mesmo" → `confirmed`, "Não é" → `rejected`).
+8. A lixeira de cada oferta na tabela (`POST /offers/{id}/match` com `rejected`) manda a oferta
+   para "Ofertas que não coincidem": sai do valor médio e não volta nas buscas. "É o mesmo",
+   nessa lista, devolve como `confirmed`.
 
 **Pack e kit** (`matching.pack_size`, `pricing.unit_price`): a quantidade sai do nome do anúncio
 ("Pack com 3 Unidades", "Kit 2", "3 unidades", "2-Pack"; "pack"/"kit" sem número = quantidade
@@ -261,6 +296,27 @@ ainda não tem, depois os de várias lojas, depois os mais parecidos. Na busca s
 semanas pares (ISO) não: o de várias lojas vem primeiro, para reabrir as lojas já conhecidas e
 atualizar os preços; nas ímpares, loja nova. Se nenhum passa, abre só o mais parecido que a
 trava aceita. O log registra cada produto aberto, cada candidato recusado e o motivo.
+
+## Cadastro
+
+A prévia (`app/services/preview.py`) decide como ler o link colado:
+
+- Link de loja desconhecida ou curto (bit.ly, amzn.to, meli.la...): primeiro segue só os
+  redirecionamentos (`fetcher.resolve`, sem ler a página) e decide pela loja de destino. A tela
+  "verifique sua conta" do Mercado Livre, onde o meli.la cai, é atravessada pelo parâmetro do
+  produto (`unwrap_login_wall`).
+- Loja que bloqueia leitura: a página não é aberta. O nome sai do próprio link
+  (`title_from_url`, a parte do caminho com mais hífens, sem códigos); sem nome no link, a tela
+  pede que a pessoa digite. O preço vem da busca do Google depois de salvar.
+- Loja que entrou pela busca (ver "Lojas"): tenta a página; se não abrir ou vier sem preço,
+  segue como loja que bloqueia.
+- Site que bloqueia na hora (403, captcha): segue com o nome do link, se houver.
+
+Salvar (`adding.create`) é o mesmo para o "Monitorar" da tela e o "Adicionar produto" do
+celular, e os dois recusam com a lista cheia. O do celular faz a prévia e o salvar num passo só
+(`adding.add_from_link`): recusa página sem preço (exceto quando o preço vem da busca), pede o
+nome quando o link não traz e, se o link já está cadastrado (também depois de seguir um link
+curto), devolve o produto que já existe.
 
 ## Fontes de dados
 
@@ -298,7 +354,13 @@ recusa abrir a página (`PageReadingBlocked`), e:
   loja que só tem preço pela busca, se for uma só com nome parecido (90%), mesma quantidade e
   sem conflito;
 - se a página de uma loja legível falhar na descoberta, o preço da busca entra como reserva até
-  o próximo check de 6h ler a página.
+  o próximo check de 6h ler a página;
+- oferta `confirmed` dessas lojas que a lista do Google Shopping não atualizou na descoberta
+  (`discovery._price_links`) é procurada na busca comum do Google: `engine=google`,
+  `q = "<nome> site:<domínio>"`, 1 busca por oferta. Se o resultado daquele link mostra preço
+  (`serpapi_shopping.link_price`, no rich snippet ou no texto), ele é gravado com
+  `price_source = "google"`. Sem resultado com preço, a oferta fica como estava; se nunca teve
+  preço, a tabela mostra "sem preço no Google".
 
 **SerpApi Google Shopping** (`serpapi_shopping.py`)
 
@@ -319,7 +381,9 @@ recusa abrir a página (`PageReadingBlocked`), e:
 - **Orçamento:** plano grátis de 250 buscas/mês por conta; o app para em
   `SERPAPI_MONTHLY_LIMIT` (240) em cada chave, e o limite do mês é a soma das chaves.
   Cada descoberta gasta 1 busca (shopping) mais 1 por produto aberto (immersive): até 6 no
-  cadastro e 2 na redescoberta semanal, o que dá uns 9 buscas por produto por mês.
+  cadastro e 2 na redescoberta semanal, o que dá umas 9 buscas por produto por mês. Mais 1
+  por oferta confirmada de loja que bloqueia e que a lista do Google não atualizou (busca
+  comum do Google pelo link).
   As verificações de 6 em 6h leem a loja direto e não gastam cota.
 - A cota é contada +1 antes de cada chamada em `api_usage`, uma linha por chave e mês
   (`provider = "serpapi:<id da chave>"`; na dúvida, sobra cota). Depois de
@@ -351,6 +415,9 @@ o app aberto (sobe e para com o servidor).
 - `check_all` a cada `CHECK_INTERVAL_HOURS`.
 - Redescoberta semanal (descoberta + valor médio de cada produto em `monitoring`, e alerta sobre
   os preços vindos da busca).
+- `purge_trash` ao abrir e uma vez por dia (lixeira de 30 dias).
+- Enquanto este PC usa outro como principal ("Outro PC"), `check_all` e a redescoberta não
+  rodam aqui: quem monitora é o principal.
 - Na página do produto, "Buscar ofertas de novo" (`POST /products/{id}/discover`) roda a
   descoberta na hora, com confirmação porque gasta buscas da SerpApi. Não dispara alertas: os
   preços entram no valor médio e na tela. Não existe mais "Verificar agora": a releitura das
@@ -383,8 +450,9 @@ Não tem servidor do projeto nem conta: cada PC é o servidor dos próprios celu
   `MOBILE_STUN_SERVERS`). Pelo canal de dados vem a lista inteira, com histórico, em pedaços de
   16 000 caracteres. Sem conexão direta (NAT simétrico, por exemplo), vale a caixa postal.
 - **Ritmo** (`app/mobile/sync.py`, thread com loop asyncio próprio): o PC confere o banco a
-  cada 60 s e republica a lista quando ela muda (ou a cada 6 h). Só roda se houver celular
-  pareado ou QR esperando leitura.
+  cada 60 s e republica a lista quando ela muda (ou a cada 6 h). Liga ao abrir o app se houver
+  aparelho pareado (celular ou PC), ao pedir um código de pareamento e sempre no modo servidor;
+  depois de ligada, fica ligada até o app fechar.
 - **Adicionar pelo celular.** O celular manda `{t:"add", req, url, title}` num evento efêmero
   (21059) cifrado. O PC só aceita de celular pareado e faz o mesmo caminho da tela **Adicionar**
   (`app/services/adding.py`: valida o link, lê a página, recusa repetido, sem preço ou com a lista
@@ -434,7 +502,7 @@ Não tem servidor do projeto nem conta: cada PC é o servidor dos próprios celu
   no banco local (`data/`, fora do Git); a tela mostra só os 4 últimos caracteres.
 - Links externos abrem com `rel="noopener noreferrer"`; links de ofertas só `http`/`https`.
 - Celular: o PC continua sem porta aberta para fora; tudo sai por conexões que ele abre (relays,
-  WebRTC). Cada celular tem o próprio segredo; remover o celular na tela **Celular** apaga o
+  WebRTC). Cada celular tem o próprio segredo; remover o celular na tela **Aparelhos** apaga o
   segredo e ele para de receber. O app do celular só lê, fora o pedido de adicionar um link (que o PC valida como na tela
   **Adicionar**), e escapa todo texto vindo das lojas; a
   CSP do PWA só deixa conectar em `wss:` (e no relay local do teste).

@@ -33,6 +33,9 @@ xattr -dr com.apple.quarantine "/Applications/Price Monitor.app"
 
 ## Bom saber
 
+- Na primeira vez, o app pede uma chave da SerpApi, que é por onde ele procura o produto nas
+  outras lojas. A conta é grátis (250 buscas por mês) em serpapi.com: copie a chave no painel
+  e cole no app. Um PC que vai usar outro como principal (**Outro PC**) não precisa de chave.
 - Atualizar: o app avisa quando sai uma versão nova. No Windows, clique em **Atualizar agora**:
   ele instala por cima e abre de novo. No Debian e no Mac, baixe e instale o arquivo novo por
   cima do antigo. Nos dois casos os dados continuam.
@@ -40,8 +43,9 @@ xattr -dr com.apple.quarantine "/Applications/Price Monitor.app"
 - Vários PCs: um fica como principal e os outros usam ele em **Outro PC**, com o código que
   aparece em **Aparelhos** no principal. Para um PC que só serve os outros, use o modo servidor
   (atalho **Price Monitor (servidor)** no Windows, ou `price-monitor --servidor`).
-- Na primeira vez que abre, o app baixa o Chromium (uns 100 MB) em segundo plano. Ele é usado
-  para ler as lojas que bloqueiam leitura automática.
+- Na primeira vez que abre, o app baixa o Chromium (uns 100 MB) em segundo plano. Ele é o plano
+  B para ler a página das lojas que recusam a leitura simples. As lojas que bloqueiam leitura
+  automática (Magalu, Casas Bahia) não são abertas: o preço delas vem da busca do Google.
 - Banco, logs e configurações ficam na pasta do usuário, e desinstalar não apaga:
   - Windows: `%LOCALAPPDATA%\PriceMonitor`
   - Debian: `~/.local/share/price-monitor`

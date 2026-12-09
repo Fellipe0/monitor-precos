@@ -8,8 +8,11 @@ própria, no seu navegador, e marca o produto como **comprado**.
 - Custa R$ 0: usa o plano grátis da SerpApi (Google Shopping) e, se quiser, a API do Mercado
   Livre.
 - Roda só no seu PC: não tem login, não tem nuvem e só aceita conexões do próprio computador.
-- É um app com janela própria (atalho "Price Monitor" no menu Iniciar). O monitor funciona
-  **só enquanto o app está aberto**: fechar a janela para as verificações e os alertas.
+- É um app com janela própria (atalho "Price Monitor" no menu do sistema). O monitor funciona
+  **só enquanto o app está aberto**: fechar a janela para as verificações e os alertas. Para um
+  PC que fica ligado servindo os outros, há o [modo servidor](#modo-servidor-sem-janela).
+- Precisa de uma chave grátis da [SerpApi](#serpapi-google-shopping), que é por onde o app
+  procura o produto nas outras lojas.
 - Tem app de celular (Android e iPhone) para ver a lista e os preços fora de casa, receber os
   alertas e adicionar produtos: você lê um QR code da tela do PC e pronto. Sem conta e sem servidor nosso.
 
@@ -18,7 +21,9 @@ Detalhes de funcionamento, regras e decisões técnicas: [docs/ARQUITETURA.md](d
 ## Como funciona
 
 1. **Cadastro.** Você cola o link de um produto. O app lê a página e mostra uma prévia: nome,
-   imagem, preço e loja. Em **Monitorar**, o produto é salvo.
+   imagem, preço e loja. Em **Monitorar**, o produto é salvo. Link curto (bit.ly, amzn.to,
+   meli.la...) é seguido até a loja. Se a loja bloqueia leitura automática, o nome sai do
+   próprio link (ou você digita) e o preço vem da busca do Google.
 2. **Busca em outras lojas.** Em segundo plano, o app procura o mesmo produto no Google Shopping
    (via SerpApi) e no Mercado Livre. Cada resultado passa por uma comparação de produtos (GTIN,
    capacidade, voltagem, cor, versão, número de bocas/serviços, acessório, título). Os parecidos
@@ -31,8 +36,8 @@ Detalhes de funcionamento, regras e decisões técnicas: [docs/ARQUITETURA.md](d
 4. **Verificação.** A cada 6 horas, com o app aberto, ele relê o preço de cada loja e guarda o
    histórico. Uma vez por semana, refaz a busca em outras lojas.
 5. **Alerta.** Se uma loja fica 5% ou mais abaixo do valor médio, chega uma notificação do
-   Windows com o botão **Abrir loja**. A mesma oferta só alerta de novo depois de 24 horas ou se
-   o preço cair mais.
+   sistema (no Windows, com o botão **Abrir loja**) e, se houver celular conectado, outra no
+   celular. A mesma oferta só alerta de novo depois de 24 horas ou se o preço cair mais.
 6. **Compra.** Você compra na loja e clica em **Comprei**. O monitoramento termina e o
    histórico fica.
 
@@ -47,7 +52,8 @@ comparar lojas do mesmo jeito.
 - **Página do produto.** Resumo (menor preço, valor médio, faixa do Google, gatilho do alerta),
   tabela de ofertas da mais barata para a mais cara, ofertas esperando aprovação, links extras
   do mesmo produto, alertas enviados e histórico de preços com gráfico e filtro por período e
-  por loja.
+  por loja. A lixeira de cada oferta tira só aquela oferta do produto: ela vai para **Ofertas
+  que não coincidem**, sai do valor médio e não volta nas buscas (dá para devolver lá).
 - **Lojas.** Lojas liberadas e bloqueadas. Uma loja bloqueada deixa de ser consultada, some de
   todos os produtos e sai do valor médio.
 - **Lixeira.** Produtos removidos. Dá para restaurar; depois de 30 dias são apagados de vez.
@@ -106,27 +112,33 @@ cifrada numa caixa postal em relays Nostr públicos para quando não dá.
 O menu mostra quantos produtos estão sendo monitorados, as lojas bloqueadas, os itens na
 lixeira, se a SerpApi está ligada (tag verde "API ligada" ou vermelha "API desligada"), as
 buscas usadas no mês e a hora da última verificação. Sem nenhuma chave da SerpApi, o app abre com
-uma janela (fundo desfocado, com link para serpapi.com) que só some quando uma chave é salva.
-Clicar na tag abre as chaves da SerpApi,
-onde dá para adicionar, trocar e remover chaves.
+uma janela (fundo desfocado, com link para serpapi.com) que só some quando uma chave é salva. A
+exceção é a tela **Outro PC**: um PC que vai usar outro como principal não precisa de chave
+própria. Clicar na tag abre as chaves da SerpApi, onde dá para adicionar, trocar e remover
+chaves.
 
 As confirmações (buscar ofertas, bloquear loja, comprei, apagar para sempre) abrem uma janela
 do próprio app, com o que vai acontecer e um botão com o nome da ação.
 
 A interface se adapta de telas de 300 px até o desktop: menu embaixo em telas estreitas, uma
 coluna de ícones em telas médias e o menu lateral completo em telas largas. Segue o tema claro
-ou escuro do Windows.
+ou escuro do sistema.
 
 ## Limites e escolhas
 
-- **No máximo 23 produtos monitorados por chave da SerpApi** (sem chave, 23), para caber nas
-  250 buscas por mês do plano grátis. Com 2 chaves são 46. Pausar, marcar como comprado ou
+- **No máximo 23 produtos monitorados por chave da SerpApi**, para caber nas 250 buscas por
+  mês do plano grátis. Com 2 chaves são 46. Pausar, marcar como comprado ou
   mandar para a lixeira libera vaga.
 - **Lojas que bloqueiam leitura automática** (Magalu, Casas Bahia e o Mercado Livre sem API)
   não são contornadas. O app não abre a página delas: o preço vem do Google Shopping e é
   atualizado na busca semanal (as lojas já conhecidas, semana sim, semana não), então o alerta
-  dessas lojas pode chegar com até duas semanas de atraso.
-- **Sem SerpApi**, o app acompanha só o link que você colou e os links extras que adicionar.
+  dessas lojas pode chegar com até duas semanas de atraso. Oferta que você confirmou e que o
+  Google Shopping não lista nessa loja tem o preço procurado na busca comum do Google, pelo
+  próprio link (1 busca da SerpApi por oferta).
+- **Loja nova que apareceu só na busca** (Carrefour, Leroy Merlin...) começa sem ter a página
+  aberta. Colar um link dela faz o app tentar: se a página abrir com preço, a loja passa a ser
+  lida direto a cada verificação.
+- **Sem chave da SerpApi** o app não abre: toda tela pede a chave (ver acima).
 - **Mesmo produto com nomes diferentes:** adicione os outros links na página do produto
   ("Adicionar link"). O app busca pelo que os nomes têm em comum e compara as ofertas com cada
   um.
@@ -205,6 +217,25 @@ powershell -ExecutionPolicy Bypass -File scripts\uninstall.ps1
 
 Isso remove os atalhos. A pasta `data\` (banco e logs) fica; apague à mão se quiser.
 
+## Instalação pelo código-fonte (Linux e Mac)
+
+Os mesmos passos, com os comandos do terminal:
+
+```bash
+uv sync
+PLAYWRIGHT_BROWSERS_PATH=0 uv run playwright install chromium
+cp .env.example .env
+```
+
+Para abrir com janela, `uv run python -m app.desktop`. No Linux a janela é Qt, que não vem no
+`uv sync`: instale antes com `uv sync --group linux-app` (o mesmo grupo que o `.deb` usa). No
+Mac a janela usa o WebKit do sistema e não precisa de nada a mais.
+
+Sem janela, `uv run alembic upgrade head` e depois `uv run price-monitor`: as telas ficam em
+<http://127.0.0.1:8765> no navegador. Banco e logs ficam em `data/`, como no Windows. No Linux, a
+notificação de preço baixo usa o `notify-send` (pacote `libnotify-bin` no Debian); sem ele, o
+alerta fica só no log e na página do produto.
+
 ## Configuração (`.env`)
 
 | Variável | Padrão | Para que serve |
@@ -218,7 +249,8 @@ Isso remove os atalhos. A pasta `data\` (banco e logs) fica; apague à mão se q
 | `REQUEST_MIN_DELAY_SECONDS` | `4` | Intervalo mínimo entre duas leituras do mesmo site. |
 | `APP_HOST`, `APP_PORT` | `127.0.0.1`, `8765` | Endereço do servidor. Só aceita o próprio PC. |
 | `DATABASE_URL` | `sqlite:///data/monitor.db` | Banco SQLite. |
-| `DEBUG` | `false` | Liga a rota de teste de notificação. |
+| `MOBILE_RELAYS`, `MOBILE_STUN_SERVERS` | 4 relays públicos, STUN do Google | Celular e outro PC: relays Nostr que combinam a conexão e guardam a caixa postal, e o servidor STUN da conexão direta. Lista em JSON: `MOBILE_RELAYS=["wss://nos.lol"]`. |
+| `DEBUG` | `false` | Liga o log detalhado e a rota de teste de notificação. |
 
 Depois de mudar o `.env`, feche e abra o app de novo.
 
@@ -240,8 +272,10 @@ A busca do produto pega a lista do Google Shopping (1 busca), com kit e unidade 
 abre os produtos da lista que batem pelo nome para ver as lojas e os links (1 busca cada).
 No cadastro, ao adicionar link e no botão **Buscar ofertas de novo** abre até 5 (até 6
 buscas); na busca automática de toda semana, 1 (2 buscas): numa semana o de várias lojas, para
-atualizar os preços, na outra o de loja que o produto ainda não tem. Isso dá umas 9 buscas por produto por mês, mais até 6 no mês do cadastro. As
-verificações de 6 em 6 horas leem as lojas direto e não gastam buscas.
+atualizar os preços, na outra o de loja que o produto ainda não tem. Isso dá umas 9 buscas por
+produto por mês, mais até 6 no mês do cadastro. Oferta confirmada de loja que bloqueia leitura e
+que a lista do Google não atualizou gasta mais 1 busca, a do próprio link na busca comum do
+Google. As verificações de 6 em 6 horas leem as lojas direto e não gastam buscas.
 
 O app confere o uso real de cada conta na SerpApi (essa consulta não gasta busca) e mostra no
 menu e na janela das chaves.
@@ -362,7 +396,8 @@ npm run build; npm run e2e  # PC de verdade + relay local + celular no Chromium 
 ```
 
 No Docker: `docker compose run --rm app uv run pytest`. No GitHub, o workflow **Testes** roda
-tudo isso em Linux e Windows a cada push e pull request.
+tudo isso a cada push e pull request: os testes do Python em Linux e Windows, e os do app do
+celular em Linux.
 
 O desenvolvimento segue TDD: toda mudança de comportamento começa por um teste que falha,
 depois vem o código que o faz passar, e por fim a limpeza com os testes verdes. Correção de bug
@@ -387,30 +422,37 @@ uv run python scripts/refresh_fixtures.py
 ```text
 app/
   desktop.py     janela do app (pywebview) com o servidor e o agendador dentro
+  server.py      modo servidor (sem janela, códigos de conexão no terminal)
   main.py        servidor FastAPI
   config.py, db.py, models.py, money.py, scheduler.py
-  services/      preview, discovery (busca em outras lojas), matching (comparação),
-                 pricing (valor médio), monitor (verificação e alerta), notifier,
-                 history (gráfico e tabelas), products (lista, vagas, lixeira)
+  services/      preview e adding (cadastro), discovery (busca em outras lojas), matching
+                 (comparação), pricing (valor médio), monitor (verificação e alerta),
+                 notifier, history (gráfico e tabelas), listing, products (lista, vagas,
+                 lixeira), updater (versão nova)
   sources/       fetcher, generic_jsonld, serpapi_shopping, mercadolivre,
                  stores/ (amazon, google_shopping)
-  mobile/        celular: crypto, devices (pareamento), snapshot (a lista), sync (relays e
-                 WebRTC), push (Web Push), alerts, selftest
-  web/           routes.py, mobile.py, templates/ (Jinja2 + HTMX), static/ (app.css, htmx.min.js)
+  mobile/        celular e outro PC: crypto, devices (pareamento), snapshot (a lista), sync
+                 (relays e WebRTC), push (Web Push), alerts, selftest, link (este PC usando
+                 um principal), tunnel (páginas pelo canal direto)
+  web/           routes.py, mobile.py, link.py (repasse para o principal), templates/
+                 (Jinja2 + HTMX), static/ (app.css, htmx.min.js)
 mobile/          app do celular (PWA, JavaScript): src/, public/, test/ (vitest), e2e/
 migrations/      Alembic
 scripts/         install.ps1, uninstall.ps1, run.bat, seed_stores.py, refresh_fixtures.py
 packaging/       PyInstaller (price_monitor.spec) e os instaladores: windows.iss,
-                 build_deb.sh, build_dmg.sh, smoke_test.sh (usado pelo workflow de release)
+                 build_deb.sh, build_dmg.sh, smoke_test.sh (usado pelo workflow de release),
+                 release-notes.md (texto de cada release)
 tests/           pytest + páginas e respostas de API salvas
 docs/            ARQUITETURA.md
+Makefile         atalhos de desenvolvimento (make help)
 ```
 
 ## Stack
 
 Python 3.12 e uv · FastAPI e Uvicorn · Jinja2 e HTMX, sem CDN · SQLite, SQLModel e Alembic ·
 httpx, extruct e selectolax para ler as páginas, com Playwright como plano B · APScheduler ·
-pywebview (WebView2) · win11toast · rapidfuzz · pytest e ruff. Celular: aiortc (WebRTC),
+pywebview (WebView2 no Windows, Qt/PySide6 no Linux, WebKit no Mac) · win11toast · rapidfuzz ·
+pytest e ruff. Celular: aiortc (WebRTC),
 coincurve (Nostr), pywebpush, segno (QR code) e websockets no PC; PWA em JavaScript puro com
 @noble/curves, jsQR, esbuild e vitest.
 
