@@ -1,25 +1,43 @@
+{% import "partials/ui.html" as ui with context %}
 {% if state == "waiting" %}
-  <div class="pairing" hx-get="/mobile/pair/{{ device.id }}" hx-trigger="every 2s" hx-swap="outerHTML" hx-target="#pairing">
-    <div class="qr">{{ url|qr|safe }}</div>
-    <p class="muted">Esperando o aparelho… O código vale por 15 minutos e serve para um aparelho só.</p>
-    <details><summary>Não consegue ler? Copie o link</summary>
-      <input type="text" class="input" readonly value="{{ url }}" onclick="this.select()"></details>
-    {% if code %}
-    <details><summary>Código para outro PC</summary>
-      <p class="muted">No outro PC, abra <b>Outro PC</b> no menu e cole este código.</p>
-      <textarea class="input pairing-code" rows="3" readonly onclick="this.select()">{{ code }}</textarea></details>
-    {% endif %}
-  </div>
+  <section class="panel pairing-panel" hx-get="/mobile/pair/{{ device.id }}" hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML">
+    <div class="pairing-qr">
+      <div class="qr">{{ url|qr|safe }}</div>
+      <p class="muted"><span class="spinner-dot" aria-hidden="true"></span>Esperando o aparelho…</p>
+      <p class="muted small-note">Vale por 15 minutos, para um aparelho só.</p>
+    </div>
+    <div class="pairing-ways">
+      <div class="pairing-way">
+        <h3>{{ ui.icon("phone") }} Celular</h3>
+        <ol class="pairing-steps">
+          <li>Aponte a câmera do celular para o QR code: ele abre o app do Price Monitor.</li>
+          <li><b>iPhone:</b> no Safari, Compartilhar e <b>Adicionar à Tela de Início</b>. Abra pelo
+            ícone e toque em <b>Ler QR code</b>.</li>
+          <li><b>Android:</b> já conecta. Para ter o ícone, <b>Instalar app</b> no Chrome.</li>
+        </ol>
+        <details class="pairing-more"><summary>A câmera não lê? Copie o link</summary>
+          <input type="text" class="input" readonly value="{{ url }}" onclick="this.select()" aria-label="Link do pareamento"></details>
+      </div>
+      <div class="pairing-way">
+        <h3>{{ ui.icon("monitor") }} Outro PC</h3>
+        <p class="small-note">No outro computador, abra <b>Outro PC</b> no menu e cole este código.</p>
+        <div class="copy-row">
+          <input type="text" class="input pairing-code" readonly value="{{ code }}" onclick="this.select()" aria-label="Código para outro PC">
+          <button type="button" class="btn btn-ghost btn-sm copy"
+                  onclick="navigator.clipboard.writeText(this.previousElementSibling.value).then(() => { this.textContent = 'Copiado'; })">Copiar</button>
+        </div>
+      </div>
+    </div>
+  </section>
 {% elif state == "done" %}
-  <div class="pairing pairing-done" role="status">
+  <section class="panel pairing-panel pairing-done" role="status">
     <p><b>{{ device.name }}</b> conectado.
-      {% if device.kind == "pc" %}Ele já usa os dados deste PC.{% else %}Os preços já estão indo para ele.{% endif %}
-      <a href="/devices">Ver aparelhos</a></p>
-    <button type="button" class="btn btn-ghost" hx-post="/mobile/pair" hx-target="#pairing">Conectar outro aparelho</button>
-  </div>
+      {% if device.kind == "pc" %}Ele já usa os dados deste PC.{% else %}Os preços já estão indo para ele.{% endif %}</p>
+    <button type="button" class="btn btn-ghost btn-sm" hx-post="/mobile/pair" hx-target="#pairing">Adicionar outro</button>
+  </section>
 {% else %}
-  <div class="pairing" role="status">
+  <section class="panel pairing-panel pairing-done" role="status">
     <p>O código venceu. Gere um novo para conectar.</p>
-    <button type="button" class="btn btn-primary" hx-post="/mobile/pair" hx-target="#pairing">Gerar código novo</button>
-  </div>
+    <button type="button" class="btn btn-primary btn-sm" hx-post="/mobile/pair" hx-target="#pairing">Gerar código novo</button>
+  </section>
 {% endif %}

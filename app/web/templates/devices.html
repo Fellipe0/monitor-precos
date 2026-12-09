@@ -6,36 +6,12 @@
 <header class="page-head">
   <div>
     <h1>Aparelhos</h1>
-    <p>Celulares e outros PCs conectados a este. Os celulares recebem a lista, os preços e os
-      alertas; os outros PCs usam este como principal, com tudo o que dá para fazer aqui. Remover
-      um aparelho corta a ligação na hora: ele precisa de um código novo para voltar.</p>
+    <p>Celulares e outros PCs ligados a este. Remover um aparelho corta o acesso na hora.</p>
   </div>
+  <button type="button" class="btn btn-primary" hx-post="/mobile/pair" hx-target="#pairing">{{ ui.icon("plus") }} Adicionar aparelho</button>
 </header>
 
-<section class="add-device">
-  <div id="pairing">
-    <button type="button" class="btn btn-primary" hx-post="/mobile/pair" hx-target="#pairing">{{ ui.icon("plus") }} Adicionar aparelho</button>
-  </div>
-  <div class="add-how">
-    <article>
-      <h2>{{ ui.icon("phone") }} Celular</h2>
-      <p class="small-note">Clique em <b>Adicionar aparelho</b> e aponte a câmera do celular para o
-        QR code: ele abre o app do Price Monitor
-        (<a href="{{ app_url }}" target="_blank" rel="noopener">{{ app_url }}</a>), no Android ou no iPhone.</p>
-      <ul class="hint-list">
-        <li><b>iPhone:</b> no Safari, toque em Compartilhar e em <b>Adicionar à Tela de Início</b>.
-          Abra o app pelo ícone e toque em <b>Ler QR code</b>: no iPhone, os alertas só funcionam assim.</li>
-        <li><b>Android:</b> o app já conecta ao abrir. Para ter o ícone, toque em <b>Instalar app</b>
-          no Chrome (ou no menu ⋮, <b>Adicionar à tela inicial</b>).</li>
-      </ul>
-    </article>
-    <article>
-      <h2>{{ ui.icon("monitor") }} Outro PC</h2>
-      <p class="small-note">Com o Price Monitor instalado, abra <b>Outro PC</b> no menu dele e cole o
-        <b>Código para outro PC</b>, que aparece embaixo do QR code.</p>
-    </article>
-  </div>
-</section>
+<div id="pairing"></div>
 
 <section id="aparelhos" hx-get="/devices" hx-trigger="mobile-devices-changed from:body" hx-select="#aparelhos" hx-target="this" hx-swap="outerHTML">
 <div class="list-head">
@@ -92,8 +68,8 @@
   </ul>
 {% endif %}
 {% if not phones and not computers %}
-  <div class="empty">Nenhum aparelho conectado. Clique em <b>Adicionar aparelho</b> e leia o
-    QR code com o celular ou cole o código em <b>Outro PC</b>, no outro computador.</div>
+  <div class="empty">Nenhum aparelho conectado ainda. Clique em <b>Adicionar aparelho</b> para
+    ligar um celular ou outro PC.</div>
 {% endif %}
 </section>
 {% endblock %}

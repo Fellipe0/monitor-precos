@@ -89,10 +89,13 @@ async function main() {
   await pcPage.goto("/mobile");
   check(new URL(pcPage.url()).pathname === "/devices", "endereço antigo da tela Celular abre Aparelhos");
   check((await pcPage.locator(".sidenav").getByRole("link", { name: "Celular" }).count()) === 0, "menu sem a aba Celular");
-  check(/Adicionar à Tela de Início/.test(await pcPage.locator("main").innerText()), "Aparelhos ensina a instalar o app do celular");
+  check(!/Adicionar à Tela de Início/.test(await pcPage.locator("main").innerText()), "Aparelhos abre limpa, sem o passo a passo");
   await pcPage.getByRole("button", { name: "Adicionar aparelho" }).click();
-  const link = await pcPage.locator("#pairing input").inputValue();
+  const link = await pcPage.getByLabel("Link do pareamento").inputValue();
   check((await pcPage.locator("#pairing .qr svg").count()) === 1, "QR code do pareamento na tela");
+  const panel = await pcPage.locator(".pairing-panel").innerText();
+  check(/Adicionar à Tela de Início/.test(panel) && /Instalar app/.test(panel), "painel do QR ensina a instalar o app do celular");
+  check((await pcPage.getByLabel("Código para outro PC").inputValue()).startsWith("PM1-"), "painel do QR mostra o código para outro PC");
   check(link.startsWith(`${appUrl}#p=`), "QR code de pareamento aponta para o app do celular");
 
   // 1b. iPhone lendo o QR code com a câmera (Safari): pede para instalar e não gasta o código.
