@@ -135,7 +135,8 @@ img, svg { max-width: 100%; }
   font-weight: 700; font-size: 1.05rem; color: var(--text); text-decoration: none;
 }
 .brand picture { display: contents; }
-.brand img { width: 30px; height: 30px; border-radius: var(--radius-sm); }
+/* Pixel art: 32 px (a grade do desenho) e sem suavizar, para o ícone ficar nítido. */
+.brand img { width: 32px; height: 32px; image-rendering: pixelated; }
 .brand-name { display: none; }
 
 .side-meta { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin: 0; }
@@ -209,7 +210,6 @@ img, svg { max-width: 100%; }
     border-bottom: 0; border-right: 1px solid var(--border);
   }
   .brand { justify-content: center; }
-  .brand img { width: 36px; height: 36px; }
   .brand-name { display: none; }
   .sidenav {
     position: static; display: flex; flex-direction: column; gap: var(--s1);
@@ -236,7 +236,6 @@ img, svg { max-width: 100%; }
   .shell { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
   .sidebar { padding: var(--s5) var(--s3); }
   .brand { justify-content: flex-start; gap: var(--s3); padding: 0 var(--s3); }
-  .brand img { width: 32px; height: 32px; }
   .brand-name { display: inline; }
   .sidenav { gap: 2px; }
   .sidenav a {
