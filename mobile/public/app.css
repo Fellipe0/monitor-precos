@@ -13,6 +13,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 sys
   padding: env(safe-area-inset-top) env(safe-area-inset-right) calc(2rem + env(safe-area-inset-bottom)) env(safe-area-inset-left); }
 a { color: var(--brand); }
 .top { display: flex; align-items: center; gap: .5rem; padding: .8rem 1rem; font-weight: 650; }
+.top picture { display: contents; }
 .top img { border-radius: 6px; }
 .status { margin: 0 1rem .8rem; padding: .7rem .9rem; border-radius: .8rem; color: #fff; font-size: .95rem; }
 .status.ok { background: var(--ok); } .status.warn { background: var(--warn); } .status.off { background: var(--off); }

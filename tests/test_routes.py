@@ -4,6 +4,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import httpx
+from fastapi.testclient import TestClient
 from sqlmodel import select
 
 from app.config import settings
@@ -41,6 +42,14 @@ def test_index_empty(client):
     response = client.get("/")
     assert response.status_code == 200
     assert "Nenhum produto sendo monitorado" in response.text
+
+
+def test_icon_follows_the_light_or_dark_theme(client: TestClient) -> None:
+    """A aba e o logo mostram o ícone azul no tema claro e o preto com verde no escuro."""
+    html = client.get("/").text
+    assert '/static/icon.png" media="(prefers-color-scheme: light)"' in html
+    assert '/static/icon-dark.png" media="(prefers-color-scheme: dark)"' in html
+    assert "<source srcset=" in html
 
 
 def test_preview_shows_product(client, session, monkeypatch):

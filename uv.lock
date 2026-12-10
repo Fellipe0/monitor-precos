@@ -1829,6 +1829,7 @@ build = [
     { name = "pyinstaller" },
 ]
 dev = [
+    { name = "pillow" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
@@ -1868,6 +1869,7 @@ build = [
     { name = "pyinstaller", specifier = ">=6.11" },
 ]
 dev = [
+    { name = "pillow", specifier = ">=11" },
     { name = "pytest", specifier = ">=8" },
     { name = "pytest-cov", specifier = ">=7.1" },
     { name = "ruff", specifier = ">=0.6" },

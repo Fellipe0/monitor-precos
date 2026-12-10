@@ -253,3 +253,20 @@ def test_update_closes_the_window(monkeypatch, quiet_desktop):
     desktop.main()
     desktop.updater.state.quit_hook()
     assert destroyed == [True]
+
+
+def test_window_icon_follows_the_system_theme(
+    monkeypatch: pytest.MonkeyPatch, quiet_desktop: list[str]
+) -> None:
+    """Com a janela aberta, o app fica trocando o ícone conforme o tema do sistema."""
+    started = {}
+    module = types.ModuleType("webview")
+    module.settings = {}
+    window = object()
+    module.create_window = lambda *a, **k: window
+    module.start = lambda **k: started.update(k)
+    monkeypatch.setitem(sys.modules, "webview", module)
+    monkeypatch.setattr(desktop.server, "already_running", lambda: True)
+    desktop.main()
+    assert started["func"] is desktop.theme_icon.follow_window_theme
+    assert started["args"] == (window,)

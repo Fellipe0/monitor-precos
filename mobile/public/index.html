@@ -10,13 +10,14 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; connect-src 'self' wss: ws://127.0.0.1:*; style-src 'self'; script-src 'self'; media-src 'self' blob:">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png" media="(prefers-color-scheme: light)">
+<link rel="icon" href="icon-dark-192.png" media="(prefers-color-scheme: dark)">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="app.css">
 <title>Price Monitor</title>
 </head>
 <body>
-<header class="top"><img src="icon-192.png" alt="" width="28" height="28"> Price Monitor</header>
+<header class="top"><picture><source srcset="icon-dark-192.png" media="(prefers-color-scheme: dark)"><img src="icon-192.png" alt="" width="28" height="28"></picture> Price Monitor</header>
 <div id="status-bar"></div>
 <main id="main"></main>
 <script type="module" src="app.js"></script>

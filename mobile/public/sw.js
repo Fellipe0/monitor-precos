@@ -1,7 +1,7 @@
 // Service worker: o app abre sem internet (a lista salva continua visível) e mostra os alertas
 // de preço baixo que o PC manda (Web Push), mesmo com o app fechado.
 const CACHE = "pm-__APP_VERSION__";
-const SHELL = ["./", "index.html", "app.js", "app.css", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
+const SHELL = ["./", "index.html", "app.js", "app.css", "manifest.webmanifest", "icon-192.png", "icon-dark-192.png", "icon-512.png", "apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));
