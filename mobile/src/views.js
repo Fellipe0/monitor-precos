@@ -129,7 +129,15 @@ export function productScreen(product, now = Date.now() / 1000, period = "all") 
     </article>`;
 }
 
-export function settingsScreen({ pairedAt, alerts, version }) {
+const THEMES = [["system", "Sistema"], ["light", "Claro"], ["dark", "Escuro"]];
+
+// Botões do tema: o app/web/static/theme.js cuida do clique e de marcar a escolha.
+function themeSwitch(current) {
+  return `<div class="theme-switch" role="group" aria-label="Tema">${THEMES.map(([value, label]) =>
+    `<button type="button" data-theme-option="${value}" aria-pressed="${value === current}">${label}</button>`).join("")}</div>`;
+}
+
+export function settingsScreen({ pairedAt, alerts, version, theme = "system" }) {
   return `
     <a href="#/" class="back">‹ Produtos</a>
     <section class="settings">
@@ -137,6 +145,8 @@ export function settingsScreen({ pairedAt, alerts, version }) {
       <p>Conectado ao PC ${pairedAt ? `desde ${when(pairedAt)}` : ""}.</p>
       <p>Alertas de preço baixo: <b>${alerts ? "ligados" : "desligados"}</b></p>
       ${alerts ? "" : `<button id="enable-alerts" class="btn">Ativar alertas</button>`}
+      <p>Tema</p>
+      ${themeSwitch(theme)}
       <hr>
       <p class="muted small">Desconectar apaga deste celular a lista e a ligação com o PC. Para usar de
         novo, leia outro QR code. No PC, remova o celular em <b>Aparelhos</b>.</p>

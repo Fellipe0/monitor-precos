@@ -19,7 +19,7 @@ from pathlib import Path
 import uvicorn
 from alembic import command
 
-from app import db
+from app import db, theme_icon
 from app import main as server
 from app.config import FROZEN, settings, setup_logging
 from app.services import notifier, updater
@@ -178,13 +178,20 @@ def main() -> None:
         width=1200,
         height=820,
         min_size=(420, 520),
+        js_api=theme_icon.WindowApi(),  # a tela avisa o tema e a janela troca o ícone
     )
     # "Atualizar agora": fecha a janela para o instalador trocar os arquivos do programa.
     updater.set_quit_hook(lambda: window.destroy())
     try:
         # Linux: Qt, que vai dentro do instalador (o GTK/WebKit teria de bater com o do sistema).
         gui = "qt" if sys.platform.startswith("linux") else None
-        webview.start(gui=gui, icon=str(ICON))  # bloqueia até a janela fechar
+        # Fora do modo privado, a janela guarda o que a tela salva (a escolha de tema).
+        webview.start(  # bloqueia até a janela fechar
+            gui=gui,
+            icon=str(ICON),
+            private_mode=False,
+            storage_path=str(settings.data_dir / "janela"),
+        )
     finally:
         if owned:
             stop_monitor(*owned)

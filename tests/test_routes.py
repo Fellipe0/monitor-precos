@@ -4,6 +4,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import httpx
+from fastapi.testclient import TestClient
 from sqlmodel import select
 
 from app.config import settings
@@ -41,6 +42,19 @@ def test_index_empty(client):
     response = client.get("/")
     assert response.status_code == 200
     assert "Nenhum produto sendo monitorado" in response.text
+
+
+def test_theme_choice_and_icon_in_every_page(client: TestClient) -> None:
+    """Toda tela traz o seletor de tema, o letreiro em pixel art e a aba nas duas cores."""
+    html = client.get("/").text
+    head = html[: html.index("</head>")]
+    assert "/static/theme.js" in head  # aplica o tema antes de desenhar: sem piscar
+    assert 'id="favicon"' in head and 'data-dark="' in head and "icon-dark.png" in head
+    for option in ("system", "light", "dark"):
+        assert f'data-theme-option="{option}"' in html
+    for layout in ("line", "stack"):
+        for theme in ("light", "dark"):
+            assert f"/static/wordmark-{layout}-{theme}.svg" in html
 
 
 def test_preview_shows_product(client, session, monkeypatch):

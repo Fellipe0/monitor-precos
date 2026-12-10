@@ -73,7 +73,9 @@ function render() {
       };
     }
   } else if (route === "#/settings") {
-    main.innerHTML = views.settingsScreen({ pairedAt: pairing.pairedAt, alerts: alertsOn(), version: VERSION });
+    main.innerHTML = views.settingsScreen({
+      pairedAt: pairing.pairedAt, alerts: alertsOn(), version: VERSION, theme: globalThis.PMTheme?.choice(),
+    });
     $("unpair").onclick = unpair;
   } else {
     main.innerHTML = views.listScreen(snapshot, {

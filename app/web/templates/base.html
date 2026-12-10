@@ -12,7 +12,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{% block title %}Price Monitor{% endblock %}</title>
-  <link rel="icon" href="{{ url_for('static', path='icon.png') }}">
+  <link rel="icon" id="favicon" href="{{ url_for('static', path='icon.png') }}"
+        data-light="{{ url_for('static', path='icon.png') }}" data-dark="{{ url_for('static', path='icon-dark.png') }}">
+  {# Antes do CSS e do corpo: a tela já nasce no tema escolhido, sem piscar. #}
+  <script src="{{ url_for('static', path='theme.js') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}?v={{ css_version }}">
   <script src="{{ url_for('static', path='htmx.min.js') }}" defer></script>
 </head>
@@ -21,8 +24,11 @@
   {# Celular: barra no topo + menu embaixo. Tablet: trilho de ícones. Desktop: menu lateral. #}
   <aside class="sidebar">
     <a class="brand" href="/" aria-label="Price Monitor: produtos">
-      <img src="{{ url_for('static', path='icon.png') }}" alt="" width="32" height="32">
-      <span class="brand-name">Price Monitor</span>
+      {# Letreiro em pixel art: numa linha; no trilho estreito do tablet, em duas. #}
+      <img class="wordmark wm-line-light" src="{{ url_for('static', path='wordmark-line-light.svg') }}" alt="" width="152" height="16">
+      <img class="wordmark wm-line-dark" src="{{ url_for('static', path='wordmark-line-dark.svg') }}" alt="" width="152" height="16">
+      <img class="wordmark wm-stack-light" src="{{ url_for('static', path='wordmark-stack-light.svg') }}" alt="" width="84" height="34">
+      <img class="wordmark wm-stack-dark" src="{{ url_for('static', path='wordmark-stack-dark.svg') }}" alt="" width="84" height="34">
     </a>
 
     <nav class="sidenav" aria-label="Principal">
@@ -64,6 +70,14 @@
                       aria-haspopup="dialog" title="Adicionar uma chave da SerpApi">API desligada {{ nav_ui.icon("edit", 12) }}</button></dd>
         </div>
       {% endif %}
+      <div class="theme-meta">
+        <dt>Tema</dt>
+        <dd class="theme-switch" role="group" aria-label="Tema">
+          <button type="button" data-theme-option="system" aria-pressed="true" title="Seguir o sistema">{{ nav_ui.icon("monitor", 16) }}<span class="sr-only">Sistema</span></button>
+          <button type="button" data-theme-option="light" aria-pressed="false" title="Claro">{{ nav_ui.icon("sun", 16) }}<span class="sr-only">Claro</span></button>
+          <button type="button" data-theme-option="dark" aria-pressed="false" title="Escuro">{{ nav_ui.icon("moon", 16) }}<span class="sr-only">Escuro</span></button>
+        </dd>
+      </div>
       <div>
         <dt>Última verificação</dt>
         <dd class="num">{{ last_check|localtime }}</dd>
