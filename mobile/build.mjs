@@ -9,6 +9,8 @@ const stamp = `${version}-${Date.now().toString(36)}`;
 rmSync("dist", { recursive: true, force: true });
 mkdirSync("dist");
 cpSync("public", "dist", { recursive: true });
+// O tema (Sistema / Claro / Escuro) é o mesmo arquivo do app do PC.
+cpSync("../app/web/static/theme.js", "dist/theme.js");
 await build({
   entryPoints: ["src/main.js"],
   bundle: true,

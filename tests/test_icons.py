@@ -44,6 +44,8 @@ def test_icons_in_the_repository_match_the_drawing(tmp_path: Path) -> None:
     for relative in made:
         if relative.suffix == ".png":
             assert pixels(tmp_path / relative) == pixels(ROOT / relative), relative
+        elif relative.suffix == ".svg":
+            assert (tmp_path / relative).read_text() == (ROOT / relative).read_text(), relative
 
 
 @pytest.mark.parametrize("name", ["icon.ico", "icon-dark.ico"])
@@ -66,3 +68,13 @@ def test_light_and_dark_icons_differ() -> None:
     """O ícone do tema escuro não é o mesmo do claro."""
     static = ROOT / "app" / "web" / "static"
     assert pixels(static / "icon.png") != pixels(static / "icon-dark.png")
+
+
+@pytest.mark.parametrize("folder", ["app/web/static", "mobile/public"])
+@pytest.mark.parametrize("layout", ["line", "stack"])
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_pixel_wordmark_comes_in_one_line_and_stacked(folder: str, layout: str, theme: str) -> None:
+    """O letreiro "PRICE MONITOR" vem em uma e em duas linhas, nas duas cores, no PC e celular."""
+    svg = (ROOT / folder / f"wordmark-{layout}-{theme}.svg").read_text()
+    assert 'shape-rendering="crispEdges"' in svg  # pixels nítidos em qualquer tamanho
+    assert "<title>Price Monitor</title>" in svg

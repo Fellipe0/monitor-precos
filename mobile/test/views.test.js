@@ -131,6 +131,13 @@ describe("pareamento", () => {
     expect(screen).toContain("<b>Aparelhos</b>");
     expect(screen).not.toContain("<b>Celular</b>");
   });
+
+  it("configurações deixam escolher o tema, com a escolha atual marcada", () => {
+    const screen = settingsScreen({ pairedAt: null, alerts: false, version: "1", theme: "dark" });
+    expect(screen).toContain('data-theme-option="system" aria-pressed="false"');
+    expect(screen).toContain('data-theme-option="light" aria-pressed="false"');
+    expect(screen).toContain('data-theme-option="dark" aria-pressed="true"');
+  });
 });
 
 describe("escape", () => {

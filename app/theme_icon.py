@@ -1,24 +1,20 @@
-"""Ícone da janela que segue o tema claro ou escuro do Windows.
+"""Ícone da janela do PC que segue o tema da tela (Sistema, Claro ou Escuro).
 
-O exe e os atalhos têm um ícone fixo (o azul, guardado no arquivo). Com a janela aberta,
-este módulo troca o ícone da barra de título, do Alt+Tab e da barra de tarefas pelo do
-tema atual, e de novo sempre que a pessoa muda o tema do Windows. No Mac e no Linux a
-janela fica com o ícone fixo.
+O exe e os atalhos têm um ícone fixo (o azul, guardado no arquivo). Com a janela aberta, a
+tela (app/web/static/theme.js) avisa o tema em uso sempre que ele muda, e a janela troca o
+ícone da barra de título, do Alt+Tab e da barra de tarefas. No Mac e no Linux a janela fica
+com o ícone fixo.
 """
 
 import logging
 import os
 import sys
-import time
-from collections.abc import Callable
 from pathlib import Path
 
 log = logging.getLogger(__name__)
 
 STATIC = Path(__file__).parent / "web" / "static"
-PERSONALIZE = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
 WINDOW_TITLE = "Price Monitor"
-CHECK_EVERY = 2.0  # segundos entre uma olhada e outra no tema
 
 
 def icon_for(dark: bool) -> Path:
@@ -33,78 +29,37 @@ def icon_for(dark: bool) -> Path:
     return STATIC / ("icon-dark.ico" if dark else "icon.ico")
 
 
-def windows_dark() -> bool:
-    """Lê no registro se os apps do Windows estão no tema escuro.
+class WindowApi:
+    """O que a tela pode pedir à janela (window.pywebview.api no JavaScript)."""
 
-    Returns:
-        True no tema escuro; False no claro ou se não der para ler.
-    """
-    import winreg
+    def theme(self, dark: bool) -> None:
+        """Troca o ícone da janela pelo do tema em uso.
 
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, PERSONALIZE) as key:
-            value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
-    except OSError:
-        return False
-    return value == 0
+        Args:
+            dark: Se a tela está no tema escuro.
+        """
+        if sys.platform != "win32":
+            return
+        try:
+            _apply_on_windows(icon_for(dark))
+        except Exception:
+            log.exception("Falha ao trocar o ícone da janela com o tema")
 
 
-def follow(
-    apply: Callable[[Path], None],
-    is_dark: Callable[[], bool],
-    alive: Callable[[], bool],
-    interval: float = CHECK_EVERY,
-) -> None:
-    """Põe o ícone do tema e troca quando o tema muda, enquanto a janela existir.
+def _apply_on_windows(path: Path) -> None:  # pragma: no cover - API do Windows
+    """Acha a janela do app e põe o ícone.
 
     Args:
-        apply: Põe um .ico na janela.
-        is_dark: Diz se o tema agora é escuro.
-        alive: Diz se a janela ainda está aberta.
-        interval: Segundos entre uma olhada e outra.
-    """
-    current = None
-    while alive():
-        dark = is_dark()
-        if dark != current:
-            apply(icon_for(dark))
-            current = dark
-        time.sleep(interval)
-
-
-def follow_window_theme(window: object) -> None:
-    """Roda junto com a janela (webview.start chama numa thread à parte).
-
-    Args:
-        window: Janela do pywebview.
-    """
-    if sys.platform != "win32":
-        return
-    _follow_on_windows(window)  # pragma: no cover - só no Windows, com janela de verdade
-
-
-def _follow_on_windows(window: object) -> None:  # pragma: no cover - API do Windows
-    """Acha a janela pelo processo e título e segue o tema até ela fechar.
-
-    Args:
-        window: Janela do pywebview (espera ela aparecer).
+        path: O .ico.
     """
     import ctypes
 
-    window.events.shown.wait(30)
     user32 = ctypes.windll.user32
     hwnd = _find_window(user32)
-    if not hwnd:
+    if hwnd:
+        _set_icon(user32, hwnd, path)
+    else:
         log.warning("Janela não encontrada para trocar o ícone com o tema")
-        return
-    try:
-        follow(
-            lambda path: _set_icon(user32, hwnd, path),
-            windows_dark,
-            lambda: bool(user32.IsWindow(hwnd)),
-        )
-    except Exception:
-        log.exception("Falha ao trocar o ícone da janela com o tema")
 
 
 def _find_window(user32: object) -> int:  # pragma: no cover - API do Windows

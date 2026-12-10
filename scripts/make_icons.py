@@ -1,5 +1,7 @@
 """Gera todos os ícones do app a partir do desenho em pixel art (grade 32x32).
 
+Também gera o letreiro "PRICE MONITOR" em pixel art (SVG), numa linha e em duas.
+
 O desenho é um cifrão ($) cuja barra é a barra inclinada do %, com as duas bolinhas do %
 nos vãos do S. Há duas cores: azul com o $ branco (tema claro, e o ícone fixo do exe, dos
 instaladores e do app do celular na tela inicial) e preto com o $ verde (tema escuro).
@@ -74,6 +76,26 @@ DARK = {
 }
 
 ICO_SIZES = [16, 24, 32, 48, 64, 128, 256]
+
+# Letreiro "PRICE MONITOR": letras 5x7, como as de terminal.
+FONT = {
+    "P": ["####.", "#...#", "#...#", "####.", "#....", "#....", "#...."],
+    "R": ["####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"],
+    "I": ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "#####"],
+    "C": [".####", "#....", "#....", "#....", "#....", "#....", ".####"],
+    "E": ["#####", "#....", "#....", "####.", "#....", "#....", "#####"],
+    "M": ["#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"],
+    "O": [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
+    "N": ["#...#", "##..#", "#.#.#", "#.#.#", "#..##", "#...#", "#...#"],
+    "T": ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."],
+    " ": ["...", "...", "...", "...", "...", "...", "..."],
+}
+# Degradê do azul ao verde em 4 degraus (pixelado), e a sombra de 1 px.
+WORDMARK = {
+    "light": {"from": "#2f5bd3", "to": "#15803d", "shadow": "#b9c6ee"},
+    "dark": {"from": "#7c9dff", "to": "#4ade80", "shadow": "#1e2943"},
+}
+STEPS = 4
 
 
 def _rgba(color: str) -> tuple[int, int, int, int]:
@@ -195,6 +217,82 @@ def scaled(image: Image.Image, size: int) -> Image.Image:
     return big.resize((size, size), Image.Resampling.LANCZOS)
 
 
+def text_grid(text: str) -> list[str]:
+    """Escreve o texto com a fonte 5x7, uma coluna vazia entre as letras.
+
+    Args:
+        text: Texto em maiúsculas (só as letras de FONT).
+
+    Returns:
+        As 7 linhas da grade, com "#" onde há pixel.
+    """
+    rows = [".".join(FONT[ch][row] for ch in text) for row in range(7)]
+    return rows
+
+
+def wordmark_grid(layout: str) -> list[str]:
+    """Grade do letreiro.
+
+    Args:
+        layout: "line" (PRICE MONITOR numa linha) ou "stack" (PRICE em cima de MONITOR).
+
+    Returns:
+        As linhas da grade, todas da mesma largura.
+    """
+    if layout == "line":
+        return text_grid("PRICE MONITOR")
+    top, bottom = text_grid("PRICE"), text_grid("MONITOR")
+    width = len(bottom[0])
+    return [row.ljust(width, ".") for row in top] + ["." * width, "." * width] + bottom
+
+
+def _mix(start: str, end: str, t: float) -> str:
+    """Cor entre duas.
+
+    Args:
+        start: Cor do começo ("#rrggbb").
+        end: Cor do fim.
+        t: De 0 (começo) a 1 (fim).
+
+    Returns:
+        A cor misturada em "#rrggbb".
+    """
+    a, b = _rgba(start), _rgba(end)
+    return "#" + "".join(f"{round(a[i] + (b[i] - a[i]) * t):02x}" for i in range(3))
+
+
+def wordmark_svg(layout: str, theme: str) -> str:
+    """Desenha o letreiro em SVG: um quadrado por pixel, nítido em qualquer tamanho.
+
+    Args:
+        layout: "line" ou "stack".
+        theme: "light" ou "dark".
+
+    Returns:
+        O SVG.
+    """
+    grid = wordmark_grid(layout)
+    colors = WORDMARK[theme]
+    width, height = len(grid[0]), len(grid)
+    paths: dict[str, list[str]] = {}
+    for y, row in enumerate(grid):
+        for x, cell in enumerate(row):
+            if cell == "#":
+                paths.setdefault(colors["shadow"], []).append(f"M{x + 1} {y + 1}h1v1h-1z")
+    for y, row in enumerate(grid):
+        for x, cell in enumerate(row):
+            if cell == "#":
+                step = min(STEPS - 1, x * STEPS // width)
+                color = _mix(colors["from"], colors["to"], step / (STEPS - 1))
+                paths.setdefault(color, []).append(f"M{x} {y}h1v1h-1z")
+    body = "".join(f'<path fill="{color}" d="{"".join(d)}"/>' for color, d in paths.items())
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width + 1} {height + 1}" '
+        f'width="{(width + 1) * 2}" height="{(height + 1) * 2}" shape-rendering="crispEdges">'
+        f"<title>Price Monitor</title>{body}</svg>\n"
+    )
+
+
 def build(root: Path = ROOT) -> list[Path]:
     """Grava todos os ícones.
 
@@ -229,6 +327,12 @@ def build(root: Path = ROOT) -> list[Path]:
             root / relative, sizes=[(s, s) for s in ICO_SIZES], append_images=frames[:-1]
         )
         made.append(relative)
+    for folder in ("app/web/static", "mobile/public"):
+        for layout in ("line", "stack"):
+            for theme in ("light", "dark"):
+                relative = Path(folder) / f"wordmark-{layout}-{theme}.svg"
+                (root / relative).write_text(wordmark_svg(layout, theme))
+                made.append(relative)
     return made
 
 

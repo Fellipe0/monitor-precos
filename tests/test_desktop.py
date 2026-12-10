@@ -255,18 +255,18 @@ def test_update_closes_the_window(monkeypatch, quiet_desktop):
     assert destroyed == [True]
 
 
-def test_window_icon_follows_the_system_theme(
+def test_window_remembers_the_theme_and_changes_its_icon(
     monkeypatch: pytest.MonkeyPatch, quiet_desktop: list[str]
 ) -> None:
-    """Com a janela aberta, o app fica trocando o ícone conforme o tema do sistema."""
-    started = {}
+    """A janela guarda a escolha de tema entre aberturas e deixa a tela trocar o ícone."""
+    created, started = {}, {}
     module = types.ModuleType("webview")
     module.settings = {}
-    window = object()
-    module.create_window = lambda *a, **k: window
+    module.create_window = lambda *a, **k: created.update(k)
     module.start = lambda **k: started.update(k)
     monkeypatch.setitem(sys.modules, "webview", module)
     monkeypatch.setattr(desktop.server, "already_running", lambda: True)
     desktop.main()
-    assert started["func"] is desktop.theme_icon.follow_window_theme
-    assert started["args"] == (window,)
+    assert isinstance(created["js_api"], desktop.theme_icon.WindowApi)
+    assert started["private_mode"] is False  # senão a escolha de tema some ao fechar
+    assert started["storage_path"] == str(settings.data_dir / "janela")

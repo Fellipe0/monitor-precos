@@ -10,14 +10,14 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; connect-src 'self' wss: ws://127.0.0.1:*; style-src 'self'; script-src 'self'; media-src 'self' blob:">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon-192.png" media="(prefers-color-scheme: light)">
-<link rel="icon" href="icon-dark-192.png" media="(prefers-color-scheme: dark)">
+<link rel="icon" id="favicon" href="icon-192.png" data-light="icon-192.png" data-dark="icon-dark-192.png">
+<script src="theme.js"></script>
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="app.css">
 <title>Price Monitor</title>
 </head>
 <body>
-<header class="top"><picture><source srcset="icon-dark-192.png" media="(prefers-color-scheme: dark)"><img src="icon-192.png" alt="" width="32" height="32"></picture> Price Monitor</header>
+<header class="top" aria-label="Price Monitor"><img class="wordmark wm-line-light" src="wordmark-line-light.svg" alt="" width="152" height="16"><img class="wordmark wm-line-dark" src="wordmark-line-dark.svg" alt="" width="152" height="16"><img class="wordmark wm-stack-light" src="wordmark-stack-light.svg" alt="" width="84" height="34"><img class="wordmark wm-stack-dark" src="wordmark-stack-dark.svg" alt="" width="84" height="34"></header>
 <div id="status-bar"></div>
 <main id="main"></main>
 <script type="module" src="app.js"></script>

@@ -63,37 +63,37 @@
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0e1014;
-    --surface: #161920;
-    --surface-2: #1c2028;
-    --sidebar: #12151a;
-    --text: #e8eaef;
-    --muted: #9aa3b2;
-    --border: #262b34;
-    --border-strong: #353b46;
-    --accent: #7c9dff;
-    --accent-soft: #1e2943;
-    --accent-text: #0c0f16;
-    --down: #4ade80;
-    --up: #f87171;
-    --neutral: #9aa3b2;
-    --on-badge: #0e1014;
-    --warn: #fbbf24;
-    --warn-bg: #2f2612;
-    --attention: #fbbf24;
-    --error-bg: #3a1a1a;
-    --flash-bg: #18223a;
-    --series-1: #3987e5;
-    --series-2: #d95926;
-    --avatar-l: 22%;
-    --avatar-text-l: 82%;
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.3);
-    --shadow-hover: 0 4px 18px rgb(0 0 0 / 0.45);
-    --shadow-bar: 0 -1px 12px rgb(0 0 0 / 0.4);
-    color-scheme: dark;
-  }
+/* Tema escuro: theme.js põe data-theme="dark" quando a escolha é Escuro, ou Sistema com o
+   aparelho no escuro. */
+:root[data-theme="dark"] {
+  --bg: #0e1014;
+  --surface: #161920;
+  --surface-2: #1c2028;
+  --sidebar: #12151a;
+  --text: #e8eaef;
+  --muted: #9aa3b2;
+  --border: #262b34;
+  --border-strong: #353b46;
+  --accent: #7c9dff;
+  --accent-soft: #1e2943;
+  --accent-text: #0c0f16;
+  --down: #4ade80;
+  --up: #f87171;
+  --neutral: #9aa3b2;
+  --on-badge: #0e1014;
+  --warn: #fbbf24;
+  --warn-bg: #2f2612;
+  --attention: #fbbf24;
+  --error-bg: #3a1a1a;
+  --flash-bg: #18223a;
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --avatar-l: 22%;
+  --avatar-text-l: 82%;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-hover: 0 4px 18px rgb(0 0 0 / 0.45);
+  --shadow-bar: 0 -1px 12px rgb(0 0 0 / 0.4);
+  color-scheme: dark;
 }
 
 /* ---------- Base ---------- */
@@ -134,10 +134,10 @@ img, svg { max-width: 100%; }
   display: flex; align-items: center; gap: var(--s2);
   font-weight: 700; font-size: 1.05rem; color: var(--text); text-decoration: none;
 }
-.brand picture { display: contents; }
-/* Pixel art: 32 px (a grade do desenho) e sem suavizar, para o ícone ficar nítido. */
-.brand img { width: 32px; height: 32px; image-rendering: pixelated; }
-.brand-name { display: none; }
+/* Letreiro em pixel art (scripts/make_icons.py): uma imagem por formato e tema, só uma aparece.
+   Tamanhos em múltiplos da grade (2 px por pixel), para nenhum pixel sair mais largo. */
+.wordmark { display: none; }
+:root[data-theme="light"] .wm-line-light, :root[data-theme="dark"] .wm-line-dark { display: block; }
 
 .side-meta { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin: 0; }
 .side-meta dt { color: var(--muted); font-size: var(--fs-2xs); font-weight: 600; }
@@ -152,6 +152,18 @@ img, svg { max-width: 100%; }
 .usage span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
 .usage-high span { background: var(--warn); }
 .side-meta .usage { display: none; }
+/* Tema: três botões de ícone (Sistema, Claro, Escuro), o escolhido em destaque. */
+.theme-meta { display: flex; align-items: center; gap: var(--s2); }
+.theme-switch {
+  display: inline-flex; padding: 2px; gap: 2px;
+  border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--surface-2);
+}
+.theme-switch button {
+  display: grid; place-items: center; width: 28px; height: 24px; padding: 0;
+  border: 0; border-radius: var(--radius-full); background: none; color: var(--muted); cursor: pointer;
+}
+.theme-switch button:hover { color: var(--text); }
+.theme-switch button[aria-pressed="true"] { background: var(--surface); color: var(--accent); box-shadow: var(--shadow); }
 
 /* Menu embaixo, fixo, para o polegar. */
 .sidenav {
@@ -196,9 +208,7 @@ img, svg { max-width: 100%; }
   padding: var(--s4) var(--s3) calc(var(--tabbar-h) + var(--s5) + env(safe-area-inset-bottom));
 }
 
-@media (min-width: 400px) {
-  .brand-name { display: inline; }
-}
+
 
 /* ---------- Layout: trilho de ícones (640px+) ---------- */
 @media (min-width: 640px) {
@@ -210,7 +220,11 @@ img, svg { max-width: 100%; }
     border-bottom: 0; border-right: 1px solid var(--border);
   }
   .brand { justify-content: center; }
-  .brand-name { display: none; }
+  /* Trilho estreito: o letreiro quebra em duas linhas. */
+  :root[data-theme] .wordmark { display: none; }
+  :root[data-theme="light"] .wm-stack-light, :root[data-theme="dark"] .wm-stack-dark { display: block; }
+  .theme-meta { flex-direction: column; }
+  .theme-switch { flex-direction: column; }
   .sidenav {
     position: static; display: flex; flex-direction: column; gap: var(--s1);
     padding: 0; border: 0; box-shadow: none; background: none;
@@ -220,7 +234,7 @@ img, svg { max-width: 100%; }
     flex-direction: column; gap: var(--s3); text-align: center;
   }
   .side-meta dd { font-size: var(--fs-xs); }
-  .api-meta { justify-content: center; }
+  .api-meta, .theme-meta { justify-content: center; }
   .content { padding: var(--s5) var(--s5) var(--s6); }
 }
 /* No trilho estreito a etiqueta quebra em duas linhas em vez de vazar. */
@@ -233,10 +247,15 @@ img, svg { max-width: 100%; }
 
 /* ---------- Layout: menu lateral completo (1024px+) ---------- */
 @media (min-width: 1024px) {
+  /* Menu lateral largo: o letreiro volta para uma linha, e o tema fica deitado. */
+  :root[data-theme] .wordmark { display: none; }
+  :root[data-theme="light"] .wm-line-light, :root[data-theme="dark"] .wm-line-dark { display: block; }
+  .theme-meta { flex-direction: row; }
+  .theme-switch { flex-direction: row; }
   .shell { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
   .sidebar { padding: var(--s5) var(--s3); }
   .brand { justify-content: flex-start; gap: var(--s3); padding: 0 var(--s3); }
-  .brand-name { display: inline; }
+
   .sidenav { gap: 2px; }
   .sidenav a {
     flex-direction: row; justify-content: flex-start; gap: var(--s3); min-height: 0;
@@ -266,7 +285,7 @@ img, svg { max-width: 100%; }
   .side-meta { padding: var(--s4) var(--s3) 0; gap: var(--s4); text-align: left; }
   .side-meta dt { font-size: var(--fs-xs); }
   .side-meta dd { margin-top: 2px; font-size: var(--fs-sm); }
-  .api-meta { justify-content: flex-start; }
+  .api-meta, .theme-meta { justify-content: flex-start; }
   .side-meta .usage { display: block; margin-top: 6px !important; }
   .content { padding: var(--s6) var(--s6) var(--s7); }
 }

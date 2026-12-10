@@ -1,20 +1,24 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #f6f7f6; --card: #fff; --text: #1b1f1d; --muted: #5f6b66; --line: #e2e6e4;
   --brand: #1f6f5c; --ok: #1f7a4d; --warn: #9a5b00; --off: #59636a; --down: #1f7a4d; --up: #b3261e;
 }
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #101413; --card: #1a201e; --text: #e8eeeb; --muted: #9aa8a2; --line: #2a3230;
+:root[data-theme="dark"] { color-scheme: dark;
+  --bg: #101413; --card: #1a201e; --text: #e8eeeb; --muted: #9aa8a2; --line: #2a3230;
     --brand: #5cc4a6; --ok: #2c7a55; --warn: #8a5a12; --off: #4a5358; --down: #6fd39e; --up: #ff8a80; }
-}
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) calc(2rem + env(safe-area-inset-bottom)) env(safe-area-inset-left); }
 a { color: var(--brand); }
 .top { display: flex; align-items: center; gap: .5rem; padding: .8rem 1rem; font-weight: 650; }
-.top picture { display: contents; }
-.top img { width: 32px; height: 32px; image-rendering: pixelated; } /* pixel art nítido */
+/* Letreiro em pixel art: numa linha; em tela muito estreita, em duas (como no PC). */
+.wordmark { display: none; }
+:root[data-theme="light"] .wm-line-light, :root[data-theme="dark"] .wm-line-dark { display: block; }
+@media (max-width: 339.98px) {
+  :root[data-theme] .wordmark { display: none; }
+  :root[data-theme="light"] .wm-stack-light, :root[data-theme="dark"] .wm-stack-dark { display: block; }
+}
 .status { margin: 0 1rem .8rem; padding: .7rem .9rem; border-radius: .8rem; color: #fff; font-size: .95rem; }
 .status.ok { background: var(--ok); } .status.warn { background: var(--warn); } .status.off { background: var(--off); }
 main { padding: 0 1rem; max-width: 720px; margin: 0 auto; }
@@ -52,7 +56,7 @@ main { padding: 0 1rem; max-width: 720px; margin: 0 auto; }
 .offers .btn { grid-row: span 2; grid-column: 2; }
 /* Gráfico: mesmo desenho e cores do PC (app/web/static/app.css). */
 :root { --series-1: #2a78d6; --series-2: #eb6834; }
-@media (prefers-color-scheme: dark) { :root { --series-1: #3987e5; --series-2: #d95926; } }
+:root[data-theme="dark"] { --series-1: #3987e5; --series-2: #d95926; }
 .history-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
 .history-head h2 { margin: .4rem 0; }
 .periods { display: inline-flex; border: 1px solid var(--line); border-radius: .7rem; overflow: hidden; }
@@ -96,3 +100,7 @@ main { padding: 0 1rem; max-width: 720px; margin: 0 auto; }
 .add textarea, .add input { font: inherit; width: 100%; box-sizing: border-box; padding: .6rem .7rem; border: 1px solid var(--line);
   border-radius: .6rem; background: var(--card); color: var(--text); }
 .btn[disabled] { opacity: .6; cursor: progress; }
+/* Tema: Sistema / Claro / Escuro (app/web/static/theme.js troca e marca a escolha). */
+.theme-switch { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); }
+.theme-switch button { font: inherit; font-size: .9rem; padding: .4rem .9rem; border: 0; border-radius: 999px; background: none; color: var(--muted); }
+.theme-switch button[aria-pressed="true"] { background: var(--brand); color: #fff; }

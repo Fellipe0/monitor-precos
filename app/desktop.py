@@ -178,15 +178,19 @@ def main() -> None:
         width=1200,
         height=820,
         min_size=(420, 520),
+        js_api=theme_icon.WindowApi(),  # a tela avisa o tema e a janela troca o ícone
     )
     # "Atualizar agora": fecha a janela para o instalador trocar os arquivos do programa.
     updater.set_quit_hook(lambda: window.destroy())
     try:
         # Linux: Qt, que vai dentro do instalador (o GTK/WebKit teria de bater com o do sistema).
         gui = "qt" if sys.platform.startswith("linux") else None
-        # O ícone da janela segue o tema claro/escuro do Windows enquanto ela estiver aberta.
+        # Fora do modo privado, a janela guarda o que a tela salva (a escolha de tema).
         webview.start(  # bloqueia até a janela fechar
-            func=theme_icon.follow_window_theme, args=(window,), gui=gui, icon=str(ICON)
+            gui=gui,
+            icon=str(ICON),
+            private_mode=False,
+            storage_path=str(settings.data_dir / "janela"),
         )
     finally:
         if owned:

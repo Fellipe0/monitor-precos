@@ -44,12 +44,17 @@ def test_index_empty(client):
     assert "Nenhum produto sendo monitorado" in response.text
 
 
-def test_icon_follows_the_light_or_dark_theme(client: TestClient) -> None:
-    """A aba e o logo mostram o ícone azul no tema claro e o preto com verde no escuro."""
+def test_theme_choice_and_icon_in_every_page(client: TestClient) -> None:
+    """Toda tela traz o seletor de tema, o letreiro em pixel art e a aba nas duas cores."""
     html = client.get("/").text
-    assert '/static/icon.png" media="(prefers-color-scheme: light)"' in html
-    assert '/static/icon-dark.png" media="(prefers-color-scheme: dark)"' in html
-    assert "<source srcset=" in html
+    head = html[: html.index("</head>")]
+    assert "/static/theme.js" in head  # aplica o tema antes de desenhar: sem piscar
+    assert 'id="favicon"' in head and 'data-dark="' in head and "icon-dark.png" in head
+    for option in ("system", "light", "dark"):
+        assert f'data-theme-option="{option}"' in html
+    for layout in ("line", "stack"):
+        for theme in ("light", "dark"):
+            assert f"/static/wordmark-{layout}-{theme}.svg" in html
 
 
 def test_preview_shows_product(client, session, monkeypatch):
