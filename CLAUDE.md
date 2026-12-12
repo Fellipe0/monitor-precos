@@ -35,6 +35,21 @@ uv run pytest --cov   # ou: make cov; falha se a cobertura de app/ cair abaixo d
 - Páginas de loja ficam em `tests/fixtures/` (reduzidas por `scripts/refresh_fixtures.py`);
   nunca salve chaves, tokens ou dados pessoais em fixtures.
 
+## Nome de branch
+
+Toda branch segue `<tipo>/<descricao>`, sem exceção:
+
+- `<tipo>` diz a natureza da mudança: `feat/` (funcionalidade nova), `fix/` (correção de bug),
+  `hotfix/` (correção urgente direto para a versão publicada), `docs/` (só documentação),
+  `tests/` (só testes), `refactor/` (muda o código sem mudar o comportamento), `chore/`
+  (dependências, configuração, versão, CI e manutenção).
+- `<descricao>` é em inglês, em minúsculas, com as palavras separadas por `-` (nada de `_`,
+  espaço ou camelCase), e diz o que a mudança faz. Ex.: `feat/device-nickname`,
+  `fix/duplicate-price-alert`, `chore/release-0-4-4`.
+- Nada de nome genérico ou gerado (`claude/project-thread-0ouirc`, `update`, `changes`) nem
+  de sufixo aleatório ou numérico. Se a sessão começou numa branch com nome automático,
+  renomeie com `git branch -m <tipo>/<descricao>` antes do primeiro push.
+
 ## Convenções
 
 - Textos de interface, logs e testes em português.
