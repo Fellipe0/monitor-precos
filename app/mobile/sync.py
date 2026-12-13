@@ -109,6 +109,7 @@ class Relays:
         sockets: Conexões abertas, por endereço.
         filters: Filtros da assinatura (REQ) em cada relay.
         seen: Ids de eventos já tratados (o mesmo evento chega de vários relays).
+        sub_id: Id da assinatura atual.
     """
 
     def __init__(self, urls: list[str], on_event):
@@ -123,6 +124,8 @@ class Relays:
         self.sockets: dict[str, websockets.ClientConnection] = {}
         self.filters: list[dict] = []
         self.seen: set[str] = set()
+        self.sub_id = "pm"  # id da assinatura atual (muda a cada troca de filtros)
+        self._subs = 0
 
     async def run(self) -> None:
         """Mantém todas as conexões, até ser cancelado."""
@@ -160,14 +163,21 @@ class Relays:
         Args:
             ws: Conexão com o relay.
         """
-        await ws.send(json.dumps(["REQ", "pm", *self.filters]))
+        await ws.send(json.dumps(["REQ", self.sub_id, *self.filters]))
 
     async def resubscribe(self) -> None:
-        """Troca a assinatura em todos os relays conectados pelos filtros atuais."""
+        """Troca a assinatura em todos os relays conectados pelos filtros atuais.
+
+        A nova abre antes de a velha fechar: um pedido do celular que chega no meio da troca
+        (efêmero, o relay não guarda) não se perde. Repetido nas duas, conta uma vez (`seen`).
+        """
+        old = self.sub_id
+        self._subs += 1
+        self.sub_id = f"pm{self._subs}"
         for ws in list(self.sockets.values()):
             with contextlib.suppress(Exception):
-                await ws.send(json.dumps(["CLOSE", "pm"]))
                 await self._subscribe(ws)
+                await ws.send(json.dumps(["CLOSE", old]))
 
     async def _handle(self, url: str, raw) -> None:
         """Trata uma mensagem do relay: repassa eventos novos e registra recusas.

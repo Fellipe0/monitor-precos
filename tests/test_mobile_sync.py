@@ -610,3 +610,50 @@ def test_unknown_or_broken_queue_items_never_become_products(
     assert done["h1"]["retry"] is True and "Atualize" in done["h1"]["error"]
     assert done["p1"]["retry"] is True
     assert calls == []
+
+
+def test_changing_the_subscription_never_leaves_a_gap() -> None:
+    """Trocar a assinatura abre a nova antes de fechar a velha: nada chega no meio e se perde."""
+
+    class Socket:
+        """Conexão de mentira que anota o que foi enviado.
+
+        Attributes:
+            sent: Mensagens enviadas, já lidas do JSON.
+        """
+
+        def __init__(self) -> None:
+            """Começa sem nada enviado."""
+            self.sent: list[list] = []
+
+        async def send(self, raw: str) -> None:
+            """Anota a mensagem.
+
+            Args:
+                raw: Mensagem em JSON.
+            """
+            self.sent.append(json.loads(raw))
+
+    async def change() -> list[list]:
+        """Assina, troca a assinatura duas vezes e devolve o que foi enviado.
+
+        Returns:
+            As mensagens enviadas ao relay.
+        """
+        relays = sync.Relays(["r"], on_event=None)
+        ws = Socket()
+        relays.sockets["r"] = ws
+        relays.filters = [{"kinds": [1]}]
+        await relays._subscribe(ws)
+        await relays.resubscribe()
+        await relays.resubscribe()
+        return ws.sent
+
+    sent = asyncio.run(change())
+
+    kinds = [(m[0], m[1]) for m in sent]
+    first, second, third = kinds[0][1], kinds[1][1], kinds[3][1]
+    assert kinds == [
+        ("REQ", first), ("REQ", second), ("CLOSE", first), ("REQ", third), ("CLOSE", second),
+    ]  # fmt: skip
+    assert len({first, second, third}) == 3
