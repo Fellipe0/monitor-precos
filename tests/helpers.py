@@ -1,12 +1,12 @@
 """Atalhos para montar dados de teste."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
 from sqlmodel import Session, select
 
-from app.models import MatchStatus, Offer, PriceSnapshot, Product, Store, utcnow
+from app.models import Flight, MatchStatus, Offer, PriceSnapshot, Product, Store, utcnow
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -132,7 +132,7 @@ def html(name: str) -> str:
     return (FIXTURES / "html" / name).read_text(encoding="utf-8")
 
 
-def make_flight(session: Session, **fields) -> "Flight":
+def make_flight(session: Session, **fields: object) -> Flight:
     """Cria e salva um voo monitorado: São Paulo ⇄ Lisboa, 2 adultos.
 
     Args:
@@ -142,10 +142,6 @@ def make_flight(session: Session, **fields) -> "Flight":
     Returns:
         O voo salvo.
     """
-    from datetime import date
-
-    from app.models import Flight
-
     base = {
         "origin": "GRU,CGH", "origin_name": "São Paulo", "destination": "LIS",
         "destination_name": "Lisboa", "outbound_date": date(2027, 3, 12),

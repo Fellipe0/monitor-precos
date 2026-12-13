@@ -16,6 +16,8 @@ from app.db import get_session
 from app.mobile import tunnel
 from app.models import (
     Alert,
+    Flight,
+    FlightStatus,
     MatchStatus,
     Offer,
     Product,
@@ -28,6 +30,7 @@ from app.money import brl, parse_price
 from app.services import (
     adding,
     discovery,
+    flights,
     history,
     listing,
     notifier,
@@ -66,6 +69,18 @@ MESSAGES = {
     "packs_on": "Packs aceitos: a busca também traz ofertas em pack, pelo preço por unidade.",
     "packs_off": "A busca não traz mais pack novo. Os que já estão continuam sendo monitorados.",
     "device_removed": "Aparelho removido: ele perdeu o acesso a este PC.",
+    "flight_created": "Voo salvo e checado no Google Voos. Ele é checado de novo uma vez por dia.",
+    "flight_checked": "Voo checado agora no Google Voos.",
+    "flight_monitoring": "Monitoramento do voo ligado.",
+    "flight_paused": "Monitoramento do voo pausado.",
+    "flight_purchased": "Marcado como comprado: o monitoramento deste voo terminou.",
+    "flight_trashed": "Voo movido para a lixeira. Ele é apagado de vez em 30 dias.",
+    "flight_restored": "Voo restaurado, com o monitoramento pausado.",
+    "flight_deleted": "Voo apagado para sempre.",
+    "flight_threshold": "Limiar de alerta do voo atualizado.",
+    "flight_full": "Não cabem as 4 vagas do voo. Pause um produto ou voo, ou adicione outra chave "
+    "da SerpApi.",
+    "flight_past": "A data da ida deste voo já passou: ele não volta a ser monitorado.",
 }
 STATUS_LABELS = {
     ProductStatus.monitoring: "Monitorando",
@@ -118,6 +133,10 @@ def _header(request: Request) -> dict:
         limit = serpapi.monthly_limit(session)
         max_monitoring = products.max_monitoring(session)
         monitoring = _count(session, ProductStatus.monitoring)
+        used_slots = products.used_slots(session)
+        flights_count = session.exec(
+            select(func.count()).select_from(Flight).where(Flight.status == FlightStatus.monitoring)
+        ).one()
         trash = _count(session, ProductStatus.trashed)
         blocked = session.exec(
             select(func.count()).select_from(Store).where(col(Store.enabled).is_(False))
@@ -126,7 +145,10 @@ def _header(request: Request) -> dict:
         "max_monitoring": max_monitoring,
         "per_key_products": products.MONITORING_PER_KEY,
         "monitoring_count": monitoring,
-        "monitoring_full": monitoring >= max_monitoring,
+        "monitoring_full": used_slots >= max_monitoring,
+        "used_slots": used_slots,
+        "flights_count": flights_count,
+        "slots_per_flight": products.SLOTS_PER_FLIGHT,
         "trash_count": trash,
         "blocked_count": blocked,
         "serpapi_on": limit > 0,
@@ -233,7 +255,18 @@ def trash_page(request: Request, session: Session = Depends(get_session)):
         .order_by(col(Product.trashed_at).desc())
     ).all()
     cards = [listing.card(session, p, stores) for p in rows]
-    return templates.TemplateResponse(request, "trash.html", {"cards": cards})
+    trashed_flights = session.exec(
+        select(Flight)
+        .where(Flight.status == FlightStatus.trashed)
+        .order_by(col(Flight.trashed_at).desc())
+    ).all()
+    flight_cards = [
+        {"flight": f, "title": flights.title(f), "days_left": flights.days_left(f)}
+        for f in trashed_flights
+    ]
+    return templates.TemplateResponse(
+        request, "trash.html", {"cards": cards, "flight_cards": flight_cards}
+    )
 
 
 @router.post("/preview")

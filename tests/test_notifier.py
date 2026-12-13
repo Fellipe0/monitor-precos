@@ -5,6 +5,8 @@ import sys
 import types
 from decimal import Decimal
 
+import pytest
+
 from app.services import notifier
 
 ARGS = ("Mouse", "Kabum", Decimal("90"), Decimal("100"), Decimal("10"), "https://loja/x")
@@ -101,7 +103,7 @@ def test_system_notification_failure_is_only_logged(monkeypatch, caplog):
     assert "Notificação do sistema falhou" in caplog.text
 
 
-def test_toast_button_text_can_change(monkeypatch):
+def test_toast_button_text_can_change(monkeypatch: pytest.MonkeyPatch) -> None:
     """O aviso de voo mostra o botão "Abrir no Google Voos"."""
     calls = []
     fake = types.ModuleType("win11toast")
@@ -111,7 +113,7 @@ def test_toast_button_text_can_change(monkeypatch):
     assert calls[0][1]["button"]["content"] == "Abrir no Google Voos"
 
 
-def test_flight_notice_on_windows_passes_its_button(monkeypatch):
+def test_flight_notice_on_windows_passes_its_button(monkeypatch: pytest.MonkeyPatch) -> None:
     """No Windows, o texto do botão chega ao toast."""
     started = []
 

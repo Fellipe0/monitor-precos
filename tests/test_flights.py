@@ -1,16 +1,18 @@
 """Voos monitorados: cadastro, vagas, checagem diária, valor médio, alertas e lixeira."""
 
 import json
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlmodel import select
+from sqlalchemy import Engine
+from sqlmodel import Session, select
 
 from app.models import Flight, FlightAlert, FlightQuote, FlightStatus, SerpApiKey
 from app.services import flights, products
 from app.services.products import LimitReachedError
-from app.sources import serpapi, serpapi_flights
+from app.sources import serpapi_flights
 from app.sources.serpapi import QuotaExceededError
 from app.sources.serpapi_flights import Reading
 from helpers import make_flight, make_product
@@ -19,7 +21,7 @@ TODAY = date(2026, 12, 13)
 NOW = datetime(2026, 12, 13, 11, 0, tzinfo=UTC)
 
 
-def form(**fields) -> dict:
+def form(**fields: object) -> dict:
     """Campos do formulário de um voo válido.
 
     Args:
@@ -36,7 +38,7 @@ def form(**fields) -> dict:
     return {**base, **fields}
 
 
-def reading(price: str | None = "7842", **fields) -> Reading:
+def reading(price: str | None = "7842", **fields: object) -> Reading:
     """Leitura do Google Voos de mentira.
 
     Args:
@@ -58,7 +60,7 @@ def reading(price: str | None = "7842", **fields) -> Reading:
 
 
 @pytest.fixture
-def google(monkeypatch):
+def google(monkeypatch: pytest.MonkeyPatch) -> list[Reading | Exception]:
     """Google Voos de mentira: devolve as leituras da fila, uma por checagem.
 
     Args:
@@ -69,7 +71,7 @@ def google(monkeypatch):
     """
     queue = []
 
-    def fetch(session, flight):
+    def fetch(session: Session, flight: Flight) -> Reading:
         """Devolve a próxima leitura da fila.
 
         Args:
@@ -92,7 +94,7 @@ def google(monkeypatch):
 
 
 @pytest.fixture
-def notified():
+def notified() -> list[tuple]:
     """Avisos mostrados no PC.
 
     Returns:
@@ -101,7 +103,7 @@ def notified():
     return []
 
 
-def notify_into(notified):
+def notify_into(notified: list[tuple]) -> Callable[..., None]:
     """Função de aviso que só anota.
 
     Args:
@@ -116,7 +118,7 @@ def notify_into(notified):
 # ---------- Cadastro ----------
 
 
-def test_create_saves_route_people_and_names(session):
+def test_create_saves_route_people_and_names(session: Session) -> None:
     """O cadastro guarda os códigos, os nomes das cidades e as pessoas."""
     flight = flights.create(session, **form())
     assert flight.origin == "GRU,CGH"
@@ -128,7 +130,7 @@ def test_create_saves_route_people_and_names(session):
     assert flight.status == FlightStatus.monitoring
 
 
-def test_one_way_has_no_return(session):
+def test_one_way_has_no_return(session: Session) -> None:
     """Só ida fica sem data de volta."""
     assert flights.create(session, **form(return_date=None)).return_date is None
 
@@ -147,21 +149,23 @@ def test_one_way_has_no_return(session):
         ({"adults": 8, "children": 2}, "No máximo 9 pessoas"),
     ],
 )
-def test_create_refuses_what_google_flights_cannot_search(session, fields, message):
+def test_create_refuses_what_google_flights_cannot_search(
+    session: Session, fields: dict, message: str
+) -> None:
     """O cadastro recusa, com uma frase em português, o que não dá para buscar."""
     with pytest.raises(flights.FlightError, match=message):
         flights.create(session, **form(**fields))
     assert session.exec(select(Flight)).all() == []
 
 
-def test_each_flight_takes_four_slots(session):
+def test_each_flight_takes_four_slots(session: Session) -> None:
     """Cada voo monitorado ocupa 4 vagas, junto com os produtos."""
     make_product(session)
     flights.create(session, **form())
     assert products.used_slots(session) == 1 + flights.SLOTS_PER_FLIGHT == 5
 
 
-def test_create_refuses_when_the_four_slots_do_not_fit(session):
+def test_create_refuses_when_the_four_slots_do_not_fit(session: Session) -> None:
     """Sem 4 vagas livres o voo não entra."""
     for _ in range(products.max_monitoring(session) - 3):
         make_product(session)
@@ -169,7 +173,7 @@ def test_create_refuses_when_the_four_slots_do_not_fit(session):
         flights.create(session, **form())
 
 
-def test_second_key_opens_room_for_flights(session):
+def test_second_key_opens_room_for_flights(session: Session) -> None:
     """Mais uma chave da SerpApi abre mais vagas, também para voos."""
     for _ in range(products.MONITORING_PER_KEY - 3):
         make_product(session)
@@ -178,7 +182,7 @@ def test_second_key_opens_room_for_flights(session):
     assert flights.create(session, **form()).id is not None
 
 
-def test_products_cannot_take_the_slots_flights_use(session):
+def test_products_cannot_take_the_slots_flights_use(session: Session) -> None:
     """Produto novo não entra quando os voos já ocupam as vagas."""
     for _ in range(products.max_monitoring(session) // flights.SLOTS_PER_FLIGHT):
         make_flight(session)
@@ -188,7 +192,7 @@ def test_products_cannot_take_the_slots_flights_use(session):
     assert not products.has_room(session)
 
 
-def test_paused_and_ended_flights_do_not_take_slots(session):
+def test_paused_and_ended_flights_do_not_take_slots(session: Session) -> None:
     """Só voo monitorado ocupa vaga."""
     make_flight(session, status=FlightStatus.paused)
     make_flight(session, status=FlightStatus.ended)
@@ -198,7 +202,9 @@ def test_paused_and_ended_flights_do_not_take_slots(session):
 # ---------- Checagem ----------
 
 
-def test_check_saves_the_reading_and_the_google_range(session, google):
+def test_check_saves_the_reading_and_the_google_range(
+    session: Session, google: list[Reading | Exception]
+) -> None:
     """Checar guarda o menor preço, a faixa normal do Google, o nível e o link."""
     flight = make_flight(session)
     google.append(reading("7842", price_level="low"))
@@ -217,7 +223,9 @@ def test_check_saves_the_reading_and_the_google_range(session, google):
     assert json.loads(quote.options)[0]["airline"] == "TAP"
 
 
-def test_reference_starts_at_the_middle_of_google_range(session, google):
+def test_reference_starts_at_the_middle_of_google_range(
+    session: Session, google: list[Reading | Exception]
+) -> None:
     """O valor médio começa no meio da faixa do Google e soma o preço de cada dia."""
     flight = make_flight(session)
     google.append(reading("7842"))
@@ -226,7 +234,9 @@ def test_reference_starts_at_the_middle_of_google_range(session, google):
     assert flight.reference_price == Decimal("8296.00")
 
 
-def test_each_day_counts_once_in_the_reference(session, google):
+def test_each_day_counts_once_in_the_reference(
+    session: Session, google: list[Reading | Exception]
+) -> None:
     """Duas checagens no mesmo dia valem um dia só: o menor preço do dia."""
     flight = make_flight(session)
     google.extend([reading("9000"), reading("8000")])
@@ -237,7 +247,9 @@ def test_each_day_counts_once_in_the_reference(session, google):
     assert flight.reference_price == Decimal("8375.00")  # (8750 + 8000) / 2
 
 
-def test_reading_without_flights_keeps_the_last_price(session, google):
+def test_reading_without_flights_keeps_the_last_price(
+    session: Session, google: list[Reading | Exception]
+) -> None:
     """Dia sem voo com preço não apaga o último preço e diz o porquê."""
     flight = make_flight(session, last_price=Decimal("8000"))
     google.append(reading(None))
@@ -247,7 +259,9 @@ def test_reading_without_flights_keeps_the_last_price(session, google):
     assert flight.last_checked_at == NOW  # não tenta de novo antes de 1 dia
 
 
-def test_quota_or_missing_key_does_not_break_the_check(session, google):
+def test_quota_or_missing_key_does_not_break_the_check(
+    session: Session, google: list[Reading | Exception]
+) -> None:
     """Sem cota ou sem chave, o voo fica com o aviso e tenta na próxima vez."""
     flight = make_flight(session)
     google.append(QuotaExceededError("Cota da SerpApi atingida (240/240 no mês)."))
@@ -256,7 +270,9 @@ def test_quota_or_missing_key_does_not_break_the_check(session, google):
     assert flight.last_checked_at is None
 
 
-def test_unexpected_error_stays_on_the_flight(session, google):
+def test_unexpected_error_stays_on_the_flight(
+    session: Session, google: list[Reading | Exception]
+) -> None:
     """Erro da SerpApi fica no voo, sem derrubar a checagem dos outros."""
     flight = make_flight(session)
     google.append(RuntimeError("HTTP 500"))
@@ -265,7 +281,7 @@ def test_unexpected_error_stays_on_the_flight(session, google):
     assert flight.last_checked_at == NOW
 
 
-def test_due_takes_flights_not_checked_in_the_last_day(session):
+def test_due_takes_flights_not_checked_in_the_last_day(session: Session) -> None:
     """A checagem é diária: só entra voo checado há 1 dia ou mais (ou nunca)."""
     never = make_flight(session)
     yesterday = make_flight(session, last_checked_at=NOW - timedelta(hours=24))
@@ -274,7 +290,7 @@ def test_due_takes_flights_not_checked_in_the_last_day(session):
     assert {f.id for f in flights.due(session, NOW)} == {never.id, yesterday.id}
 
 
-def test_flight_ends_when_its_outbound_date_passes(session):
+def test_flight_ends_when_its_outbound_date_passes(session: Session) -> None:
     """No dia seguinte ao da ida, o voo é encerrado e para de gastar busca."""
     gone = make_flight(session, outbound_date=date(2026, 12, 12))
     today = make_flight(session, outbound_date=TODAY)
@@ -283,7 +299,12 @@ def test_flight_ends_when_its_outbound_date_passes(session):
     assert today.status == FlightStatus.monitoring
 
 
-def test_check_due_checks_every_due_flight(session, engine, google, monkeypatch):
+def test_check_due_checks_every_due_flight(
+    session: Session,
+    engine: Engine,
+    google: list[Reading | Exception],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A tarefa do agendador encerra os vencidos e checa os que estão na hora."""
     make_flight(session)
     make_flight(session, outbound_date=date(2026, 12, 1))
@@ -297,7 +318,7 @@ def test_check_due_checks_every_due_flight(session, engine, google, monkeypatch)
 # ---------- Alertas ----------
 
 
-def seed_days(session, flight, prices):
+def seed_days(session: Session, flight: Flight, prices: list[str]) -> None:
     """Grava checagens antigas, uma por dia, terminando ontem.
 
     Args:
@@ -314,7 +335,9 @@ def seed_days(session, flight, prices):
     flights.update_reference(session, flight)
 
 
-def test_alert_when_price_falls_below_the_average(session, google, notified):
+def test_alert_when_price_falls_below_the_average(
+    session: Session, google: list[Reading | Exception], notified: list[tuple]
+) -> None:
     """Preço 5% (o padrão) abaixo do valor médio dispara o alerta no PC."""
     flight = make_flight(session)
     seed_days(session, flight, ["8750", "8750"])
@@ -329,7 +352,9 @@ def test_alert_when_price_falls_below_the_average(session, google, notified):
     assert url.endswith("tfs=X")
 
 
-def test_no_alert_above_the_trigger(session, google, notified):
+def test_no_alert_above_the_trigger(
+    session: Session, google: list[Reading | Exception], notified: list[tuple]
+) -> None:
     """Preço só um pouco abaixo da média não alerta."""
     flight = make_flight(session)
     seed_days(session, flight, ["8750"])
@@ -338,7 +363,9 @@ def test_no_alert_above_the_trigger(session, google, notified):
     assert notified == []
 
 
-def test_same_low_price_alerts_again_only_the_next_day(session, google, notified):
+def test_same_low_price_alerts_again_only_the_next_day(
+    session: Session, google: list[Reading | Exception], notified: list[tuple]
+) -> None:
     """O mesmo preço baixo só alerta de novo depois de 1 dia; se cair mais, alerta logo."""
     flight = make_flight(session)
     seed_days(session, flight, ["8750", "8750", "8750"])
@@ -349,7 +376,9 @@ def test_same_low_price_alerts_again_only_the_next_day(session, google, notified
     assert [a[2] for a in notified] == [Decimal("8000"), Decimal("7900")]
 
 
-def test_alert_also_goes_to_the_phones(session, google, monkeypatch):
+def test_alert_also_goes_to_the_phones(
+    session: Session, google: list[Reading | Exception], monkeypatch: pytest.MonkeyPatch
+) -> None:
     """O alerta do voo também vai para os celulares, sem abrir página de produto."""
     sent = []
     monkeypatch.setattr(
@@ -367,10 +396,12 @@ def test_alert_also_goes_to_the_phones(session, google, monkeypatch):
     assert product_id is None
 
 
-def test_failing_notification_keeps_the_alert(session, google):
+def test_failing_notification_keeps_the_alert(
+    session: Session, google: list[Reading | Exception]
+) -> None:
     """Aviso que falha não impede o registro do alerta."""
 
-    def broken(*args):
+    def broken(*args: object) -> None:
         """Aviso que sempre falha.
 
         Args:
@@ -387,7 +418,9 @@ def test_failing_notification_keeps_the_alert(session, google):
     assert flights.check(session, flight, notify=broken, now=NOW) == 1
 
 
-def test_paused_flight_never_alerts(session, google, notified):
+def test_paused_flight_never_alerts(
+    session: Session, google: list[Reading | Exception], notified: list[tuple]
+) -> None:
     """Voo fora do monitoramento não alerta."""
     flight = make_flight(session, status=FlightStatus.paused)
     seed_days(session, flight, ["8750"])
@@ -398,7 +431,7 @@ def test_paused_flight_never_alerts(session, google, notified):
 # ---------- Situação e lixeira ----------
 
 
-def test_monitoring_again_needs_four_free_slots(session):
+def test_monitoring_again_needs_four_free_slots(session: Session) -> None:
     """Voltar a monitorar precisa de 4 vagas livres."""
     flight = make_flight(session, status=FlightStatus.paused)
     for _ in range(products.max_monitoring(session) - 3):
@@ -407,14 +440,14 @@ def test_monitoring_again_needs_four_free_slots(session):
         flights.set_status(session, flight, FlightStatus.monitoring, today=TODAY)
 
 
-def test_ended_flight_cannot_be_monitored_again(session):
+def test_ended_flight_cannot_be_monitored_again(session: Session) -> None:
     """Voo cuja ida já passou não volta a ser monitorado."""
     flight = make_flight(session, outbound_date=date(2026, 12, 1), status=FlightStatus.ended)
     with pytest.raises(flights.FlightError, match="A data da ida já passou"):
         flights.set_status(session, flight, FlightStatus.monitoring, today=TODAY)
 
 
-def test_purchased_flight_stops_monitoring(session):
+def test_purchased_flight_stops_monitoring(session: Session) -> None:
     """Marcar como comprado tira do monitoramento e libera as vagas."""
     flight = make_flight(session)
     flights.set_status(session, flight, FlightStatus.purchased, today=TODAY)
@@ -422,7 +455,7 @@ def test_purchased_flight_stops_monitoring(session):
     assert products.used_slots(session) == 0
 
 
-def test_trash_restore_and_purge(session):
+def test_trash_restore_and_purge(session: Session) -> None:
     """Lixeira: sai do monitoramento, volta pausado e é apagado com o histórico."""
     flight = make_flight(session)
     session.add(FlightQuote(flight_id=flight.id, price=Decimal("1"), airline="A", summary="A"))
@@ -443,17 +476,18 @@ def test_trash_restore_and_purge(session):
     assert session.exec(select(FlightAlert)).all() == []
 
 
-def test_title_uses_the_round_trip_arrow():
+def test_title_uses_the_round_trip_arrow() -> None:
     """Ida e volta usa ⇄; só ida, →."""
     round_trip = Flight(origin="GRU", origin_name="São Paulo", destination="LIS",
-                        destination_name="Lisboa", outbound_date=TODAY, return_date=TODAY)  # fmt: skip
+                        destination_name="Lisboa", outbound_date=TODAY,
+                        return_date=TODAY)  # fmt: skip
     one_way = Flight(origin="GIG", origin_name="Rio de Janeiro", destination="SSA",
                      destination_name="Salvador", outbound_date=TODAY)  # fmt: skip
     assert flights.title(round_trip) == "São Paulo ⇄ Lisboa"
     assert flights.title(one_way) == "Rio de Janeiro → Salvador"
 
 
-def test_people_text():
+def test_people_text() -> None:
     """As pessoas em português, no singular e no plural."""
     assert flights.people(Flight(origin="A", origin_name="A", destination="B", destination_name="B",
                                  outbound_date=TODAY, adults=1)) == "1 adulto"  # fmt: skip

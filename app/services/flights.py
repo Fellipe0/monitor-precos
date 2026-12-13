@@ -8,6 +8,7 @@ por dia (1 busca da SerpApi) e ocupa 4 vagas de produto.
 
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -33,6 +34,9 @@ MAX_PEOPLE = 9
 MAX_DAYS_AHEAD = 330
 TRASH_DAYS = products.TRASH_DAYS
 NO_FLIGHTS = "Nenhum voo com preço para essas datas."
+
+# Aviso no PC: (voo, opção, preço, valor médio, % abaixo, link do Google Voos).
+Notify = Callable[[str, str, Decimal, Decimal, Decimal, str], None]
 
 
 class FlightError(ValueError):
@@ -281,7 +285,13 @@ def should_alert(
     return True
 
 
-def _send_alert(session: Session, flight: Flight, reading, now: datetime, notify) -> int:
+def _send_alert(
+    session: Session,
+    flight: Flight,
+    reading: serpapi_flights.Reading,
+    now: datetime,
+    notify: Notify,
+) -> int:
     """Registra e manda o alerta, se o preço merece.
 
     Compara com o valor médio de ANTES desta checagem, como nos produtos.
@@ -319,7 +329,9 @@ def _send_alert(session: Session, flight: Flight, reading, now: datetime, notify
     return 1
 
 
-def _notify_pc(name: str, summary: str, price, reference, pct_below, url: str) -> None:
+def _notify_pc(
+    name: str, summary: str, price: Decimal, reference: Decimal, pct_below: Decimal, url: str
+) -> None:
     """Aviso de voo barato no PC, com o botão "Abrir no Google Voos".
 
     Args:
@@ -333,7 +345,9 @@ def _notify_pc(name: str, summary: str, price, reference, pct_below, url: str) -
     notifier.notify(name, summary, price, reference, pct_below, url, button="Abrir no Google Voos")
 
 
-def check(session: Session, flight: Flight, notify=None, now: datetime | None = None) -> int:
+def check(
+    session: Session, flight: Flight, notify: Notify | None = None, now: datetime | None = None
+) -> int:
     """Checa o voo no Google Voos (1 busca), guarda o preço e alerta se ficou barato.
 
     Sem chave ou sem cota, o voo fica com o aviso e tenta de novo na próxima hora; outro
@@ -379,9 +393,10 @@ def check(session: Session, flight: Flight, notify=None, now: datetime | None = 
         update_reference(session, flight)
     flight.last_price, flight.last_error = reading.price, None
     session.add(flight)
+    options = json.dumps(reading.options, ensure_ascii=False)
     session.add(
         FlightQuote(flight_id=flight.id, price=reading.price, airline=reading.airline,
-                    summary=reading.summary, options=json.dumps(reading.options, ensure_ascii=False),
+                    summary=reading.summary, options=options,
                     price_level=reading.price_level, captured_at=now)
     )  # fmt: skip
     session.commit()
@@ -435,7 +450,7 @@ def end_past(session: Session, today: date | None = None) -> int:
     return len(gone)
 
 
-def check_due(notify=None) -> int:
+def check_due(notify: Notify | None = None) -> int:
     """Tarefa do agendador: encerra os vencidos e checa os voos que estão na hora.
 
     Args:

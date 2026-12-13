@@ -1,6 +1,8 @@
 """Jobs do agendador e o arquivo com a última execução."""
 
+import pytest
 from apscheduler.schedulers.background import BackgroundScheduler
+from sqlmodel import Session
 
 from app import scheduler
 from app.models import Product, ProductStatus
@@ -90,7 +92,9 @@ def test_installed_app_looks_for_new_version_on_start_and_every_half_hour(monkey
         scheduler.shutdown()
 
 
-def test_flights_job_checks_every_hour_from_two_minutes_after_opening(monkeypatch):
+def test_flights_job_checks_every_hour_from_two_minutes_after_opening(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Os voos têm tarefa própria: de hora em hora, a partir de 2 minutos depois de abrir."""
     test_scheduler = BackgroundScheduler()
     monkeypatch.setattr(scheduler, "scheduler", test_scheduler)
@@ -105,7 +109,7 @@ def test_flights_job_checks_every_hour_from_two_minutes_after_opening(monkeypatc
         scheduler.shutdown()
 
 
-def test_flights_job_runs_the_daily_check(monkeypatch):
+def test_flights_job_runs_the_daily_check(monkeypatch: pytest.MonkeyPatch) -> None:
     """A tarefa dos voos chama a checagem dos que estão na hora."""
     calls = []
     monkeypatch.setattr(scheduler.flights, "check_due", lambda: calls.append("voos") or 0)
@@ -113,7 +117,7 @@ def test_flights_job_runs_the_daily_check(monkeypatch):
     assert calls == ["voos"]
 
 
-def test_flights_job_is_skipped_when_this_pc_uses_another(monkeypatch):
+def test_flights_job_is_skipped_when_this_pc_uses_another(monkeypatch: pytest.MonkeyPatch) -> None:
     """Este PC usando outro como principal: quem checa os voos é o principal."""
     calls = []
     monkeypatch.setattr(scheduler, "_using_main_pc", lambda: True)
@@ -122,7 +126,7 @@ def test_flights_job_is_skipped_when_this_pc_uses_another(monkeypatch):
     assert calls == []
 
 
-def test_purge_trash_also_removes_old_flights(session):
+def test_purge_trash_also_removes_old_flights(session: Session) -> None:
     """A limpeza da lixeira também apaga os voos vencidos."""
     from datetime import timedelta
 

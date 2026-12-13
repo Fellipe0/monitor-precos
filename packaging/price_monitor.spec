@@ -22,6 +22,8 @@ a = Analysis(
         (str(ROOT / "migrations"), "migrations"),
         (str(ROOT / "app" / "web" / "templates"), "app/web/templates"),
         (str(ROOT / "app" / "web" / "static"), "app/web/static"),
+        # Aeroportos da aba Voos: a busca pelo nome da cidade funciona sem rede.
+        (str(ROOT / "app" / "data"), "app/data"),
     ]
     # O extruct importa o mf2py, que lê as regras (JSON) da própria pasta ao carregar.
     + collect_data_files("mf2py")
