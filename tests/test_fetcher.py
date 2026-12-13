@@ -118,11 +118,13 @@ def test_rate_limit_per_domain(monkeypatch):
     monkeypatch.setattr(settings, "request_min_delay_seconds", 4)
     monkeypatch.setattr(fetcher.random, "uniform", lambda a, b: 0)
     monkeypatch.setattr(fetcher.time, "sleep", sleeps.append)
+    # Relógio parado: no Windows o monotonic anda de 15 em 15 ms e (t + 4) - t sai 4,00000000001.
+    monkeypatch.setattr(fetcher.time, "monotonic", lambda: 1000.0)
     monkeypatch.setattr(fetcher, "_last_request", {})
     fetcher._wait_turn("https://www.magazineluiza.com.br/a")
     fetcher._wait_turn("https://magazineluiza.com.br/b")  # mesmo domínio, com ou sem www
     fetcher._wait_turn("https://www.kabum.com.br/c")  # outro domínio não espera
-    assert len(sleeps) == 1 and 3.9 < sleeps[0] <= 4
+    assert sleeps == [4]
 
 
 def _shortener(request):
