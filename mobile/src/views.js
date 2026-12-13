@@ -5,6 +5,7 @@ import { chartSvg, PERIODS, sinceDay } from "./chart.js";
 import { ago, money, pct, when } from "./format.js";
 
 import { esc } from "./esc.js";
+import { label } from "./queue.js";
 
 export { esc };
 
@@ -54,7 +55,33 @@ export function pairingScreen({ standalone, ios, error, linkWaiting }) {
     </section>`;
 }
 
-export function listScreen(snapshot, { alertsBanner, notice } = {}) {
+// Cadastros feitos no celular que o PC ainda não recebeu (ou recusou).
+function queueSection(queue) {
+  if (!queue?.length) return "";
+  const items = queue
+    .map((i) => `
+      <li class="${i.error ? "refused" : ""}">
+        <span class="info">
+          <span class="title">${esc(label(i))}</span>
+          <span class="muted small">Guardado ${when(i.at)}</span>
+          ${i.error ? `<span class="error small">${esc(i.error)}</span>` : ""}
+          ${i.note ? `<span class="muted small">${esc(i.note)}</span>` : ""}
+        </span>
+        <span class="actions">
+          ${i.error ? `<button type="button" class="btn small" data-edit="${esc(i.req)}">Corrigir</button>` : ""}
+          <button type="button" class="btn small" data-remove="${esc(i.req)}">Remover</button>
+        </span>
+      </li>`)
+    .join("");
+  return `<section class="card queue">
+      <h2>Aguardando o PC</h2>
+      <p class="muted small">Cadastrados aqui. Vão para o PC assim que ele estiver ligado, com o
+        Price Monitor aberto, mesmo com este app fechado.</p>
+      <ul>${items}</ul>
+    </section>`;
+}
+
+export function listScreen(snapshot, { alertsBanner, notice, queue } = {}) {
   const products = snapshot?.products || [];
   const items = products
     .map((p) => {
@@ -80,6 +107,7 @@ export function listScreen(snapshot, { alertsBanner, notice } = {}) {
   const empty = snapshot && !products.length ? `<p class="muted center">Nenhum produto no PC ainda.</p>` : "";
   const add = `<a href="#/add" class="btn add-btn">+ Adicionar produto</a>`;
   return `${notice ? `<p class="card notice" role="status">${esc(notice)}</p>` : ""}${banner}${add}
+    ${queueSection(queue)}
     <ul class="products">${items}</ul>${empty}${lastCheck}
     <p class="center"><a href="#/settings" class="muted small">Configurações</a></p>`;
 }
@@ -158,8 +186,8 @@ export function addScreen({ url = "", title = "", needsTitle = false, busy = fal
     <section class="add">
       <h1>Adicionar produto</h1>
       <p class="muted">Cole o link do produto. O seu PC lê a página, coloca na lista e começa a
-        buscar o mesmo produto nas outras lojas. O PC precisa estar ligado, com o Price Monitor
-        aberto.</p>
+        buscar o mesmo produto nas outras lojas. Com o PC desligado, o produto fica guardado aqui
+        e vai para ele quando o Price Monitor abrir.</p>
       <form id="add-form">
         <label for="add-url">Link do produto</label>
         <textarea id="add-url" rows="3" required placeholder="https://…" ${busy ? "disabled" : ""}>${esc(url)}</textarea>

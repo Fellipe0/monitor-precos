@@ -95,3 +95,11 @@ main { padding: 0 1rem; max-width: 720px; margin: 0 auto; }
 .add textarea, .add input { font: inherit; width: 100%; box-sizing: border-box; padding: .6rem .7rem; border: 1px solid var(--line);
   border-radius: .6rem; background: var(--card); color: var(--text); }
 .btn[disabled] { opacity: .6; cursor: progress; }
+
+/* Cadastros guardados no celular esperando o PC */
+.queue h2 { font-size: 1rem; margin: 0 0 .2rem; }
+.queue ul { list-style: none; margin: .6rem 0 0; padding: 0; }
+.queue li { display: flex; gap: .6rem; align-items: center; justify-content: space-between; padding: .5rem 0; border-top: 1px solid var(--line); }
+.queue .info { display: flex; flex-direction: column; min-width: 0; }
+.queue .title { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue .actions { display: flex; gap: .4rem; flex: none; }

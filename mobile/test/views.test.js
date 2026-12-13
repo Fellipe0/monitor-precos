@@ -80,11 +80,11 @@ describe("adicionar produto", () => {
     expect(listScreen({ products: [] }, {})).toContain('href="#/add"');
   });
 
-  it("tela com o campo do link e o aviso de que o PC precisa estar ligado", () => {
+  it("tela com o campo do link, dizendo que com o PC desligado o produto fica guardado", () => {
     const html = addScreen({});
     expect(html).toContain('id="add-url"');
     expect(html).toContain("Adicionar");
-    expect(html).toMatch(/PC.*ligado/s);
+    expect(html).toMatch(/PC.*desligado.*guardado/s);
     expect(html).not.toContain('id="add-title"');
   });
 
@@ -102,6 +102,38 @@ describe("adicionar produto", () => {
 
   it("link com aspas não quebra o campo", () => {
     expect(addScreen({ url: 'https://x/"><script>' })).not.toContain("<script>");
+  });
+});
+
+describe("cadastros esperando o PC", () => {
+  const waiting = { req: "a1", kind: "product", url: "https://www.kabum.com.br/p/1", title: null, at: 1_800_000_000 };
+
+  it("aparecem no topo da lista, com o nome e a opção de remover", () => {
+    const html = listScreen({ products: [product] }, { queue: [waiting] });
+    expect(html).toContain("Aguardando o PC");
+    expect(html).toContain("kabum.com.br");
+    expect(html).toContain('data-remove="a1"');
+    expect(html.indexOf("Aguardando o PC")).toBeLessThan(html.indexOf("Cooktop"));
+  });
+
+  it("sem nada esperando, a seção não aparece", () => {
+    expect(listScreen({ products: [] }, { queue: [] })).not.toContain("Aguardando o PC");
+  });
+
+  it("recusado pelo PC mostra o motivo e deixa corrigir", () => {
+    const html = listScreen({ products: [] }, { queue: [{ ...waiting, error: "Link <inválido>" }] });
+    expect(html).toContain("Link &lt;inválido&gt;");
+    expect(html).toContain('data-edit="a1"');
+  });
+
+  it("PC que ainda não sabe fazer o cadastro: mostra o recado, sem tratar como erro", () => {
+    const html = listScreen({ products: [] }, { queue: [{ ...waiting, note: "Atualize o PC" }] });
+    expect(html).toContain("Atualize o PC");
+    expect(html).not.toContain('data-edit="a1"');
+  });
+
+  it("aparecem mesmo antes da primeira lista chegar do PC", () => {
+    expect(listScreen(null, { queue: [waiting] })).toContain("Aguardando o PC");
   });
 });
 

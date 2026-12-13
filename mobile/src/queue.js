@@ -1,0 +1,60 @@
+// Fila do que foi cadastrado no celular esperando o PC (produtos e, mais tarde, voos).
+// Regras puras: quem guarda é o Store e quem manda é o Sync (sync.js). O PC responde cada
+// pedido pelo "req" e cadastra uma vez só, mesmo recebendo o mesmo pedido de novo.
+
+function randomReq() {
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const sameUrl = (a, b) => (a || "").trim() === (b || "").trim();
+
+// Um cadastro novo: { kind: "product", url, title } ou { kind: "flight", … }.
+export function newItem(fields, now = Date.now() / 1000) {
+  const item = { ...fields, req: randomReq(), at: now };
+  if (typeof item.url === "string") item.url = item.url.trim();
+  return item;
+}
+
+// Guarda o item. O mesmo link já esperando o PC não entra de novo; o que tinha dado erro
+// sai e dá lugar ao pedido novo.
+export function enqueue(queue, item) {
+  if (item.kind === "product") {
+    const waiting = queue.find((i) => i.kind === "product" && !i.error && sameUrl(i.url, item.url));
+    if (waiting) return { queue, item: waiting, duplicate: true };
+    queue = queue.filter((i) => !(i.kind === "product" && i.error && sameUrl(i.url, item.url)));
+  }
+  return { queue: [...queue, item], item, duplicate: false };
+}
+
+// Aplica a resposta do PC: deu certo sai da fila; "tente depois" (retry) continua esperando,
+// com o recado; recusa fica com o motivo, sem ser mandada de novo.
+export function settle(queue, answer) {
+  const item = queue.find((i) => i.req === answer?.req);
+  if (!item) return { queue, item: null };
+  if (answer.ok) return { queue: queue.filter((i) => i !== item), item };
+  const { error: _error, needsTitle: _needsTitle, note: _note, ...rest } = item;
+  const updated = answer.retry
+    ? { ...rest, note: answer.error || null }
+    : { ...rest, error: answer.error || "O PC não conseguiu cadastrar.", needsTitle: !!answer.needs_title };
+  return { queue: queue.map((i) => (i === item ? updated : i)), item: updated };
+}
+
+export function remove(queue, req) {
+  return queue.filter((i) => i.req !== req);
+}
+
+// O que ainda vai para o PC: tudo, menos o que ele recusou.
+export function sendable(queue) {
+  return queue.filter((i) => !i.error);
+}
+
+export function label(item) {
+  if (item.kind === "flight") return `Voo ${item.origin} → ${item.destination}`;
+  if (item.title) return item.title;
+  try {
+    return new URL(item.url).hostname.replace(/^www\./, "");
+  } catch {
+    return item.url;
+  }
+}

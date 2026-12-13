@@ -5,6 +5,7 @@ import * as crypto from "./crypto.js";
 import { status } from "./status.js";
 import { wireChart } from "./chart.js";
 import { Store, Sync, linkOnOpen, parsePairing, sharedLink } from "./sync.js";
+import { label } from "./queue.js";
 import * as views from "./views.js";
 
 const VERSION = globalThis.__APP_VERSION__ || "dev";
@@ -16,7 +17,7 @@ const store = new Store();
 let sync = null;
 let scanning = null;
 let period = "all"; // período do gráfico, como o padrão do PC
-let adding = {}; // tela Adicionar produto: link, nome, esperando o PC, erro
+let adding = {}; // tela Adicionar produto: link, nome, esperando o PC, erro, item corrigido
 let linkWaiting = false; // iPhone no Safari leu o QR code: instalar antes de conectar
 let notice = null; // recado no topo da lista ("Pronto: … entrou na lista")
 
@@ -26,6 +27,10 @@ const standalone = () =>
 const deviceName = () =>
   ios ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android" : "Navegador";
 const pushSupported = () => "PushManager" in window && "Notification" in window && !!navigator.serviceWorker;
+const pcOn = () => !!sync && status(sync.state()).tone === "ok";
+const showNotice = (text) => {
+  notice = { text, until: Date.now() + 60_000 };
+};
 const alertsOn = () => pushSupported() && Notification.permission === "granted" && !!store.pairing?.push;
 
 // ------------------------------------------------------------------ telas
@@ -79,6 +84,18 @@ function render() {
     main.innerHTML = views.listScreen(snapshot, {
       alertsBanner: pushSupported() && !alertsOn() && Notification.permission !== "denied",
       notice: notice && Date.now() < notice.until ? notice.text : null,
+      queue: store.queue,
+    });
+    main.querySelectorAll("[data-remove]").forEach((b) => {
+      b.onclick = () => sync?.removeQueued(b.dataset.remove);
+    });
+    main.querySelectorAll("[data-edit]").forEach((b) => {
+      b.onclick = () => {
+        const item = store.queue.find((i) => i.req === b.dataset.edit);
+        if (!item) return;
+        adding = { url: item.url, title: item.title || "", needsTitle: item.needsTitle, error: item.error, editing: item.req };
+        location.hash = "#/add";
+      };
     });
   }
   const enable = $("enable-alerts");
@@ -185,24 +202,53 @@ async function enableAlerts() {
 
 async function addProduct(url, title) {
   if (!sync) return;
-  adding = { url, title, needsTitle: adding.needsTitle, busy: true };
+  const online = pcOn();
+  if (adding.editing) await sync.removeQueued(adding.editing);
+  adding = { url, title, needsTitle: adding.needsTitle, busy: online };
   render();
-  const answer = await sync.addProduct(url.trim(), title?.trim());
-  if (answer.ok) {
+  // PC ligado: espera a resposta dele na tela, como antes. Desligado: guarda e volta para a lista.
+  const answer = await sync.addProduct(url.trim(), title?.trim(), online ? {} : { waitMs: 0 });
+  if (answer.duplicate) {
     adding = {};
-    const text = answer.already
-      ? `"${answer.title}" já estava na lista.`
-      : `Pronto: "${answer.title}" entrou na lista. O PC já está buscando o mesmo produto nas outras lojas.`;
-    notice = { text, until: Date.now() + 60_000 }; // a lista redesenha quando chega a versão nova
+    showNotice("Esse link já está guardado, esperando o PC.");
+    location.hash = "#/";
+  } else if (answer.queued || answer.retry) {
+    adding = {};
+    showNotice(
+      online
+        ? "O PC não respondeu a tempo. O produto ficou guardado aqui e vai para ele assim que responder."
+        : "Guardado no celular. Vai para o PC assim que ele estiver ligado, com o Price Monitor aberto.",
+    );
+    location.hash = "#/";
+  } else if (answer.ok) {
+    adding = {};
+    showNotice(
+      answer.already
+        ? `"${answer.title}" já estava na lista.`
+        : `Pronto: "${answer.title}" entrou na lista. O PC já está buscando o mesmo produto nas outras lojas.`,
+    ); // a lista redesenha quando chega a versão nova
     location.hash = "#/";
   } else {
-    adding = { url, title, needsTitle: !!answer.needs_title || adding.needsTitle, error: answer.error };
+    // A recusa também fica em "Aguardando o PC"; corrigindo aqui, o pedido antigo sai.
+    const failed = store.queue.find((i) => i.req === answer.req);
+    adding = { url, title, needsTitle: !!answer.needs_title || adding.needsTitle, error: answer.error, editing: failed?.req };
   }
   render();
 }
 
+// Resposta do PC a um cadastro guardado, que chegou com o app aberto em outra tela ou depois.
+function onSettled(item, answer) {
+  if (answer.ok) {
+    showNotice(answer.already ? `"${answer.title}" já estava na lista.` : `Pronto: "${answer.title}" entrou na lista.`);
+  } else if (!answer.retry) {
+    showNotice(`"${label(item)}" não entrou na lista: ${answer.error} Corrija em Aguardando o PC.`);
+  }
+}
+
 function unpair() {
-  if (!confirm("Desconectar este celular do PC? A lista salva aqui é apagada.")) return;
+  const waiting = store.queue.length;
+  const lost = waiting ? ` ${waiting === 1 ? "O cadastro que ainda espera o PC também se perde." : `Os ${waiting} cadastros que ainda esperam o PC também se perdem.`}` : "";
+  if (!confirm(`Desconectar este celular do PC? A lista salva aqui é apagada.${lost}`)) return;
   sync?.stop();
   sync = null;
   store.forget();
@@ -214,7 +260,7 @@ function unpair() {
 
 async function startSync() {
   sync?.stop();
-  sync = new Sync({ pairing: store.pairing, store, onChange: render });
+  sync = new Sync({ pairing: store.pairing, store, onChange: render, onSettled });
   await sync.start();
   render();
   sync.connectDirect().then(render);

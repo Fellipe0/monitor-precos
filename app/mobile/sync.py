@@ -9,6 +9,9 @@ Roda numa thread própria, com o seu loop asyncio, e conversa com os relays Nost
 - **Conexão direta**: o celular pede (evento efêmero com a oferta WebRTC), o PC responde e manda
   a lista pelo canal de dados, em pedaços.
 - **Olá**: o celular que leu o QR code se apresenta; é aí que o pareamento termina.
+- **Fila do celular**: o que foi cadastrado no celular com o PC desligado fica num evento
+  guardado nos relays. O PC lê ao ligar (sem o celular precisar estar aberto), cadastra uma
+  vez só cada pedido (app/mobile/requests.py) e deixa as respostas na caixa "done".
 - **Outro PC**: pareado com o mesmo código, abre a conexão direta e pede as páginas deste PC
   (app/mobile/tunnel.py); cada pedido passa pelo app daqui como se viesse da própria janela.
 
@@ -29,7 +32,7 @@ import websockets
 
 from app import db
 from app.config import LOCAL_HOSTS, settings
-from app.mobile import crypto, devices, snapshot, tunnel
+from app.mobile import crypto, devices, requests, snapshot, tunnel
 from app.services import adding, discovery
 
 log = logging.getLogger(__name__)
@@ -43,6 +46,14 @@ PAGE_TIMEOUT = 180  # "Adicionar" lê a página da loja: pode demorar
 # Do PC principal, não de quem usa de longe: a atualização dele, o diagnóstico e a ligação dele
 # com outro PC.
 NOT_FOR_OTHER_PCS = ("/update", "/debug", "/client")
+NO_FLIGHTS = (
+    "Este PC ainda não cadastra voos. Atualize o Price Monitor no PC; o voo fica guardado no "
+    "celular até lá."
+)
+UNKNOWN_REQUEST = (
+    "Este PC não reconhece este cadastro. Atualize o Price Monitor no PC; o pedido fica "
+    "guardado no celular até lá."
+)
 
 
 def mailbox_payload(data: dict) -> dict:
@@ -76,12 +87,15 @@ class Phone:
         name: Nome do celular.
         pubkey: Chave pública Nostr do celular.
         secret: Chave do aparelho (32 bytes).
+        kind: "phone" ou "pc".
+        device_id: Id do aparelho no banco.
     """
 
     name: str
     pubkey: str
     secret: bytes
     kind: str = "phone"
+    device_id: int | None = None
 
 
 class Relays:
@@ -223,6 +237,8 @@ class Sync:
         self.peers: set = set()
         self._published: dict[int, tuple[str, float]] = {}  # aparelho → (digest, quando)
         self._last_beat = 0.0
+        self._queue_tags: dict[str, int] = {}  # etiqueta da fila → aparelho
+        self._working: set[tuple[int, str]] = set()  # pedidos sendo atendidos agora
         self._wake: asyncio.Event | None = None
         self._ready = threading.Event()
         # Para onde vão as páginas pedidas por outro PC: o servidor deste app (nos testes, o
@@ -324,6 +340,10 @@ class Sync:
         with db.new_session() as session:
             known = devices.paired(session) + devices.waiting(session)
             hello_tags = [crypto.channel_tag(devices.secret_of(d), "hello") for d in known]
+            self._queue_tags = {
+                crypto.channel_tag(devices.secret_of(d), "queue"): d.id
+                for d in devices.phones(session)
+            }
         self.relays.filters = [
             {"kinds": [devices.KIND_STORED], "#d": hello_tags or ["pm-none"]},
             {
@@ -331,6 +351,7 @@ class Sync:
                 "#p": [self.identity.keys.public],
                 "since": int(time.time()) - 60,
             },
+            {"kinds": [devices.KIND_STORED], "#d": list(self._queue_tags) or ["pm-none"]},
         ]
 
     async def _publisher(self) -> None:
@@ -356,6 +377,7 @@ class Sync:
             return
         with db.new_session() as session:
             devices.purge_expired(session)
+            requests.purge(session)
             phones = [(d.id, devices.secret_of(d)) for d in devices.phones(session)]
             data = snapshot.build(session) if phones else None
         now = time.time()
@@ -382,7 +404,7 @@ class Sync:
 
         Args:
             secret: Chave do aparelho.
-            purpose: Caixa a usar ("snapshot" ou "beat").
+            purpose: Caixa a usar ("snapshot", "beat" ou "done").
             payload: Conteúdo, cifrado antes de publicar.
         """
         tags = [["d", crypto.channel_tag(secret, purpose)]]
@@ -407,20 +429,23 @@ class Sync:
     async def _on_event(self, event: dict) -> None:
         """Trata um evento vindo dos relays.
 
-        Evento guardado: "olá" de celular (pareamento). Evento efêmero de celular pareado:
-        pedido de adicionar produto ou oferta de conexão direta.
+        Evento guardado: "olá" de celular (pareamento) ou a fila do celular. Evento efêmero
+        de celular pareado: pedido de adicionar produto ou oferta de conexão direta.
 
         Args:
             event: Evento Nostr com assinatura válida.
         """
         if event["kind"] == devices.KIND_STORED:
+            tag = next((t[1] for t in event.get("tags", []) if len(t) > 1 and t[0] == "d"), None)
+            if tag in self._queue_tags:
+                asyncio.ensure_future(self._take_queue(self._queue_tags[tag], event))
+                return
             with db.new_session() as session:
                 device = devices.accept_hello(session, event)
                 device_id = device.id if device is not None else None
             if device_id is not None:
                 self._published.pop(device_id, None)  # recém-pareado: manda a lista já
-                self._update_filters()
-                self._wake.set()
+                self._poke()  # e passa a ouvir a fila dele
             return
         if event["kind"] != devices.KIND_SIGNAL:
             return
@@ -428,34 +453,109 @@ class Sync:
             device = devices.by_pubkey(session, event["pubkey"])
             if device is None:
                 return
-            phone = Phone(device.name, device.pubkey, devices.secret_of(device), device.kind)
+            phone = Phone(
+                device.name, device.pubkey, devices.secret_of(device), device.kind, device.id
+            )
             try:
                 message = crypto.decrypt(phone.secret, event["content"])
             except crypto.DecryptError:
                 return
             devices.seen(session, phone.pubkey)
         if message.get("t") == "add" and isinstance(message.get("url"), str):
-            asyncio.ensure_future(self._add(phone, message))
+            item = {"kind": "product", "url": message["url"], "title": message.get("title")}
+            asyncio.ensure_future(self._request(phone, message.get("req"), item))
         elif message.get("t") == "offer" and isinstance(message.get("sdp"), str):
             try:
                 await self._answer(phone, message["sdp"])
             except Exception as exc:
                 log.info("Conexão direta com %s não abriu: %s", phone.name, exc)
 
-    async def _add(self, phone: "Phone", message: dict) -> None:
-        """O "Adicionar produto" do celular.
+    async def _take_queue(self, device_id: int, event: dict) -> None:
+        """Atende a fila do celular: o que foi cadastrado lá enquanto o PC estava desligado.
 
-        O PC lê o link (rede, em outra thread), salva, responde e já manda a lista nova. A
-        busca nas outras lojas roda em segundo plano.
+        Só vale a fila assinada pelo próprio celular. Os pedidos são atendidos um por vez,
+        na ordem em que foram cadastrados.
+
+        Args:
+            device_id: Aparelho dono da etiqueta da fila.
+            event: Evento guardado com a fila cifrada.
+        """
+        with db.new_session() as session:
+            device = session.get(devices.MobileDevice, device_id)
+            if device is None or device.pubkey != event["pubkey"]:
+                return
+            phone = Phone(
+                device.name, device.pubkey, devices.secret_of(device), device.kind, device.id
+            )
+        try:
+            message = crypto.decrypt(phone.secret, event["content"])
+        except crypto.DecryptError:
+            return
+        items = message.get("items") if message.get("t") == "queue" else None
+        for item in items if isinstance(items, list) else []:
+            if isinstance(item, dict) and isinstance(item.get("req"), str):
+                await self._request(phone, item["req"], item)
+
+    async def _request(self, phone: "Phone", req: str | None, item: dict) -> None:
+        """Atende um cadastro do celular (pela fila ou direto) e responde.
+
+        O mesmo pedido chegando de novo não é cadastrado outra vez: a resposta guardada é
+        repetida. Depois de responder, a caixa "done" do celular é atualizada e a lista nova
+        sai em seguida.
 
         Args:
             phone: Celular que pediu.
-            message: Pedido, com "url", "title" opcional e "req" (id da resposta).
+            req: Id do pedido; sem id (versão antiga do celular), nada é guardado.
+            item: O cadastro: "kind" ("product" ou "flight") e os campos dele.
         """
-        title = message.get("title") if isinstance(message.get("title"), str) else None
+        key = (phone.device_id, req) if isinstance(req, str) else None
+        if key is not None and key in self._working:
+            return  # o mesmo pedido já está sendo atendido (chegou pela fila e direto)
+        if key is not None:
+            self._working.add(key)
+        try:
+            answer = None
+            if key is not None:
+                with db.new_session() as session:
+                    answer = requests.answer_of(session, phone.device_id, req)
+            if answer is None:
+                answer = await self._fulfil(phone, item)
+                if key is not None:
+                    with db.new_session() as session:
+                        requests.record(session, phone.device_id, req, answer)
+            await self._send(phone, {"t": "added", "req": req, **answer})
+            if key is not None:
+                with db.new_session() as session:
+                    done = requests.recent(session, phone.device_id)
+                await self._store(phone.secret, "done", {"t": "done", "results": done})
+            self._wake.set()
+        finally:
+            if key is not None:
+                self._working.discard(key)
+
+    async def _fulfil(self, phone: "Phone", item: dict) -> dict:
+        """Faz o cadastro pedido pelo celular.
+
+        Produto: o PC lê o link (rede, em outra thread) e salva; a busca nas outras lojas roda
+        em segundo plano. Voo e tipos desconhecidos ficam para uma versão do PC que os
+        entenda: a resposta pede para o celular guardar e tentar depois ("retry").
+
+        Args:
+            phone: Celular que pediu.
+            item: O cadastro.
+
+        Returns:
+            A resposta para o celular.
+        """
+        kind = item.get("kind", "product")
+        if kind == "flight":
+            return {"ok": False, "error": NO_FLIGHTS, "retry": True}
+        if kind != "product" or not isinstance(item.get("url"), str):
+            return {"ok": False, "error": UNKNOWN_REQUEST, "retry": True}
+        title = item.get("title") if isinstance(item.get("title"), str) else None
         loop = asyncio.get_running_loop()
         try:
-            result = await loop.run_in_executor(None, _add_product, message["url"], title)
+            result = await loop.run_in_executor(None, _add_product, item["url"], title)
         except Exception:
             log.exception("Falha ao adicionar o produto que veio do %s", phone.name)
             result = adding.Added(ok=False, error="O PC não conseguiu salvar este produto.")
@@ -463,8 +563,7 @@ class Sync:
             threading.Thread(
                 target=discovery.run_reserved, args=(result.product_id,), daemon=True
             ).start()
-        await self._send(phone, {"t": "added", "req": message.get("req"), **result.message()})
-        self._wake.set()
+        return result.message()
 
     async def _answer(self, phone: "Phone", sdp: str) -> None:
         """Responde a oferta WebRTC do celular e serve a lista pelo canal de dados.

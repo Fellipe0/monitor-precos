@@ -2,6 +2,7 @@
 // WebRTC e o que fica salvo no celular. É o par de app/mobile/sync.py.
 
 import * as crypto from "./crypto.js";
+import * as queue from "./queue.js";
 
 export const KIND_SIGNAL = 21059;
 export const KIND_STORED = 30078;
@@ -9,6 +10,8 @@ const STUN = [{ urls: "stun:stun.l.google.com:19302" }];
 const ANSWER_TIMEOUT_MS = 12000;
 // O PC lê a página da loja antes de responder: pode levar quase um minuto.
 const ADD_TIMEOUT_MS = 90000;
+// Item esperando o PC é mandado de novo, direto, a cada sinal de vida, mas não mais que isso.
+const RESEND_S = 5 * 60;
 
 // ------------------------------------------------------------------ pareamento
 
@@ -68,8 +71,11 @@ export class Store {
   set snapshot(v) { this.#set("snapshot", v); }
   get lastBeat() { return this.#get("lastBeat") || 0; }
   set lastBeat(v) { this.#set("lastBeat", v); }
+  // Cadastros esperando o PC (queue.js).
+  get queue() { return this.#get("queue") || []; }
+  set queue(v) { this.#set("queue", v?.length ? v : null); }
   forget() {
-    for (const key of ["pairing", "snapshot", "lastBeat"]) this.#set(key, null);
+    for (const key of ["pairing", "snapshot", "lastBeat", "queue"]) this.#set(key, null);
   }
 }
 
@@ -97,6 +103,7 @@ class Relays {
     this.all = new Set(); // inclusive os que ainda estão conectando
     this.filters = [];
     this.seen = new Set();
+    this.sticky = new Map(); // eventos guardados que vão de novo a cada conexão (a fila)
     this.closed = false;
   }
   start() {
@@ -115,6 +122,7 @@ class Relays {
     ws.onopen = () => {
       this.sockets.set(url, ws);
       ws.send(JSON.stringify(["REQ", "pm", ...this.filters]));
+      for (const ev of this.sticky.values()) ws.send(JSON.stringify(["EVENT", ev]));
     };
     ws.onmessage = (m) => {
       let msg;
@@ -135,6 +143,11 @@ class Relays {
       if (!this.closed && !ws.retired) setTimeout(() => this.#open(url, Math.min(delay * 2, 60000)), delay);
     };
     ws.onerror = () => {};
+  }
+  // Publica agora e de novo a cada conexão nova, até ser trocado pelo próximo de mesmo nome.
+  publishSticky(name, ev) {
+    this.sticky.set(name, ev);
+    return this.publish(ev);
   }
   publish(ev) {
     let sent = 0;
@@ -169,11 +182,12 @@ class Relays {
 // ------------------------------------------------------------------ sincronização
 
 export class Sync {
-  constructor({ pairing, store, onChange = () => {}, WebSocketImpl, RTCImpl, now }) {
+  constructor({ pairing, store, onChange = () => {}, onSettled = () => {}, WebSocketImpl, RTCImpl, now }) {
     this.pairing = pairing;
     this.secret = crypto.unb64url(pairing.k);
     this.store = store;
     this.onChange = onChange;
+    this.onSettled = onSettled; // resposta do PC a um cadastro que ninguém está esperando na tela
     this.WebSocketImpl = WebSocketImpl || globalThis.WebSocket;
     this.RTCImpl = RTCImpl || globalThis.RTCPeerConnection;
     this.now = now || (() => Date.now() / 1000);
@@ -182,6 +196,7 @@ export class Sync {
     this.peer = null;
     this.channel = null;
     this.pendingAdds = new Map(); // pedido → função que entrega a resposta do PC
+    this.lastSent = new Map(); // pedido → quando foi mandado direto pela última vez
   }
 
   async start() {
@@ -189,12 +204,15 @@ export class Sync {
       snapshot: await crypto.channelTag(this.secret, "snapshot"),
       beat: await crypto.channelTag(this.secret, "beat"),
       hello: await crypto.channelTag(this.secret, "hello"),
+      queue: await crypto.channelTag(this.secret, "queue"),
+      done: await crypto.channelTag(this.secret, "done"),
     };
     this.relays = new Relays(this.pairing.r, (ev) => this.#onEvent(ev), this.WebSocketImpl);
     this.relays.filters = [
-      { kinds: [KIND_STORED], authors: [this.pairing.pc], "#d": [this.tags.snapshot, this.tags.beat] },
+      { kinds: [KIND_STORED], authors: [this.pairing.pc], "#d": [this.tags.snapshot, this.tags.beat, this.tags.done] },
       { kinds: [KIND_SIGNAL], "#p": [crypto.publicKey(this.pairing.me)], since: Math.floor(this.now()) - 60 },
     ];
+    if (this.store.queue.length) await this.#publishQueue();
     this.relays.start();
   }
 
@@ -227,30 +245,82 @@ export class Sync {
     return this.relays.publish(ev);
   }
 
-  // "Adicionar produto": o PC lê o link, salva e responde { ok, id, title, error, needs_title }.
-  async addProduct(url, title) {
-    // O prazo começa antes de cifrar: a resposta tem que vir em ADD_TIMEOUT_MS desde o toque.
-    const req = crypto.newPrivateKey().slice(0, 16);
+  // "Adicionar produto": o pedido fica guardado no celular (fila nos relays, que o PC lê ao
+  // ligar) e também vai direto para o PC. Com o PC ligado, espera a resposta por até waitMs:
+  // { ok, id, title, error, needs_title, already }. Sem resposta a tempo: { queued: true }.
+  async addProduct(url, title, { waitMs = ADD_TIMEOUT_MS } = {}) {
+    // O prazo começa antes de cifrar: a resposta tem que vir em waitMs desde o toque.
+    const { queue: updated, item, duplicate } = queue.enqueue(
+      this.store.queue,
+      queue.newItem({ kind: "product", url, title: title || null }, this.now()),
+    );
+    if (duplicate) return { queued: true, duplicate: true, item };
+    this.store.queue = updated;
     const answer = new Promise((resolve) => {
+      if (waitMs <= 0) return resolve({ queued: true, item });
       const timer = setTimeout(() => {
-        this.pendingAdds.delete(req);
-        resolve({
-          ok: false,
-          error: "O PC não respondeu. Ele precisa estar ligado, com o Price Monitor aberto.",
-        });
-      }, ADD_TIMEOUT_MS);
-      this.pendingAdds.set(req, (msg) => {
+        this.pendingAdds.delete(item.req);
+        resolve({ queued: true, item });
+      }, waitMs);
+      this.pendingAdds.set(item.req, (msg) => {
         clearTimeout(timer);
         resolve(msg);
       });
     });
-    const content = await crypto.encrypt(this.secret, { t: "add", req, url, title: title || null });
-    const ev = crypto.signEvent(this.pairing.me, KIND_SIGNAL, [["p", this.pairing.pc]], content);
-    if (this.pendingAdds.has(req) && !this.relays.publish(ev)) {
-      this.pendingAdds.get(req)({ ok: false, error: "Sem conexão com a internet agora. Tente de novo." });
-      this.pendingAdds.delete(req);
+    await this.#publishQueue();
+    if (!(await this.#sendDirect(item)) && this.pendingAdds.has(item.req)) {
+      this.pendingAdds.get(item.req)({ queued: true, item });
+      this.pendingAdds.delete(item.req);
     }
     return answer;
+  }
+
+  async removeQueued(req) {
+    this.store.queue = queue.remove(this.store.queue, req);
+    await this.#publishQueue();
+    this.onChange();
+  }
+
+  // A fila inteira, num evento guardado nos relays: o PC lê quando ligar, mesmo com o
+  // celular fechado. Vai de novo a cada conexão, caso um relay tenha perdido.
+  async #publishQueue() {
+    const items = queue.sendable(this.store.queue).map(({ at: _at, note: _note, ...item }) => item);
+    const content = await crypto.encrypt(this.secret, { t: "queue", items });
+    const ev = crypto.signEvent(this.pairing.me, KIND_STORED, [["d", this.tags.queue]], content);
+    return this.relays.publishSticky("queue", ev);
+  }
+
+  // Manda um cadastro direto para o PC (evento efêmero): chega na hora se ele estiver ligado.
+  async #sendDirect(item) {
+    if (item.kind !== "product") return 0;
+    this.lastSent.set(item.req, this.now());
+    const content = await crypto.encrypt(this.secret, { t: "add", req: item.req, url: item.url, title: item.title || null });
+    return this.relays.publish(crypto.signEvent(this.pairing.me, KIND_SIGNAL, [["p", this.pairing.pc]], content));
+  }
+
+  // O PC deu sinal de vida: manda direto o que está esperando (PC de versão antiga não lê a
+  // fila guardada), sem repetir o mesmo pedido em menos de RESEND_S.
+  async #resend() {
+    const now = this.now();
+    for (const item of queue.sendable(this.store.queue)) {
+      if (now - (this.lastSent.get(item.req) || 0) >= RESEND_S) await this.#sendDirect(item);
+    }
+  }
+
+  // Resposta do PC a um cadastro: atualiza a fila e entrega a quem está esperando na tela; se
+  // ninguém está, avisa o app (onSettled).
+  async #settle(answer) {
+    const { queue: updated, item } = queue.settle(this.store.queue, answer);
+    const waiting = this.pendingAdds.get(answer.req);
+    if (waiting) {
+      this.pendingAdds.delete(answer.req);
+      waiting(answer);
+    }
+    if (!item) return;
+    this.store.queue = updated;
+    await this.#publishQueue();
+    if (!waiting) this.onSettled(item, answer);
+    this.onChange();
   }
 
   async #onEvent(ev) {
@@ -267,11 +337,12 @@ export class Sync {
       if (msg.at > this.store.lastBeat) {
         this.store.lastBeat = msg.at;
         this.onChange();
+        await this.#resend();
       }
-    } else if (msg.t === "added" && this.pendingAdds.has(msg.req)) {
-      const deliver = this.pendingAdds.get(msg.req);
-      this.pendingAdds.delete(msg.req);
-      deliver(msg);
+    } else if (msg.t === "added" && typeof msg.req === "string") {
+      await this.#settle(msg);
+    } else if (msg.t === "done" && Array.isArray(msg.results)) {
+      for (const answer of msg.results) await this.#settle(answer);
     } else if (msg.t === "answer" && this.peer && this.awaitingAnswer) {
       this.awaitingAnswer = false;
       await this.peer.setRemoteDescription({ type: "answer", sdp: msg.sdp });

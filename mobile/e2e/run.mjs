@@ -189,17 +189,6 @@ async function main() {
   await pcPage.screenshot({ path: join(work, "pc-aparelhos.png"), fullPage: true });
   await phone.goto(appUrl + "#/");
 
-  // 5b. Remover o aparelho no PC: confirma na janela do app e o card some.
-  await pcPage.locator(".device-card").getByRole("button", { name: "Remover" }).click();
-  await pcPage.getByRole("dialog").getByRole("button", { name: "Remover" }).click();
-  await pcPage.waitForURL(/msg=device_removed/);
-  check((await pcPage.locator(".device-card").count()) === 0, "remover tira o aparelho da lista");
-  check(/Nenhum aparelho conectado/.test(await pcPage.locator("main").innerText()), "lista vazia depois de remover");
-  await pcPage.getByRole("button", { name: "Adicionar aparelho" }).click();
-  const shown = await pcPage.locator("#pairing .qr svg").waitFor({ timeout: 10000 }).then(() => true, () => false);
-  check(shown, "Adicionar aparelho mostra o QR code em Aparelhos");
-  await pcPage.screenshot({ path: join(work, "pc-adicionar.png"), fullPage: true });
-
   // 6. PC desligado: o celular continua com a lista e avisa que não está atualizando. O relógio
   // do celular é adiantado 20 minutos: o último sinal de vida do PC fica velho.
   pc.child.kill();
@@ -215,11 +204,61 @@ async function main() {
   check((await phone.locator(".product").count()) === 3, "lista da última sincronização continua visível");
   await phone.screenshot({ path: join(work, "pc-desligado.png") });
 
-  // 7. Sem internet no celular: abre do cache.
+  // 6b. Cadastrar com o PC desligado: o produto fica guardado no celular, em "Aguardando o PC".
+  const offlineLink = "https://www.kabum.com.br/produto/1000/ventilador-e2e";
+  await phone.getByRole("link", { name: "+ Adicionar produto" }).click();
+  await phone.locator("#add-url").fill(offlineLink);
+  await phone.getByRole("button", { name: "Adicionar" }).click();
+  await phone.locator(".queue").waitFor({ timeout: 5000 });
+  check(/Guardado no celular/.test(await phone.locator(".notice").innerText()), "com o PC desligado, o cadastro é guardado na hora");
+  check(/Aguardando o PC/.test(await phone.locator(".queue").innerText()) && /kabum\.com\.br/.test(await phone.locator(".queue").innerText()),
+    "lista mostra o produto aguardando o PC");
+  await phone.screenshot({ path: join(work, "aguardando-pc.png") });
+
+  // 7. Sem internet no celular: abre do cache, com o que está esperando o PC.
   await phoneCtx.setOffline(true);
   await phone.reload();
   check((await phone.locator(".product").count()) === 3, "abre sem internet, com a lista salva");
   check(/Sem internet/.test(await phone.locator(".status").innerText()), "status diz que está sem internet");
+  check((await phone.locator(".queue li").count()) === 1, "cadastro guardado continua lá sem internet");
+
+  // 8. O PC liga de novo, com o app do celular fechado: ele pega o cadastro guardado nos relays.
+  await phoneCtx.setOffline(false);
+  await phone.close();
+  const pcAgain = run([join(MOBILE, "e2e/pc.py"), join(work, "pc"), String(PC_PORT), relayUrl, appUrl]);
+  await waitHttp(`http://127.0.0.1:${PC_PORT}/health`);
+  const arrived = await pcPage.waitForFunction(
+    async () => /Ventilador de teto/.test(await (await fetch("/")).text()), null, { timeout: 30000, polling: 1000 },
+  ).then(() => true, () => false);
+  await pcPage.goto("/");
+  check(arrived, "PC ligado de novo cadastra o produto guardado no celular, sem o celular aberto");
+  check(((await pcPage.locator("main").innerText()).match(/Ventilador de teto/g) || []).length === 1, "cadastrado uma vez só");
+  // Ao abrir o app do celular, a resposta do PC tira o item da fila e avisa.
+  const phoneAgain = await phoneCtx.newPage();
+  phoneAgain.on("pageerror", (e) => check(false, `erro na página do celular: ${e.message}`));
+  await phoneAgain.goto(appUrl + "#/");
+  const cleared = await phoneAgain.waitForFunction(() => !document.querySelector(".queue"), null, { timeout: 30000 })
+    .then(() => true, () => false);
+  check(cleared, "celular tira o item de Aguardando o PC quando o PC responde");
+  check(/Ventilador de teto.*entrou na lista/.test(await phoneAgain.locator(".notice").innerText().catch(() => "")),
+    "celular avisa que o produto guardado entrou na lista");
+  await phoneAgain.locator(".product .title", { hasText: "Ventilador de teto" }).waitFor({ timeout: 30000 }).catch(() => {});
+  check((await phoneAgain.locator(".product .title", { hasText: "Ventilador de teto" }).count()) === 1, "lista do celular traz o produto");
+  await phoneAgain.screenshot({ path: join(work, "entregue.png") });
+
+  // 9. Remover o aparelho no PC: confirma na janela do app e o card some.
+  await pcPage.goto("/devices");
+  await pcPage.locator(".device-card").getByRole("button", { name: "Remover" }).click();
+  await pcPage.getByRole("dialog").getByRole("button", { name: "Remover" }).click();
+  await pcPage.waitForURL(/msg=device_removed/);
+  check((await pcPage.locator(".device-card").count()) === 0, "remover tira o aparelho da lista");
+  check(/Nenhum aparelho conectado/.test(await pcPage.locator("main").innerText()), "lista vazia depois de remover");
+  await pcPage.getByRole("button", { name: "Adicionar aparelho" }).click();
+  const shown = await pcPage.locator("#pairing .qr svg").waitFor({ timeout: 10000 }).then(() => true, () => false);
+  check(shown, "Adicionar aparelho mostra o QR code em Aparelhos");
+  await pcPage.screenshot({ path: join(work, "pc-adicionar.png"), fullPage: true });
+
+  pcAgain.child.kill();
 
   await desktop.close();
   await phoneBrowser.close();

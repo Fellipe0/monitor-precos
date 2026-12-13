@@ -125,7 +125,7 @@ describe("caixa postal", () => {
     await tick();
     expect(relay.sockets.slice(0, before).every((s) => s.readyState === 3)).toBe(true);
     expect(relay.sockets.length).toBe(before * 2);
-    expect(relay.sockets.at(-1).filters[0]["#d"]).toHaveLength(2); // lista e sinal de vida
+    expect(relay.sockets.at(-1).filters[0]["#d"]).toHaveLength(3); // lista, sinal de vida e respostas
     expect(sync.startedAt).toBeGreaterThan(0); // "procurando o PC" de novo por alguns segundos
   });
 
@@ -169,26 +169,51 @@ describe("adicionar produto pelo celular", () => {
     expect(await pending).toMatchObject({ ok: true, id: 7, title: "Cooktop" });
   });
 
-  it("PC que não responde: explica que ele precisa estar ligado", async () => {
+  it("PC que não responde a tempo: o produto fica guardado no celular", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     try {
-      const { sync } = await startedWith();
+      const { sync, store } = await startedWith();
       const pending = sync.addProduct("https://www.kabum.com.br/produto/1");
       await vi.advanceTimersByTimeAsync(90_000); // o prazo conta desde o toque, mesmo com a cifra demorando
       const answer = await pending;
-      expect(answer.ok).toBe(false);
-      expect(answer.error).toMatch(/PC não respondeu/);
+      expect(answer.queued).toBe(true);
+      expect(store.queue.map((i) => i.url)).toEqual(["https://www.kabum.com.br/produto/1"]);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("sem conexão com nenhum servidor: diz isso na hora", async () => {
-    const { sync } = await started();
+  it("sem conexão com nenhum servidor: guarda na hora, sem esperar", async () => {
+    const { sync, store } = await started();
     sync.relays.sockets.clear();
     const answer = await sync.addProduct("https://www.kabum.com.br/produto/1");
-    expect(answer.ok).toBe(false);
-    expect(answer.error).toMatch(/internet/);
+    expect(answer.queued).toBe(true);
+    expect(store.queue).toHaveLength(1);
+  });
+
+  it("PC desligado: não espera resposta e guarda", async () => {
+    const { sync, store } = await started();
+    const answer = await sync.addProduct("https://www.kabum.com.br/produto/1", null, { waitMs: 0 });
+    expect(answer.queued).toBe(true);
+    expect(store.queue).toHaveLength(1);
+  });
+
+  it("o mesmo link guardado de novo avisa que já está esperando", async () => {
+    const { sync, store } = await started();
+    await sync.addProduct("https://loja.com/a", null, { waitMs: 0 });
+    const answer = await sync.addProduct("https://loja.com/a", null, { waitMs: 0 });
+    expect(answer.duplicate).toBe(true);
+    expect(store.queue).toHaveLength(1);
+  });
+
+  it("resposta do PC tira o produto da fila", async () => {
+    const { relay, sync, store } = await started();
+    const pending = sync.addProduct("https://loja.com/a");
+    await tick();
+    const { req } = await crypto.decrypt(secret, relay.published.filter((e) => e.kind === KIND_SIGNAL).at(-1).content);
+    relay.deliver(await pcReply(sync, { t: "added", req, ok: true, id: 7, title: "Cooktop" }));
+    await pending;
+    expect(store.queue).toEqual([]);
   });
 
   it("Compartilhar no Android: acha o link no que o app da loja mandou", () => {
@@ -209,13 +234,107 @@ describe("adicionar produto pelo celular", () => {
   });
 });
 
+describe("fila do que foi cadastrado com o PC desligado", () => {
+  async function queueEvents(relay) {
+    const tag = await crypto.channelTag(secret, "queue");
+    return relay.published.filter((e) => e.kind === KIND_STORED && e.tags[0][1] === tag);
+  }
+
+  it("vai cifrada para a caixa postal dos relays, que o PC lê quando ligar", async () => {
+    const { relay, sync } = await started();
+    await sync.addProduct("https://loja.com/a", "Cooktop", { waitMs: 0 });
+    const ev = (await queueEvents(relay)).at(-1);
+    const sent = await crypto.decrypt(secret, ev.content);
+    expect(sent.t).toBe("queue");
+    expect(sent.items).toEqual([expect.objectContaining({ kind: "product", url: "https://loja.com/a", title: "Cooktop" })]);
+    expect(sent.items[0].at).toBeUndefined(); // só o que o PC precisa
+  });
+
+  it("é publicada de novo a cada conexão com os relays", async () => {
+    const { relay, sync } = await started();
+    await sync.addProduct("https://loja.com/a", null, { waitMs: 0 });
+    const before = (await queueEvents(relay)).length;
+    sync.reconnect();
+    await tick();
+    expect((await queueEvents(relay)).length).toBeGreaterThan(before);
+  });
+
+  it("recusada pelo PC fica fora do que é mandado", async () => {
+    const { relay, sync, store } = await started();
+    await sync.addProduct("https://loja.com/a", null, { waitMs: 0 });
+    const [item] = store.queue;
+    relay.deliver(await fromPc(KIND_STORED, "done", { t: "done", results: [{ req: item.req, ok: false, error: "Link inválido" }] }));
+    await tick();
+    expect(store.queue[0].error).toBe("Link inválido");
+    const sent = await crypto.decrypt(secret, (await queueEvents(relay)).at(-1).content);
+    expect(sent.items).toEqual([]);
+  });
+
+  it("respostas que o PC deixou com o celular fechado limpam a fila e avisam", async () => {
+    const relay = fakeRelay();
+    const store = new Store(new MemoryStorage());
+    const settled = vi.fn();
+    const sync = new Sync({ pairing: pairing(), store, onSettled: settled, WebSocketImpl: relay.FakeWebSocket, RTCImpl: null });
+    await sync.start();
+    await sync.addProduct("https://loja.com/a", null, { waitMs: 0 });
+    const [item] = store.queue;
+    expect(relay.sockets[0].filters[0]["#d"]).toContain(await crypto.channelTag(secret, "done"));
+    relay.deliver(await fromPc(KIND_STORED, "done", { t: "done", results: [{ req: item.req, ok: true, title: "Cooktop" }, { req: "velho", ok: true }] }));
+    await tick();
+    expect(store.queue).toEqual([]);
+    expect(settled).toHaveBeenCalledWith(expect.objectContaining({ req: item.req }), expect.objectContaining({ ok: true, title: "Cooktop" }));
+    expect(settled).toHaveBeenCalledTimes(1);
+  });
+
+  it("sinal de vida do PC reenvia direto o que está esperando, no máximo a cada 5 minutos", async () => {
+    const relay = fakeRelay();
+    const store = new Store(new MemoryStorage());
+    let now = 1000;
+    const sync = new Sync({ pairing: pairing(), store, WebSocketImpl: relay.FakeWebSocket, RTCImpl: null, now: () => now });
+    await sync.start();
+    await tick();
+    await sync.addProduct("https://loja.com/a", null, { waitMs: 0 }); // já vai direto uma vez
+    const [item] = store.queue;
+    const adds = async () => {
+      const out = [];
+      for (const e of relay.published.filter((e) => e.kind === KIND_SIGNAL)) {
+        const m = await crypto.decrypt(secret, e.content);
+        if (m.t === "add") out.push(m);
+      }
+      return out;
+    };
+    const beat = async (at) => {
+      relay.deliver(await fromPc(KIND_STORED, "beat", { t: "beat", at }));
+      await tick();
+    };
+    await beat(1001);
+    expect(await adds()).toHaveLength(1);
+    now += 301;
+    await beat(1302);
+    await beat(1303);
+    const sent = await adds();
+    expect(sent).toHaveLength(2);
+    expect(sent.at(-1)).toMatchObject({ req: item.req, url: "https://loja.com/a" });
+  });
+
+  it("remover tira da fila e da caixa postal", async () => {
+    const { relay, sync, store } = await started();
+    await sync.addProduct("https://loja.com/a", null, { waitMs: 0 });
+    await sync.removeQueued(store.queue[0].req);
+    expect(store.queue).toEqual([]);
+    const sent = await crypto.decrypt(secret, (await queueEvents(relay)).at(-1).content);
+    expect(sent.items).toEqual([]);
+  });
+});
+
 describe("o que fica salvo", () => {
-  it("esquecer apaga o pareamento e os dados", () => {
+  it("esquecer apaga o pareamento, os dados e a fila", () => {
     const store = new Store(new MemoryStorage());
     store.pairing = { pc: "x" };
     store.snapshot = { products: [] };
     store.lastBeat = 5;
+    store.queue = [{ req: "a" }];
     store.forget();
-    expect([store.pairing, store.snapshot, store.lastBeat]).toEqual([null, null, 0]);
+    expect([store.pairing, store.snapshot, store.lastBeat, store.queue]).toEqual([null, null, 0, []]);
   });
 });

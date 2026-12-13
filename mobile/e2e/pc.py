@@ -1,6 +1,7 @@
 """O app do PC de verdade (FastAPI + sincronização) para o teste de ponta a ponta.
 
 Banco novo numa pasta temporária, com dois produtos, e o celular falando com um relay local.
+Rodar de novo na mesma pasta é o PC sendo ligado outra vez: o banco continua como estava.
 Uso: python e2e/pc.py <pasta> <porta> <relay ws://...> <url do app do celular>
 """
 
@@ -44,29 +45,38 @@ now = datetime.now(UTC)
 (folder / "scheduler_state.json").write_text(
     json.dumps({"check_all": now.isoformat(), "weekly_rediscovery": now.isoformat()})
 )
-with db.new_session() as session:
-    db.seed_stores(session)
-    session.add(SerpApiKey(key="e2e-sem-uso"))  # sem chave o app abre a janela que pede uma
-    stores = {s.slug: s.id for s in session.exec(select(Store)).all()}
-    for title, ref, prices in [
-        ("Lava-louças 14 serviços", "3599.00", {"kabum": "3299.00", "amazon": "3450.00"}),
-        ("Cooktop de indução 4 bocas", "1850.00", {"kabum": "1899.90"}),
-    ]:
-        product = Product(title=title, source_url="https://www.kabum.com.br/p/1",
-                          reference_price=Decimal(ref))  # fmt: skip
-        session.add(product)
-        session.commit()
-        for slug, price in prices.items():
-            offer = Offer(product_id=product.id, store_id=stores[slug],
-                          url=f"https://www.{slug}.com.br/{product.id}", title=title,
-                          match_status=MatchStatus.confirmed, last_price=Decimal(price),
-                          last_checked_at=now)  # fmt: skip
-            session.add(offer)
+
+
+def _seed() -> None:
+    """Semeia lojas, chave de mentira e dois produtos com histórico (só na primeira vez)."""
+    with db.new_session() as session:
+        if session.exec(select(Product)).first() is not None:
+            return  # PC ligado de novo: o banco continua como estava
+        db.seed_stores(session)
+        session.add(SerpApiKey(key="e2e-sem-uso"))  # sem chave o app abre a janela que pede uma
+        stores = {s.slug: s.id for s in session.exec(select(Store)).all()}
+        for title, ref, prices in [
+            ("Lava-louças 14 serviços", "3599.00", {"kabum": "3299.00", "amazon": "3450.00"}),
+            ("Cooktop de indução 4 bocas", "1850.00", {"kabum": "1899.90"}),
+        ]:
+            product = Product(title=title, source_url="https://www.kabum.com.br/p/1",
+                              reference_price=Decimal(ref))  # fmt: skip
+            session.add(product)
             session.commit()
-            for days in (3, 2, 1, 0):
-                session.add(PriceSnapshot(offer_id=offer.id, price_cash=Decimal(price),
-                                          captured_at=now - timedelta(days=days)))  # fmt: skip
-            session.commit()
+            for slug, price in prices.items():
+                offer = Offer(product_id=product.id, store_id=stores[slug],
+                              url=f"https://www.{slug}.com.br/{product.id}", title=title,
+                              match_status=MatchStatus.confirmed, last_price=Decimal(price),
+                              last_checked_at=now)  # fmt: skip
+                session.add(offer)
+                session.commit()
+                for days in (3, 2, 1, 0):
+                    session.add(PriceSnapshot(offer_id=offer.id, price_cash=Decimal(price),
+                                              captured_at=now - timedelta(days=days)))  # fmt: skip
+                session.commit()
+
+
+_seed()
 
 # "Adicionar produto" pelo celular sem internet: a página da loja de teste é lida daqui.
 from app.services import adding, discovery  # noqa: E402
@@ -84,9 +94,11 @@ def _fake_preview(session, url):
         url: Link enviado pelo celular.
 
     Returns:
-        A prévia de uma air fryer de R$ 399,90 na Kabum.
+        A prévia de R$ 399,90 na Kabum: um ventilador se o link for de ventilador, senão
+        uma air fryer.
     """
-    data = ProductData(title="Air fryer 5 litros", url=url, store_domain="kabum.com.br",
+    title = "Ventilador de teto" if "ventilador" in url else "Air fryer 5 litros"
+    data = ProductData(title=title, url=url, store_domain="kabum.com.br",
                        price_cash=Decimal("399.90"))  # fmt: skip
     return PreviewResult(data=data, store=None)
 

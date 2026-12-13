@@ -176,7 +176,9 @@ criadas no primeiro uso) e `mobile_devices` (um por aparelho pareado ou código 
 leitura: nome que o aparelho manda, `nickname` (apelido dado no PC, que um "olá" novo não apaga),
 `kind` = `phone` ou `pc`, segredo próprio, chave pública do aparelho, assinatura
 de push, `expires_at` do código, `paired_at`, `last_seen_at`). Um código que não foi usado em 15
-minutos vence e a linha é apagada.
+minutos vence e a linha é apagada. `mobile_requests` guarda a resposta dada a cada cadastro que
+veio do celular (`device_id`, `req`, `answer` em JSON), para o mesmo pedido chegando de novo não
+ser cadastrado duas vezes; some com o aparelho e depois de 30 dias.
 
 Fora do banco, na pasta de dados (`data/` no código-fonte): `scheduler_state.json` (última
 verificação geral e última redescoberta), `ml_token.json` (refresh token atual do Mercado
@@ -459,8 +461,19 @@ Não tem servidor do projeto nem conta: cada PC é o servidor dos próprios celu
   (21059) cifrado. O PC só aceita de celular pareado e faz o mesmo caminho da tela **Adicionar**
   (`app/services/adding.py`: valida o link, lê a página, recusa repetido, sem preço ou com a lista
   cheia), dispara a busca nas outras lojas e responde `{t:"added", req, ok, id, title, error,
-  needs_title, already}`. Sem resposta em 90 s, o celular avisa que o PC não respondeu. O
-  manifesto tem `share_target`: no Android, **Compartilhar** numa loja abre a tela de adicionar.
+  needs_title, already}`. O manifesto tem `share_target`: no Android, **Compartilhar** numa loja
+  abre a tela de adicionar.
+- **Cadastro com o PC desligado** (`mobile/src/queue.js`, `app/mobile/requests.py`). Todo cadastro
+  do celular entra antes numa fila no localStorage e num evento guardado (30078, `d` = tag
+  "queue") com os itens `{req, kind, …}` que ainda vão para o PC. O celular republica esse evento a
+  cada conexão com um relay e, a cada sinal de vida novo, manda de novo o `add` efêmero do que
+  espera (no máximo a cada 5 min; PC de versão antiga só entende esse). O PC assina a tag "queue"
+  de cada celular, aceita só a fila assinada pela chave do próprio celular, atende um item por vez
+  e, pelo `req`, nunca cadastra o mesmo pedido duas vezes. Cada resposta vai no `added` efêmero e
+  na caixa "done" (as 30 mais recentes), que o celular lê ao abrir. Resposta boa tira o item da
+  fila; recusa fica no item com o motivo (Corrigir ou Remover); `retry` (voo, ou tipo que este PC
+  não conhece) deixa o item esperando uma versão do PC que saiba cadastrar. Com o PC ligado, a tela
+  espera a resposta por até 90 s; com ele desligado, guarda e volta para a lista na hora.
 - **PC desligado.** O celular considera o PC ligado se o último sinal de vida tem menos de 12
   minutos. Fora disso, mostra a lista salva (localStorage) com o aviso de que os preços não estão
   sendo atualizados. Sem internet, o service worker abre o app do cache.
