@@ -151,12 +151,12 @@ def check_product(session: Session, product_id: int, notify=None) -> int:
         if snapshot is not None:
             checked.append((offer, store, snapshot))
     session.commit()
-    sent = _send_alerts(session, product, checked, notify)
+    sent = send_alerts(session, product, checked, notify)
     pricing.update_reference(session, product_id)
     return sent
 
 
-def _send_alerts(session: Session, product: Product, checked: list, notify) -> int:
+def send_alerts(session: Session, product: Product, checked: list, notify) -> int:
     """Avalia o alerta para cada (oferta, loja, leitura) recém-lido.
 
     Compara com o valor médio de ANTES destas leituras (quem chama o atualiza depois):
@@ -260,7 +260,7 @@ def rediscover(session: Session, product_id: int, notify=None) -> int:
         store = session.get(Store, offer.store_id)
         if store.enabled and snapshot is not None and snapshot.captured_at >= started:
             checked.append((offer, store, snapshot))
-    sent = _send_alerts(session, product, checked, notify or notifier.notify)
+    sent = send_alerts(session, product, checked, notify or notifier.notify)
     pricing.update_reference(session, product_id)
     return sent
 

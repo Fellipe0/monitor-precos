@@ -38,6 +38,8 @@
          {% if trash_count %}title="{{ trash_count }} na lixeira"{% endif %}>
         <span class="nav-icon">{{ nav_ui.icon("trash") }}</span><span class="nav-label">Lixeira</span>
         {% if trash_count %}<span class="count">{{ trash_count }}</span>{% endif %}</a>
+      <a href="/telegram" {% if path == "/telegram" %}aria-current="page"{% endif %} title="Canais do Telegram onde o app procura promoções">
+        <span class="nav-icon">{{ nav_ui.icon("send") }}</span><span class="nav-label">Telegram</span></a>
       <a href="/devices" {% if section == "devices" %}aria-current="page"{% endif %} title="Conectar celulares e outros PCs a este">
         <span class="nav-icon">{{ nav_ui.icon("devices") }}</span><span class="nav-label">Aparelhos</span></a>
       <a href="/client" {% if section == "client" %}aria-current="page"{% endif %} title="Usar outro PC como principal">

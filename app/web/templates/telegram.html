@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Telegram · Price Monitor{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Telegram</h1>
+    <p>Canais públicos de promoções. A cada {{ every }} minutos o app lê as mensagens novas: a que
+      for de um produto monitorado vira oferta dele e alerta se o preço estiver abaixo do valor médio.
+      Não gasta buscas da SerpApi.</p>
+  </div>
+</header>
+
+{% include "partials/telegram_panel.html" %}
+{% endblock %}

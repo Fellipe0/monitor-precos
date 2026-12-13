@@ -77,6 +77,7 @@ class Settings(BaseSettings):
             postal cifrada.
         mobile_stun_servers: Servidores STUN para descobrir o endereço público do PC.
         request_min_delay_seconds: Intervalo mínimo entre duas leituras do mesmo site.
+        telegram_check_minutes: Intervalo entre as leituras dos canais do Telegram.
         match_auto_threshold: Nota a partir da qual a oferta entra sozinha.
         match_pending_threshold: Nota a partir da qual a oferta espera aprovação.
         debug: Liga o log detalhado e a rota de teste de notificação.
@@ -89,6 +90,9 @@ class Settings(BaseSettings):
     database_url: str = f"sqlite:///{(DATA_DIR / 'monitor.db').as_posix()}"
     data_dir: Path = DATA_DIR
     check_interval_hours: int = 6
+    # Promoção de canal do Telegram acaba rápido: os canais são lidos bem mais vezes que as
+    # lojas. Cada leitura é uma página por canal e não gasta buscas da SerpApi.
+    telegram_check_minutes: int = 15
     default_alert_threshold_pct: Decimal = Decimal("5")
 
     # Versões antigas: a migração 0006 traz esta chave para o banco, onde as chaves ficam agora.

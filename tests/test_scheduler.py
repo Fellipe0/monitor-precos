@@ -1,5 +1,6 @@
 """Jobs do agendador e o arquivo com a última execução."""
 
+import pytest
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from app import scheduler
@@ -85,6 +86,41 @@ def test_installed_app_looks_for_new_version_on_start_and_every_half_hour(monkey
         assert job.func is scheduler.updater.check
         assert job.trigger.interval.total_seconds() == 30 * 60  # versão nova sem reabrir o app
         assert job.next_run_time is not None  # já ao abrir o app
+    finally:
+        test_scheduler.remove_all_jobs()
+        scheduler.shutdown()
+
+
+def test_telegram_job_reads_the_channels(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A tarefa do Telegram lê os canais cadastrados."""
+    calls = []
+    monkeypatch.setattr(scheduler.telegram, "check_all", lambda: calls.append("telegram"))
+    scheduler.run_telegram()
+    assert calls == ["telegram"]
+
+
+def test_telegram_job_is_skipped_while_using_another_pc(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Usando outro PC como principal, quem lê os canais é o principal."""
+    calls = []
+    monkeypatch.setattr(scheduler, "_using_main_pc", lambda: True)
+    monkeypatch.setattr(scheduler.telegram, "check_all", lambda: calls.append("telegram"))
+    scheduler.run_telegram()
+    assert calls == []
+
+
+def test_start_reads_the_telegram_channels_on_the_configured_interval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Os canais são lidos a cada TELEGRAM_CHECK_MINUTES, começando logo depois de abrir."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "telegram_check_minutes", 20)
+    test_scheduler = BackgroundScheduler()
+    monkeypatch.setattr(scheduler, "scheduler", test_scheduler)
+    scheduler.start()
+    try:
+        job = test_scheduler.get_job("telegram")
+        assert job.trigger.interval.total_seconds() == 20 * 60
     finally:
         test_scheduler.remove_all_jobs()
         scheduler.shutdown()

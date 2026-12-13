@@ -407,3 +407,32 @@ class MobileDevice(SQLModel, table=True):
     expires_at: datetime | None = None  # QR code sem leitura até aqui é descartado
     paired_at: datetime | None = None
     last_seen_at: datetime | None = None
+
+
+class TelegramChannel(SQLModel, table=True):
+    """Canal público do Telegram onde o app procura promoções dos produtos monitorados.
+
+    O app lê a prévia pública do canal (t.me/s/<nome>) e só olha as mensagens que chegaram
+    depois do cadastro: `last_message_id` é a última já lida.
+
+    Attributes:
+        id: Chave primária.
+        name: Nome do canal, sem @ e em minúsculas.
+        title: Nome que o canal mostra.
+        last_message_id: Número da última mensagem lida; as novas vêm depois dele.
+        last_checked_at: Quando o canal foi lido pela última vez.
+        last_error: Erro da última leitura que falhou.
+        offers_found: Quantas ofertas as mensagens do canal já trouxeram.
+        created_at: Quando o canal foi cadastrado.
+    """
+
+    __tablename__ = "telegram_channels"
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(unique=True, index=True)
+    title: str
+    last_message_id: int = 0
+    last_checked_at: datetime | None = None
+    last_error: str | None = None
+    offers_found: int = 0
+    created_at: datetime = Field(default_factory=utcnow)

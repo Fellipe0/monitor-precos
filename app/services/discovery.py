@@ -471,7 +471,9 @@ def _choose(session: Session, product: Product, variants: list, limit: int, new_
     return choose
 
 
-def _save_price(session: Session, offer: Offer, price, price_card, in_stock, source) -> None:
+def save_price(
+    session: Session, offer: Offer, price, price_card, in_stock, source
+) -> PriceSnapshot:
     """Grava o preço lido na oferta e no histórico.
 
     Args:
@@ -480,7 +482,10 @@ def _save_price(session: Session, offer: Offer, price, price_card, in_stock, sou
         price: Preço à vista.
         price_card: Preço parcelado.
         in_stock: Se está disponível.
-        source: De onde veio o preço ("page", "serpapi"...).
+        source: De onde veio o preço ("page", "serpapi", "telegram"...).
+
+    Returns:
+        A leitura gravada.
     """
     offer.last_checked_at = utcnow()
     offer.price_source = source or "page"
@@ -491,6 +496,7 @@ def _save_price(session: Session, offer: Offer, price, price_card, in_stock, sou
     )
     offer.last_price = snapshot.price
     session.add(snapshot)
+    return snapshot
 
 
 def _refresh_listed(session: Session, product: Product, variants: list, listed, started) -> None:
@@ -537,7 +543,7 @@ def _refresh_listed(session: Session, product: Product, variants: list, listed, 
                 same.append(offer)
         if len(same) == 1:
             log.info("Preço da lista do Google para %r: %s", same[0].title, candidate.price)
-            _save_price(
+            save_price(
                 session, same[0], candidate.price, candidate.price_card, True, candidate.source
             )
             offers.remove(same[0])
@@ -575,7 +581,7 @@ def _price_links(session: Session, product: Product, started) -> None:
             continue
         if price is not None:
             log.info("Preço do link pela busca do Google para %r: %s", offer.title, price)
-            _save_price(session, offer, price, None, True, "google")
+            save_price(session, offer, price, None, True, "google")
 
 
 def _discover(session: Session, product: Product, cards: int, new_first: bool = True) -> int:
@@ -692,7 +698,7 @@ def _discover(session: Session, product: Product, cards: int, new_first: bool = 
         if price is None:
             session.add(offer)
         else:
-            _save_price(session, offer, price, price_card, in_stock, source)
+            save_price(session, offer, price, price_card, in_stock, source)
     session.flush()
     _refresh_listed(session, product, variants, listed, started)
     _price_links(session, product, started)

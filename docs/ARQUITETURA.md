@@ -86,18 +86,20 @@ offers          id, product_id, store_id, url (única por produto), title, selle
                 match_status (auto | pending | confirmed | rejected),
                 match_score, is_active, last_price, last_checked_at, last_error,
                 consecutive_failures,
-                price_source (page | serpapi | google | mercadolivre)
+                price_source (page | serpapi | google | mercadolivre | telegram)
 price_snapshots id, offer_id, price_cash, price_card, in_stock, captured_at
 alerts          id, product_id, offer_id, price, reference_price, sent_at
 api_usage       id, provider, year_month, count   (único por provider + mês)
 serpapi_keys    id, key (única), created_at   (ordem de uso = ordem do id)
+telegram_channels id, name (único, sem @, minúsculas), title, last_message_id,
+                last_checked_at, last_error, offers_found, created_at
 ```
 
 `offers.consecutive_failures` e `offers.price_source` não estavam no desenho original. O
 primeiro é o contador para desativar uma oferta após 5 falhas seguidas. O segundo diz de onde
 veio o preço: da página da loja (`page`), da lista do Google Shopping (`serpapi`), do resultado
-do próprio link na busca comum do Google (`google`) ou da busca do Mercado Livre
-(`mercadolivre`).
+do próprio link na busca comum do Google (`google`), da busca do Mercado Livre
+(`mercadolivre`) ou do texto de uma promoção num canal do Telegram (`telegram`).
 
 Ciclo de vida (`app/services/products.py`):
 
@@ -394,6 +396,38 @@ recusa abrir a página (`PageReadingBlocked`), e:
   local. Ao atingir o limite, levanta `QuotaExceededError`, logada, sem derrubar o app. Sem
   chave cadastrada, a fonte fica desligada.
 
+**Canais do Telegram** (`app/sources/telegram.py`, `app/services/telegram.py`, tela `/telegram`)
+
+- Só canais públicos: o app lê a prévia `https://t.me/s/<nome>` com httpx (`fetcher.fetch_html`,
+  com a mesma proteção de SSRF e o mesmo intervalo por domínio), sem conta, sem chave e sem
+  gastar buscas da SerpApi. A prévia mostra as últimas ~20 mensagens. Canal sem prévia (grupo,
+  canal privado, nome que não existe) é redirecionado pelo Telegram para fora de `/s/`: o
+  cadastro recusa. Link de convite (`t.me/+...`, `joinchat`) é recusado antes de ler.
+- Cadastro (`telegram.add_channel`): guarda o nome do canal e o número da última mensagem
+  (`last_message_id`). As mensagens que já estavam lá ficam de fora (promoção antiga quase
+  sempre acabou). Remover o canal não mexe nas ofertas que ele trouxe.
+- Leitura (job `telegram`, a cada `TELEGRAM_CHECK_MINUTES`, 1 minuto depois de abrir; não roda
+  enquanto este PC usa outro como principal): só mensagens com número maior que
+  `last_message_id`. Para cada uma:
+  1. Sem abrir nada, as até 3 primeiras linhas que podem ser nome de produto
+     (`title_lines`: pula link, preço, cupom e menção; tira emoji do começo) são comparadas
+     com cada produto em `monitoring` (`discovery.best_match`). Sem produto que bata (fora
+     `rejected`), a mensagem é só marcada como lida.
+  2. Os links de fora do Telegram (até 3) são seguidos até a loja (`fetcher.resolve`, como
+     link curto; `canonical_url` tira o rastreio do afiliado). Loja na lista negra é pulada.
+  3. Loja legível (ou site novo): a página é lida e comparada de novo, com GTIN e nome
+     completo; o preço é o da página (`price_source = "page"`). Loja que bloqueia, ou página
+     que não abriu: vale o preço da mensagem (`telegram.message_prices`: "De R$ X por R$ Y"
+     fica com Y; "10x de R$ Z" vira o total parcelado; `price_source = "telegram"`). Pode ser
+     o preço à vista, porque é o que a promoção anuncia. Sem preço nenhum, nada é gravado.
+  4. Oferta `rejected` continua fora; `confirmed` só ganha a leitura nova; a trava de pack vale
+     como na busca. Site novo vira loja `generic_jsonld` se a página abriu com preço, senão
+     `google_shopping`.
+  5. A leitura entra no histórico e o alerta é avaliado na hora (`monitor.send_alerts`, com o
+     valor médio de antes); depois o valor médio é recalculado. Promoção com nome duvidoso
+     fica `pending` e não alerta até a pessoa confirmar.
+- Erro de um canal fica em `last_error` (aparece no card) e não para os outros.
+
 **API do Mercado Livre** (`mercadolivre.py`)
 
 - Token: `POST https://api.mercadolibre.com/oauth/token` com `grant_type=refresh_token`,
@@ -417,8 +451,10 @@ o app aberto (sobe e para com o servidor).
 - Redescoberta semanal (descoberta + valor médio de cada produto em `monitoring`, e alerta sobre
   os preços vindos da busca).
 - `purge_trash` ao abrir e uma vez por dia (lixeira de 30 dias).
-- Enquanto este PC usa outro como principal ("Outro PC"), `check_all` e a redescoberta não
-  rodam aqui: quem monitora é o principal.
+- `telegram` a cada `TELEGRAM_CHECK_MINUTES` (padrão 15), começando 1 minuto depois de abrir:
+  lê as mensagens novas dos canais do Telegram (ver "Canais do Telegram").
+- Enquanto este PC usa outro como principal ("Outro PC"), `check_all`, a redescoberta e a
+  leitura do Telegram não rodam aqui: quem monitora é o principal.
 - Na página do produto, "Buscar ofertas de novo" (`POST /products/{id}/discover`) roda a
   descoberta na hora, com confirmação porque gasta buscas da SerpApi. Não dispara alertas: os
   preços entram no valor médio e na tela. Não existe mais "Verificar agora": a releitura das

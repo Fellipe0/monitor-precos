@@ -16,7 +16,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from app import db
 from app.config import FROZEN, settings
 from app.models import utcnow
-from app.services import monitor, products, updater
+from app.services import monitor, products, telegram, updater
 
 log = logging.getLogger(__name__)
 
@@ -93,6 +93,13 @@ def run_weekly_rediscovery() -> None:
     log.info("Redescoberta semanal concluída")
 
 
+def run_telegram() -> None:
+    """Tarefa: lê as mensagens novas dos canais do Telegram cadastrados."""
+    if _using_main_pc():
+        return
+    telegram.check_all()
+
+
 def run_purge_trash() -> None:
     """Tarefa: apaga de vez o que está na lixeira há 30 dias."""
     with db.new_session() as session:
@@ -119,6 +126,10 @@ def start() -> None:
                       id="check_all", replace_existing=True)  # fmt: skip
     scheduler.add_job(run_weekly_rediscovery, "interval", weeks=1,
                       id="weekly_rediscovery", replace_existing=True)  # fmt: skip
+    # Canais do Telegram: promoção acaba rápido, então a leitura é frequente (e começa logo).
+    scheduler.add_job(run_telegram, "interval", minutes=settings.telegram_check_minutes,
+                      next_run_time=utcnow() + timedelta(minutes=1),
+                      id="telegram", replace_existing=True)  # fmt: skip
     # Lixeira: apaga o que passou de 30 dias, ao abrir o app e depois uma vez por dia.
     scheduler.add_job(run_purge_trash, "interval", days=1, next_run_time=utcnow(),
                       id="purge_trash", replace_existing=True)  # fmt: skip

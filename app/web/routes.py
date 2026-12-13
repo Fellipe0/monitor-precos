@@ -23,6 +23,7 @@ from app.models import (
     ProductStatus,
     SerpApiKey,
     Store,
+    TelegramChannel,
 )
 from app.money import brl, parse_price
 from app.services import (
@@ -33,6 +34,7 @@ from app.services import (
     notifier,
     pricing,
     products,
+    telegram,
     updater,
 )
 from app.services.products import MONITORING_PER_KEY, LimitReachedError
@@ -40,6 +42,7 @@ from app.sources import canonical_url, ensure_store, page_readable, serpapi_shop
 from app.sources.base import ProductData
 from app.sources.fetcher import InvalidUrlError, validate_url
 from app.sources.serpapi_shopping import InvalidKeyError
+from app.sources.telegram import ChannelError
 
 TEMPLATES = Path(__file__).parent / "templates"
 log = logging.getLogger(__name__)
@@ -829,6 +832,88 @@ def stores_page(request: Request, session: Session = Depends(get_session)):
             "blocked": [s for s in stores if not s.enabled],
         },
     )
+
+
+def _telegram_context(session: Session, notice: str = "", error: str = "", typed: str = "") -> dict:
+    """Dados da tela Telegram: os canais e o resultado da última ação.
+
+    Args:
+        session: Sessão do banco.
+        notice: Aviso de sucesso.
+        error: Motivo da recusa.
+        typed: O que a pessoa digitou, para não perder quando dá erro.
+
+    Returns:
+        O contexto do template.
+    """
+    channels = session.exec(select(TelegramChannel).order_by(TelegramChannel.title)).all()
+    return {
+        "channels": channels,
+        "every": settings.telegram_check_minutes,
+        "notice": notice,
+        "error": error,
+        "typed": typed,
+    }
+
+
+@router.get("/telegram")
+def telegram_page(request: Request, session: Session = Depends(get_session)) -> Response:
+    """Tela Telegram: canais onde o app procura promoções.
+
+    Args:
+        request: Requisição atual.
+        session: Sessão do banco.
+
+    Returns:
+        A página renderizada.
+    """
+    return templates.TemplateResponse(request, "telegram.html", _telegram_context(session))
+
+
+@router.post("/telegram/channels")
+def add_telegram_channel(
+    request: Request, channel: str = Form(""), session: Session = Depends(get_session)
+) -> Response:
+    """Cadastra um canal, conferindo no Telegram que ele tem prévia pública.
+
+    Args:
+        request: Requisição atual.
+        channel: Nome, @nome ou link do canal.
+        session: Sessão do banco.
+
+    Returns:
+        O painel dos canais, com o aviso ou o motivo da recusa.
+    """
+    try:
+        added = telegram.add_channel(session, channel)
+    except ChannelError as exc:
+        context = _telegram_context(session, error=str(exc), typed=channel)
+    else:
+        notice = (
+            f"Canal @{added.name} adicionado. As promoções que chegarem nele são lidas a cada "
+            f"{settings.telegram_check_minutes} minutos."
+        )
+        context = _telegram_context(session, notice=notice)
+    return templates.TemplateResponse(request, "partials/telegram_panel.html", context)
+
+
+@router.post("/telegram/channels/{channel_id}/delete")
+def delete_telegram_channel(
+    request: Request, channel_id: int, session: Session = Depends(get_session)
+) -> Response:
+    """Tira o canal da lista; as ofertas que ele trouxe continuam.
+
+    Args:
+        request: Requisição atual.
+        channel_id: Id do canal.
+        session: Sessão do banco.
+
+    Returns:
+        O painel dos canais.
+    """
+    telegram.remove_channel(session, channel_id)
+    context = _telegram_context(session, notice="Canal removido.")
+    return templates.TemplateResponse(request, "partials/telegram_panel.html", context)
 
 
 def _keys_panel(

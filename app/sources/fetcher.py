@@ -330,6 +330,36 @@ def resolve(url: str, transport: httpx.BaseTransport | None = None) -> str:
         return url
 
 
+def fetch_html(url: str, transport: httpx.BaseTransport | None = None) -> FetchResult:
+    """Lê uma página só com httpx, sem o Chromium: para páginas que não são de loja.
+
+    Valida o link e cada redirecionamento (SSRF) e respeita o intervalo mínimo por domínio,
+    como a leitura das lojas.
+
+    Args:
+        url: Link da página.
+        transport: Transporte HTTP; trocado nos testes.
+
+    Returns:
+        A página lida, com o endereço final depois dos redirecionamentos.
+
+    Raises:
+        InvalidUrlError: O link ou um redirecionamento não é permitido.
+        httpx.HTTPError: Falha de rede.
+    """
+    validate_url(url)
+    _wait_turn(url)
+    with httpx.Client(
+        headers=HEADERS,
+        timeout=15,
+        follow_redirects=True,
+        event_hooks={"request": [_check_request]},
+        transport=transport,
+    ) as client:
+        response = client.get(url)
+    return FetchResult(response.text, str(response.url), response.status_code, False)
+
+
 def fetch(url: str) -> FetchResult:
     """Lê a página: httpx primeiro, Chromium quando a loja bloqueia ou faltam dados.
 

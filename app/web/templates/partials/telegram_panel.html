@@ -1,0 +1,47 @@
+{# Formulário e lista de canais da tela Telegram; as ações devolvem o painel inteiro. #}
+{% import "partials/ui.html" as ui with context %}
+<section id="telegram-panel" hx-disinherit="*">
+  <form class="add-form" hx-post="/telegram/channels" hx-target="#telegram-panel" hx-swap="outerHTML"
+        hx-indicator="#telegram-loading" hx-disabled-elt="find button">
+    <label for="channel" class="sr-only">Canal do Telegram</label>
+    <input id="channel" name="channel" type="text" class="input" required autocomplete="off"
+           value="{{ typed or '' }}" placeholder="@canal ou link t.me/canal de um canal público">
+    <button type="submit" class="btn btn-primary">Adicionar canal</button>
+  </form>
+  <p class="hint">Só canais públicos, que abrem em t.me/s/nome. Grupos e canais privados não têm prévia
+    pública. As mensagens que já estão no canal ficam de fora: valem as que chegarem depois.</p>
+  {{ ui.spinner("telegram-loading", "Conferindo o canal…") }}
+  {% if notice %}<div class="flash" role="status">{{ notice }}</div>{% endif %}
+  {% if error %}{{ ui.error_box(error) }}{% endif %}
+
+  <div class="list-head">
+    <h2>Canais</h2>
+    <span class="count">{{ channels|length }}</span>
+  </div>
+  {% if channels %}
+    <ul class="device-cards">
+      {% for channel in channels %}
+        <li class="device-card">
+          <div class="device-card-head">
+            <span class="device-icon">{{ ui.icon("send", 28) }}</span>
+            <div class="device-title">
+              <h3>{{ channel.title }}</h3>
+              <p class="device-model"><a href="https://t.me/s/{{ channel.name }}" target="_blank" rel="noopener noreferrer">@{{ channel.name }}</a></p>
+            </div>
+          </div>
+          <dl class="device-facts">
+            <div><dt>Última leitura</dt><dd>{{ channel.last_checked_at|localtime if channel.last_checked_at else "ainda não" }}</dd></div>
+            <div><dt>Ofertas trazidas</dt><dd>{{ channel.offers_found }} {{ "oferta" if channel.offers_found == 1 else "ofertas" }}</dd></div>
+          </dl>
+          {% if channel.last_error %}{{ ui.error_box(channel.last_error) }}{% endif %}
+          <button type="button" class="btn btn-ghost btn-sm" hx-post="/telegram/channels/{{ channel.id }}/delete"
+                  hx-target="#telegram-panel" hx-swap="outerHTML"
+                  data-confirm-title="Remover @{{ channel.name }}?" data-confirm-ok="Remover" data-confirm-tone="danger"
+                  hx-confirm="O app para de ler este canal. As ofertas que ele já trouxe continuam nos produtos.">Remover</button>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    {{ ui.empty("Nenhum canal cadastrado. Adicione um canal público de promoções acima.") }}
+  {% endif %}
+</section>

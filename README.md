@@ -28,7 +28,9 @@ Detalhes de funcionamento, regras e decisões técnicas: [docs/ARQUITETURA.md](d
    (via SerpApi) e no Mercado Livre. Cada resultado passa por uma comparação de produtos (GTIN,
    capacidade, voltagem, cor, versão, número de bocas/serviços, acessório, título). Os parecidos
    entram sozinhos; os duvidosos esperam você aprovar ou rejeitar. A cada verificação, as
-   ofertas que você não confirmou são comparadas de novo com as regras de hoje.
+   ofertas que você não confirmou são comparadas de novo com as regras de hoje. Se você
+   cadastrar canais públicos de promoções do Telegram, o app também lê as mensagens novas
+   deles a cada 15 minutos: a promoção de um produto monitorado vira oferta dele.
 3. **Valor médio.** O app calcula quanto o produto costuma custar: a média de todos os preços
    achados, um ponto por dia (a mediana das lojas), começando pela faixa "O preço normalmente é de" do Google. Anúncio
    com preço absurdo (menos da metade ou mais do dobro da mediana) fica de fora, e preço sem
@@ -56,6 +58,14 @@ comparar lojas do mesmo jeito.
   que não coincidem**, sai do valor médio e não volta nas buscas (dá para devolver lá).
 - **Lojas.** Lojas liberadas e bloqueadas. Uma loja bloqueada deixa de ser consultada, some de
   todos os produtos e sai do valor médio.
+- **Telegram.** Canais públicos de promoções (os que abrem em `t.me/s/nome`). Cole o @nome ou
+  o link do canal: o app confere se ele tem prévia pública e, dali em diante, lê as mensagens
+  que chegarem a cada 15 minutos, sem conta no Telegram e sem gastar buscas da SerpApi. A
+  mensagem que bate com um produto monitorado (a mesma comparação das outras ofertas) tem o
+  link seguido até a loja: a oferta entra com o preço da página e, se a loja bloqueia leitura
+  (Magalu, Casas Bahia), com o preço da mensagem ("via Telegram" na tabela). Daí vale o alerta
+  de sempre. As mensagens que já estavam no canal ao cadastrar ficam de fora. Grupos e canais
+  privados não têm prévia pública e não entram.
 - **Lixeira.** Produtos removidos. Dá para restaurar; depois de 30 dias são apagados de vez.
 - **Aparelhos.** Onde se conectam o celular e o outro PC. **Adicionar aparelho** abre um painel
   com o QR code (celular), o passo a passo do iPhone e do Android e o código para outro PC, com o
@@ -246,6 +256,7 @@ alerta fica só no log e na página do produto.
 | `ML_CLIENT_ID`, `ML_CLIENT_SECRET`, `ML_REFRESH_TOKEN` | vazio | Credenciais da API do Mercado Livre. |
 | `ML_MIN_REPUTATION_LEVEL` | `4` | Reputação mínima do vendedor do Mercado Livre (1 a 5). Lojas oficiais sempre passam. |
 | `CHECK_INTERVAL_HOURS` | `6` | Intervalo entre as verificações de preço. |
+| `TELEGRAM_CHECK_MINUTES` | `15` | Intervalo entre as leituras dos canais do Telegram. |
 | `DEFAULT_ALERT_THRESHOLD_PCT` | `5` | Quanto abaixo do valor médio (%) o preço precisa ficar para alertar. |
 | `MATCH_AUTO_THRESHOLD`, `MATCH_PENDING_THRESHOLD` | `0.85`, `0.6` | Limiares da comparação de produtos: acima do primeiro entra sozinho; entre os dois, espera aprovação. |
 | `REQUEST_MIN_DELAY_SECONDS` | `4` | Intervalo mínimo entre duas leituras do mesmo site. |
@@ -430,9 +441,9 @@ app/
   services/      preview e adding (cadastro), discovery (busca em outras lojas), matching
                  (comparação), pricing (valor médio), monitor (verificação e alerta),
                  notifier, history (gráfico e tabelas), listing, products (lista, vagas,
-                 lixeira), updater (versão nova)
-  sources/       fetcher, generic_jsonld, serpapi_shopping, mercadolivre,
-                 stores/ (amazon, google_shopping)
+                 lixeira), telegram (promoções dos canais), updater (versão nova)
+  sources/       fetcher, generic_jsonld, serpapi_shopping, mercadolivre, telegram (prévia
+                 t.me/s), stores/ (amazon, google_shopping)
   mobile/        celular e outro PC: crypto, devices (pareamento), snapshot (a lista), sync
                  (relays e WebRTC), push (Web Push), alerts, selftest, link (este PC usando
                  um principal), tunnel (páginas pelo canal direto)
