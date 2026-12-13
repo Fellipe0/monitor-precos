@@ -36,10 +36,10 @@ from app.services import (
     updater,
 )
 from app.services.products import MONITORING_PER_KEY, LimitReachedError
-from app.sources import canonical_url, ensure_store, page_readable, serpapi_shopping
+from app.sources import canonical_url, ensure_store, page_readable, serpapi
 from app.sources.base import ProductData
 from app.sources.fetcher import InvalidUrlError, validate_url
-from app.sources.serpapi_shopping import InvalidKeyError
+from app.sources.serpapi import InvalidKeyError
 
 TEMPLATES = Path(__file__).parent / "templates"
 log = logging.getLogger(__name__)
@@ -114,8 +114,8 @@ def _header(request: Request) -> dict:
     # Página pedida por outro PC: a atualização deste PC não é assunto dele.
     remote = tunnel.REMOTE_HEADER in request.headers
     with db.new_session() as session:
-        used = serpapi_shopping.usage_this_month(session)
-        limit = serpapi_shopping.monthly_limit(session)
+        used = serpapi.usage_this_month(session)
+        limit = serpapi.monthly_limit(session)
         max_monitoring = products.max_monitoring(session)
         monitoring = _count(session, ProductStatus.monitoring)
         trash = _count(session, ProductStatus.trashed)
@@ -852,7 +852,7 @@ def _keys_panel(
         request,
         "partials/serpapi_keys.html",
         {
-            "keys": serpapi_shopping.key_status(session),
+            "keys": serpapi.key_status(session),
             "per_key_limit": settings.serpapi_monthly_limit,
             "per_key_products": MONITORING_PER_KEY,
             "notice": notice,
@@ -939,7 +939,7 @@ def add_serpapi_key(request: Request, key: str = Form(""), session: Session = De
         A modal de chaves, com o aviso ou o erro.
     """
     try:
-        checked = serpapi_shopping.add_key(session, key)
+        checked = serpapi.add_key(session, key)
     except InvalidKeyError as exc:
         return _keys_panel(request, session, error=str(exc), error_for="new")
     return _keys_changed(_keys_panel(request, session, notice=_saved(checked, "Chave adicionada.")))
@@ -962,7 +962,7 @@ def add_required_serpapi_key(
         HX-Refresh para recarregar a página, ou a modal com o erro.
     """
     try:
-        serpapi_shopping.add_key(session, key)
+        serpapi.add_key(session, key)
     except InvalidKeyError as exc:
         return templates.TemplateResponse(
             request, "partials/serpapi_required.html", {"error": str(exc)}
@@ -990,7 +990,7 @@ def replace_serpapi_key(
     """
     current = _key_or_404(session, key_id)
     try:
-        checked = serpapi_shopping.replace_key(session, current, key)
+        checked = serpapi.replace_key(session, current, key)
     except InvalidKeyError as exc:
         return _keys_panel(request, session, error=str(exc), error_for=str(key_id))
     return _keys_changed(_keys_panel(request, session, notice=_saved(checked, "Chave trocada.")))
@@ -1011,7 +1011,7 @@ def remove_serpapi_key(request: Request, key_id: int, session: Session = Depends
     Raises:
         HTTPException: 404 se a chave não existe.
     """
-    serpapi_shopping.remove_key(session, _key_or_404(session, key_id))
+    serpapi.remove_key(session, _key_or_404(session, key_id))
     return _keys_changed(_keys_panel(request, session, notice="Chave removida."))
 
 

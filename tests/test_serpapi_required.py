@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from app.models import SerpApiKey
-from app.sources import serpapi_shopping
+from app.sources import serpapi
 
 MODAL = 'id="serpapi-required-modal"'
 
@@ -17,7 +17,7 @@ def _serpapi_answers(monkeypatch, handler) -> None:
         handler: Função que recebe a requisição e devolve a resposta.
     """
     monkeypatch.setattr(
-        serpapi_shopping, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler))
+        serpapi, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler))
     )
 
 
@@ -72,7 +72,7 @@ def test_valid_key_is_saved_and_the_page_reloads(client, session, monkeypatch):
     answer = client.post("/serpapi/required", data={"key": "  chave-nova-000001 "})
     assert answer.status_code == 200
     assert answer.headers["HX-Refresh"] == "true"
-    assert [k.key for k in serpapi_shopping.keys(session)] == ["chave-nova-000001"]
+    assert [k.key for k in serpapi.keys(session)] == ["chave-nova-000001"]
     assert MODAL not in client.get("/").text
 
 
@@ -85,14 +85,14 @@ def test_refused_key_keeps_the_modal_with_the_error(client, session, monkeypatch
     assert "recusou essa chave" in answer.text
     assert 'hx-post="/serpapi/required"' in answer.text  # o formulário volta para tentar de novo
     assert 'href="https://serpapi.com"' in answer.text
-    assert serpapi_shopping.keys(session) == []
+    assert serpapi.keys(session) == []
 
 
 def test_badly_formatted_key_shows_the_error(client, session):
     """Chave fora do formato mostra o erro e não é salva."""
     answer = client.post("/serpapi/required", data={"key": "x"})
     assert "não parece" in answer.text and "HX-Refresh" not in answer.headers
-    assert serpapi_shopping.keys(session) == []
+    assert serpapi.keys(session) == []
 
 
 def test_key_is_saved_even_without_internet(client, session, monkeypatch):
@@ -112,4 +112,4 @@ def test_key_is_saved_even_without_internet(client, session, monkeypatch):
     _serpapi_answers(monkeypatch, offline)
     answer = client.post("/serpapi/required", data={"key": "chave-offline-000001"})
     assert answer.headers["HX-Refresh"] == "true"
-    assert len(serpapi_shopping.keys(session)) == 1
+    assert len(serpapi.keys(session)) == 1

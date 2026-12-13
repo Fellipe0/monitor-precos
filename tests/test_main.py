@@ -38,7 +38,7 @@ def test_startup_seeds_stores_and_runs_scheduler(engine, monkeypatch):
 def test_sync_serpapi_usage_uses_new_session(engine, monkeypatch):
     """A atualização do uso da SerpApi abre a própria sessão."""
     seen = []
-    monkeypatch.setattr(main.serpapi_shopping, "sync_usage", lambda session: seen.append(session))
+    monkeypatch.setattr(main.serpapi, "sync_usage", lambda session: seen.append(session))
     main._sync_serpapi_usage()
     assert len(seen) == 1
 

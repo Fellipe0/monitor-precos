@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from sqlmodel import Session, col, delete, func, select
 
 from app.models import Alert, Offer, PriceSnapshot, Product, ProductLink, ProductStatus, utcnow
-from app.sources import serpapi_shopping
+from app.sources import serpapi
 
 log = logging.getLogger(__name__)
 
@@ -34,7 +34,7 @@ def max_monitoring(session: Session) -> int:
     Returns:
         23 vagas por chave da SerpApi cadastrada (sem chave, as de uma).
     """
-    return MONITORING_PER_KEY * max(1, len(serpapi_shopping.keys(session)))
+    return MONITORING_PER_KEY * max(1, len(serpapi.keys(session)))
 
 
 def monitoring_count(session: Session) -> int:

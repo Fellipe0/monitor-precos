@@ -22,7 +22,7 @@ from app.money import brl
 from app.services import adding, products
 from app.services.preview import PreviewResult
 from app.services.products import MONITORING_PER_KEY
-from app.sources import serpapi_shopping
+from app.sources import serpapi
 from app.sources.base import ProductData
 from app.sources.fetcher import BlockedError
 from app.web import routes
@@ -607,7 +607,7 @@ def test_serpapi_tag_manages_keys(client, session, monkeypatch):
         return httpx.Response(200, json={"this_month_usage": 3})
 
     monkeypatch.setattr(
-        serpapi_shopping, "_client", lambda: httpx.Client(transport=httpx.MockTransport(account))
+        serpapi, "_client", lambda: httpx.Client(transport=httpx.MockTransport(account))
     )
     home = client.get("/").text
     assert 'hx-get="/serpapi/keys"' in home and "API desligada" in home
@@ -623,7 +623,7 @@ def test_serpapi_tag_manages_keys(client, session, monkeypatch):
     refused = client.post("/serpapi/keys", data={"key": "x"})
     assert "não parece" in refused.text and "HX-Trigger" not in refused.headers
 
-    key_id = serpapi_shopping.keys(session)[0].id
+    key_id = serpapi.keys(session)[0].id
     client.post(f"/serpapi/keys/{key_id}", data={"key": "chave-trocada-0002"})
     assert "•••• 0002" in client.get("/serpapi/keys").text
     assert "API ligada" in client.get("/").text
