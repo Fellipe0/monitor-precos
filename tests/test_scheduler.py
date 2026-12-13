@@ -88,3 +88,51 @@ def test_installed_app_looks_for_new_version_on_start_and_every_half_hour(monkey
     finally:
         test_scheduler.remove_all_jobs()
         scheduler.shutdown()
+
+
+def test_flights_job_checks_every_hour_from_two_minutes_after_opening(monkeypatch):
+    """Os voos têm tarefa própria: de hora em hora, a partir de 2 minutos depois de abrir."""
+    test_scheduler = BackgroundScheduler()
+    monkeypatch.setattr(scheduler, "scheduler", test_scheduler)
+    scheduler.start()
+    try:
+        job = test_scheduler.get_job("check_flights")
+        assert job.func is scheduler.run_check_flights
+        assert job.trigger.interval.total_seconds() == 3600
+        assert job.next_run_time is not None
+    finally:
+        test_scheduler.remove_all_jobs()
+        scheduler.shutdown()
+
+
+def test_flights_job_runs_the_daily_check(monkeypatch):
+    """A tarefa dos voos chama a checagem dos que estão na hora."""
+    calls = []
+    monkeypatch.setattr(scheduler.flights, "check_due", lambda: calls.append("voos") or 0)
+    scheduler.run_check_flights()
+    assert calls == ["voos"]
+
+
+def test_flights_job_is_skipped_when_this_pc_uses_another(monkeypatch):
+    """Este PC usando outro como principal: quem checa os voos é o principal."""
+    calls = []
+    monkeypatch.setattr(scheduler, "_using_main_pc", lambda: True)
+    monkeypatch.setattr(scheduler.flights, "check_due", lambda: calls.append("voos") or 0)
+    scheduler.run_check_flights()
+    assert calls == []
+
+
+def test_purge_trash_also_removes_old_flights(session):
+    """A limpeza da lixeira também apaga os voos vencidos."""
+    from datetime import timedelta
+
+    from app.models import Flight, FlightStatus, utcnow
+    from helpers import make_flight
+
+    old = make_flight(
+        session, status=FlightStatus.trashed, trashed_at=utcnow() - timedelta(days=31)
+    )
+    old_id = old.id
+    scheduler.run_purge_trash()
+    session.expire_all()
+    assert session.get(Flight, old_id) is None

@@ -8,7 +8,17 @@ from datetime import datetime, timedelta
 
 from sqlmodel import Session, col, delete, func, select
 
-from app.models import Alert, Offer, PriceSnapshot, Product, ProductLink, ProductStatus, utcnow
+from app.models import (
+    Alert,
+    Flight,
+    FlightStatus,
+    Offer,
+    PriceSnapshot,
+    Product,
+    ProductLink,
+    ProductStatus,
+    utcnow,
+)
 from app.sources import serpapi
 
 log = logging.getLogger(__name__)
@@ -18,6 +28,8 @@ log = logging.getLogger(__name__)
 # mais até 6 por cadastro ou botão. Cada chave cadastrada abre mais 23 vagas (23 × 8,7 = ~200
 # das 240 do app; no mês de 5 semanas, 230); sem chave, vale o de uma.
 MONITORING_PER_KEY = 23
+# Voo checado todo dia gasta ~31 buscas no mês: ocupa as vagas de 4 produtos.
+SLOTS_PER_FLIGHT = 4
 TRASH_DAYS = 30
 
 
@@ -51,6 +63,34 @@ def monitoring_count(session: Session) -> int:
     ).one()
 
 
+def used_slots(session: Session) -> int:
+    """Vagas ocupadas: cada produto monitorado ocupa 1 e cada voo monitorado, 4.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        As vagas ocupadas.
+    """
+    flights = session.exec(
+        select(func.count()).select_from(Flight).where(Flight.status == FlightStatus.monitoring)
+    ).one()
+    return monitoring_count(session) + SLOTS_PER_FLIGHT * flights
+
+
+def has_room(session: Session, needed: int = 1) -> bool:
+    """Diz se cabem mais `needed` vagas.
+
+    Args:
+        session: Sessão do banco.
+        needed: Vagas pedidas (1 para produto, 4 para voo).
+
+    Returns:
+        True se cabem.
+    """
+    return used_slots(session) + needed <= max_monitoring(session)
+
+
 def set_status(session: Session, product: Product, status: ProductStatus) -> None:
     """Monitora, pausa ou marca como comprado (também tira da lixeira).
 
@@ -66,7 +106,7 @@ def set_status(session: Session, product: Product, status: ProductStatus) -> Non
     if status == ProductStatus.trashed:
         raise ValueError("use trash()")
     starting = status == ProductStatus.monitoring and product.status != ProductStatus.monitoring
-    if starting and monitoring_count(session) >= max_monitoring(session):
+    if starting and not has_room(session):
         raise LimitReachedError
     product.status = status
     product.purchased_at = utcnow() if status == ProductStatus.purchased else None

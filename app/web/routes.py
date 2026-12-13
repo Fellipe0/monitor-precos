@@ -306,7 +306,7 @@ def create_product(
         raise HTTPException(400, str(exc)) from exc
     if not title.strip():
         raise HTTPException(400, "Digite o nome do produto.")
-    if _count(session, ProductStatus.monitoring) >= products.max_monitoring(session):
+    if not products.has_room(session):
         return RedirectResponse("/?msg=full", status_code=303)
     data = ProductData(
         title=title, url=url, store_domain="", brand=brand, model=model, gtin=gtin,

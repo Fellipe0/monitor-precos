@@ -45,6 +45,7 @@ def notify(
     reference_price: Decimal,
     pct_below,
     offer_url: str,
+    button: str = "Abrir loja",
 ) -> None:
     """Avisa de preço baixo com uma notificação do sistema.
 
@@ -58,6 +59,7 @@ def notify(
         reference_price: Valor médio do produto.
         pct_below: Quanto o preço está abaixo do valor médio, em %.
         offer_url: Link da oferta, aberto pelo botão.
+        button: Texto do botão do Windows ("Abrir no Google Voos", nos voos).
     """
     title, body = format_message(product_title, store_name, price, reference_price, pct_below)
     log.info("ALERTA %s | %s | %s", title, body, offer_url)
@@ -65,16 +67,17 @@ def notify(
         show(title, body)
         return
     # toast() espera a notificação sumir; em thread própria não trava o job do agendador.
-    threading.Thread(target=_show_toast, args=(title, body, offer_url), daemon=True).start()
+    threading.Thread(target=_show_toast, args=(title, body, offer_url, button), daemon=True).start()
 
 
-def _show_toast(title: str, body: str, url: str) -> None:
+def _show_toast(title: str, body: str, url: str, button: str = "Abrir loja") -> None:
     """Mostra o toast do Windows; falhar só vai para o log.
 
     Args:
         title: Título da notificação.
         body: Texto da notificação.
-        url: Link aberto ao clicar ou pelo botão "Abrir loja".
+        url: Link aberto ao clicar ou pelo botão.
+        button: Texto do botão.
     """
     try:
         from win11toast import toast
@@ -83,7 +86,7 @@ def _show_toast(title: str, body: str, url: str) -> None:
             title,
             body,
             on_click=url,
-            button={"activationType": "protocol", "arguments": url, "content": "Abrir loja"},
+            button={"activationType": "protocol", "arguments": url, "content": button},
         )
     except Exception:
         log.exception("Notificação do Windows falhou; o alerta ficou registrado no app")

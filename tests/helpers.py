@@ -130,3 +130,28 @@ def html(name: str) -> str:
         O HTML da página.
     """
     return (FIXTURES / "html" / name).read_text(encoding="utf-8")
+
+
+def make_flight(session: Session, **fields) -> "Flight":
+    """Cria e salva um voo monitorado: São Paulo ⇄ Lisboa, 2 adultos.
+
+    Args:
+        session: Sessão do banco.
+        **fields: Campos do voo que mudam o padrão.
+
+    Returns:
+        O voo salvo.
+    """
+    from datetime import date
+
+    from app.models import Flight
+
+    base = {
+        "origin": "GRU,CGH", "origin_name": "São Paulo", "destination": "LIS",
+        "destination_name": "Lisboa", "outbound_date": date(2027, 3, 12),
+        "return_date": date(2027, 3, 26), "adults": 2,
+    }  # fmt: skip
+    flight = Flight(**{**base, **fields})
+    session.add(flight)
+    session.commit()
+    return flight
