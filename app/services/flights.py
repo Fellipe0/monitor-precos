@@ -30,6 +30,8 @@ log = logging.getLogger(__name__)
 
 CHECK_EVERY = timedelta(hours=24)
 REPEAT_AFTER = timedelta(hours=24)
+# Busca vazia tenta de novo uma vez, passada 1 h do cache da SerpApi (a repetida vem dele).
+RETRY_EMPTY_AFTER = timedelta(hours=2)
 MAX_PEOPLE = 9
 # O Google Voos mostra voos até uns 11 meses à frente.
 MAX_DAYS_AHEAD = 330
@@ -516,7 +518,8 @@ def check(
     """Checa o voo no Google Voos (até 3 buscas), guarda o preço e alerta se ficou barato.
 
     Sem chave ou sem cota, o voo fica com o aviso e tenta de novo na próxima hora; outro
-    erro, ou dia sem voo com preço, conta como checado (tenta de novo amanhã).
+    erro conta como checado (tenta de novo amanhã). Busca sem voo com preço tenta de novo
+    uma vez em 2 h (RETRY_EMPTY_AFTER) e, se vier vazia de novo, só amanhã.
 
     Args:
         session: Sessão do banco.
@@ -569,8 +572,11 @@ def _check(session: Session, flight: Flight, notify: Notify, now: datetime) -> i
     if reading.typical is not None:
         flight.typical_price_low, flight.typical_price_high = reading.typical
     flight.price_level = reading.price_level
+    retried, flight.retry_at = flight.retry_at is not None, None
     if reading.price is None:
         flight.last_error = NO_FLIGHTS
+        if not retried:  # a 1ª vazia ganha uma tentativa extra; a extra vazia fica para amanhã
+            flight.retry_at = now + RETRY_EMPTY_AFTER
         session.add(flight)
         session.commit()
         return 0
@@ -591,7 +597,7 @@ def _check(session: Session, flight: Flight, notify: Notify, now: datetime) -> i
 
 
 def due(session: Session, now: datetime | None = None) -> list[Flight]:
-    """Voos monitorados que já passaram de 1 dia sem checagem (ou nunca foram checados).
+    """Voos monitorados a checar: 1 dia sem checagem, nunca checados ou com nova tentativa na hora.
 
     Args:
         session: Sessão do banco.
@@ -600,12 +606,15 @@ def due(session: Session, now: datetime | None = None) -> list[Flight]:
     Returns:
         Os voos a checar.
     """
-    limit = (now or utcnow()) - CHECK_EVERY
+    now = now or utcnow()
+    limit = now - CHECK_EVERY
     return list(
         session.exec(
             select(Flight).where(
                 Flight.status == FlightStatus.monitoring,
-                (col(Flight.last_checked_at).is_(None)) | (col(Flight.last_checked_at) <= limit),
+                (col(Flight.last_checked_at).is_(None))
+                | (col(Flight.last_checked_at) <= limit)
+                | (col(Flight.retry_at) <= now),
             )
         ).all()
     )
