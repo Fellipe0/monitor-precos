@@ -301,6 +301,11 @@ img, svg { max-width: 100%; }
 }
 .warn { color: var(--warn); }
 .note { color: var(--muted); font-size: var(--fs-sm); margin: var(--s3) 0 0; }
+/* Quem vende o voo mais barato: lista guardada na checagem, abre sem gastar busca. */
+.sellers { margin: var(--s3) 0 0; border-top: 1px solid var(--border); padding-top: var(--s3); }
+.sellers > summary { cursor: pointer; color: var(--accent); }
+.sellers > summary .muted { color: var(--muted); }
+.sellers[open] > summary { margin-bottom: var(--s2); }
 
 /* ---------- Botões e campos ---------- */
 .btn {

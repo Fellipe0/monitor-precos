@@ -260,7 +260,7 @@ def flight_page(
 def check_now(
     flight_id: int, request: Request, session: Session = Depends(get_session)
 ) -> Response:
-    """Checa o voo agora (1 busca; repetida em menos de 1 h vem do cache da SerpApi).
+    """Checa o voo agora (até 3 buscas; repetida em menos de 1 h vem do cache da SerpApi).
 
     Args:
         flight_id: Id do voo.

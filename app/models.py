@@ -438,7 +438,7 @@ class FlightStatus(StrEnum):
     """Situação do voo na lista.
 
     Attributes:
-        monitoring: Checado todo dia; ocupa 4 vagas.
+        monitoring: Checado todo dia; ocupa SLOTS_PER_FLIGHT vagas.
         paused: Fora do monitoramento, mas na lista.
         purchased: Marcado como comprado.
         ended: A data da ida passou; não é mais checado.

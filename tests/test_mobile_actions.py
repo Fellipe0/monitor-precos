@@ -118,14 +118,14 @@ def test_flight_back_to_monitoring_after_the_date_is_refused(session):
 
 
 def test_flight_back_to_monitoring_without_room_is_refused(session, monkeypatch):
-    """Voo sem as 4 vagas livres não volta a ser monitorado."""
+    """Voo sem as 11 vagas livres não volta a ser monitorado."""
     monkeypatch.setattr(actions.flights.products, "has_room", lambda *a, **k: False)
     flight = make_flight(session, status=FlightStatus.paused)
 
     answer = act(session, target="flight", id=flight.id, do="monitor")
 
     assert answer["ok"] is False
-    assert "4 vagas" in answer["error"]
+    assert "11 vagas" in answer["error"]
 
 
 def test_flight_trashed_restored_and_alert_from_the_phone(session):

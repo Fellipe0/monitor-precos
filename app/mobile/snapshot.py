@@ -24,6 +24,7 @@ from app.models import (
     utcnow,
 )
 from app.services import flights, history, listing, pricing, products
+from app.sources import serpapi_flights
 
 HISTORY_DAYS = 365  # o "Tudo" do gráfico do PC, até um ano
 # Ordem da aba Voos do PC: monitorados, sem monitorar (pausados e comprados) e encerrados.
@@ -185,7 +186,8 @@ def _flight(session: Session, flight: Flight) -> dict:
         else None
     )
     options = [
-        o | {"deviation": _money(listing.deviation(Decimal(o["price"]), reference))}
+        serpapi_flights.public(o)
+        | {"deviation": _money(listing.deviation(Decimal(o["price"]), reference))}
         for o in flights.options(quote)
     ]
     return {

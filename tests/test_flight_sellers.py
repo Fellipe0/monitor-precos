@@ -1,0 +1,359 @@
+"""Quem vende o voo: na checagem, as lojas do voo mais barato vêm junto e ficam guardadas."""
+
+import json
+from datetime import date
+from decimal import Decimal
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from sqlmodel import Session
+
+from app.models import Flight, FlightQuote, SerpApiKey, utcnow
+from app.sources import serpapi, serpapi_flights
+from helpers import make_flight
+
+
+def leg(departure: str, arrival: str, number: str, start: str, end: str) -> dict:
+    """Um trecho no formato da SerpApi.
+
+    Args:
+        departure: Aeroporto de saída.
+        arrival: Aeroporto de chegada.
+        number: Número do voo.
+        start: Saída ("2027-10-28 05:15").
+        end: Chegada.
+
+    Returns:
+        O trecho.
+    """
+    return {
+        "departure_airport": {"id": departure, "time": start},
+        "arrival_airport": {"id": arrival, "time": end},
+        "duration": 150, "airline": "Azul", "flight_number": number,
+    }  # fmt: skip
+
+
+RETURNS = {
+    "other_flights": [
+        {"flights": [leg("MCZ", "GYN", "AD 2525", "2027-11-02 08:25", "2027-11-02 11:00")],
+         "price": 21748, "booking_token": "RESERVA-MANHA"},
+        {"flights": [leg("MCZ", "GYN", "AD 2527", "2027-11-02 18:00", "2027-11-02 20:35")],
+         "price": 30100, "booking_token": "RESERVA-NOITE"},
+    ],
+}  # fmt: skip
+
+BOOKING = {
+    "booking_options": [
+        {"together": {"book_with": "Azul", "airline": True, "price": 47772}},
+        {"together": {"book_with": "maxmilhas", "price": 21748}},
+        {"together": {"book_with": "Decolar", "price": 41613}},
+        {"together": {"book_with": "123Milhas", "price": 25578}},
+        {"separate_tickets": True,
+         "departing": {"book_with": "Gotogate", "price": 12000},
+         "returning": {"book_with": "Gotogate", "price": 11000}},
+        {"together": {"book_with": "Sem preço"}},
+    ],
+}  # fmt: skip
+
+
+def outbound(**tokens: str) -> dict:
+    """Opção de ida como o app guarda, com os tokens da SerpApi.
+
+    Args:
+        **tokens: departure_token e/ou booking_token.
+
+    Returns:
+        A opção.
+    """
+    return {
+        "airline": "Azul", "numbers": "AD 2524", "departure": "05:15", "arrival": "07:45",
+        "route": "GYN → MCZ", "duration": "2h30", "stops": 0, "summary": "Azul · direto",
+        "price": "21748",
+    } | tokens  # fmt: skip
+
+
+@pytest.fixture
+def api(session: Session, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    """SerpApi simulada: a busca com departure_token traz as voltas; a com booking_token, as lojas.
+
+    Args:
+        session: Sessão do banco.
+        monkeypatch: Fixture do pytest para trocar o cliente HTTP.
+
+    Returns:
+        Lista com os parâmetros de cada busca feita.
+    """
+    session.add(SerpApiKey(key="chave-teste-0001"))
+    session.commit()
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        """Responde conforme o token.
+
+        Args:
+            request: Requisição feita.
+
+        Returns:
+            A resposta simulada.
+        """
+        params = dict(request.url.params)
+        calls.append(params)
+        return httpx.Response(200, json=BOOKING if "booking_token" in params else RETURNS)
+
+    monkeypatch.setattr(
+        serpapi, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    return calls
+
+
+def trip(**fields: object) -> Flight:
+    """Goiânia ⇄ Maceió, 8 adultos, só direto (não salvo).
+
+    Args:
+        **fields: Campos que mudam o padrão.
+
+    Returns:
+        O voo.
+    """
+    base = {
+        "origin": "GYN", "origin_name": "Goiânia", "destination": "MCZ",
+        "destination_name": "Maceió", "outbound_date": date(2027, 10, 28),
+        "return_date": date(2027, 11, 2), "adults": 8, "nonstop": True,
+    }  # fmt: skip
+    return Flight(**{**base, **fields})
+
+
+OUTBOUNDS = {
+    "best_flights": [
+        {"flights": [leg("GYN", "MCZ", "AD 2524", "2027-10-28 05:15", "2027-10-28 07:45")],
+         "price": 47772, "departure_token": "IDA-1"},
+    ],
+    "other_flights": [
+        {"flights": [leg("GYN", "MCZ", "AD 2526", "2027-10-28 12:00", "2027-10-28 14:30")],
+         "price": 52000, "departure_token": "IDA-2"},
+    ],
+}  # fmt: skip
+
+
+@pytest.fixture
+def full_api(session: Session, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    """SerpApi simulada para a checagem inteira: a lista de idas, as voltas e as lojas.
+
+    Args:
+        session: Sessão do banco.
+        monkeypatch: Fixture do pytest para trocar o cliente HTTP.
+
+    Returns:
+        Lista com os parâmetros de cada busca feita.
+    """
+    session.add(SerpApiKey(key="chave-teste-0001"))
+    session.commit()
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        """Responde conforme o token: sem token, a lista de idas.
+
+        Args:
+            request: Requisição feita.
+
+        Returns:
+            A resposta simulada.
+        """
+        params = dict(request.url.params)
+        calls.append(params)
+        if "booking_token" in params:
+            return httpx.Response(200, json=BOOKING)
+        if "departure_token" in params:
+            return httpx.Response(200, json=RETURNS)
+        return httpx.Response(200, json=OUTBOUNDS)
+
+    monkeypatch.setattr(
+        serpapi, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    return calls
+
+
+def test_option_keeps_the_tokens_to_ask_who_sells_it() -> None:
+    """A leitura guarda o token de cada voo, o caminho para as lojas."""
+    data = {"other_flights": [
+        {"flights": [leg("GYN", "MCZ", "AD 2524", "2027-10-28 05:15", "2027-10-28 07:45")],
+         "price": 21748, "departure_token": "IDA-1"},
+        {"flights": [leg("GYN", "MCZ", "AD 2526", "2027-10-28 12:00", "2027-10-28 14:30")],
+         "price": 25000, "booking_token": "RESERVA-2"},
+    ]}  # fmt: skip
+    options = serpapi_flights.parse(data).options
+    assert options[0]["departure_token"] == "IDA-1"
+    assert "booking_token" not in options[0]
+    assert options[1]["booking_token"] == "RESERVA-2"
+
+
+def test_round_trip_check_brings_every_store_of_the_cheapest_flight(
+    session: Session, full_api: list[dict]
+) -> None:
+    """Ida e volta: 3 buscas (idas, volta mais barata, lojas); o preço é o da loja mais barata."""
+    reading = serpapi_flights.fetch(session, trip())
+
+    assert len(full_api) == 3
+    assert "departure_token" not in full_api[0] and "booking_token" not in full_api[0]
+    assert full_api[1]["departure_token"] == "IDA-1"
+    assert full_api[2]["booking_token"] == "RESERVA-MANHA"
+    assert serpapi.usage_this_month(session) == 3
+    best = reading.options[0]
+    assert [(s["name"], s["price"]) for s in best["sellers"]] == [
+        ("maxmilhas", "21748"), ("Gotogate", "23000"), ("123Milhas", "25578"),
+        ("Decolar", "41613"), ("Azul", "47772"),
+    ]  # fmt: skip
+    assert best["sellers"][-1]["airline"] is True
+    assert best["sellers"][1]["separate"] is True
+    assert best["returning"]["numbers"] == "AD 2525"
+    assert best["returning"]["departure"] == "08:25"
+    assert best["price"] == "21748"
+    assert reading.price == Decimal("21748")
+    assert reading.seller == "maxmilhas"
+    assert reading.summary == "Azul · direto · maxmilhas"
+    assert "sellers" not in reading.options[1]
+
+
+def test_one_way_check_spends_two_searches(
+    session: Session, full_api: list[dict], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Só ida já vem com o token das lojas: a lista e as lojas, 2 buscas."""
+    one_way = {k: v for k, v in OUTBOUNDS["best_flights"][0].items() if k != "departure_token"}
+    monkeypatch.setitem(OUTBOUNDS, "best_flights", [one_way | {"booking_token": "RESERVA-IDA"}])
+    reading = serpapi_flights.fetch(session, trip(return_date=None))
+    assert len(full_api) == 2
+    assert full_api[1]["booking_token"] == "RESERVA-IDA"
+    assert reading.options[0]["returning"] is None
+    assert reading.seller == "maxmilhas"
+
+
+def test_separate_tickets_from_two_stores_show_both_names(
+    session: Session, full_api: list[dict], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ida e volta compradas em lojas diferentes aparecem com os dois nomes e o preço somado."""
+    extra = {"separate_tickets": True,
+             "departing": {"book_with": "Azul", "price": 9000},
+             "returning": {"book_with": "Gol", "price": 9500}}  # fmt: skip
+    monkeypatch.setitem(BOOKING, "booking_options", BOOKING["booking_options"] + [extra])
+    first = serpapi_flights.fetch(session, trip()).options[0]["sellers"][0]
+    assert (first["name"], first["price"]) == ("Azul + Gol", "18500")
+
+
+def test_stores_failing_keep_the_price_of_the_list(
+    session: Session, full_api: list[dict], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Se a busca das lojas falhar (rede, cota), a checagem fica com o preço da lista."""
+
+    def boom(*args: object) -> None:
+        """Simula a falha das lojas.
+
+        Args:
+            *args: Ignorados.
+
+        Raises:
+            serpapi.QuotaExceededError: Sempre.
+        """
+        raise serpapi.QuotaExceededError
+
+    monkeypatch.setattr(serpapi_flights, "_sellers", boom)
+    reading = serpapi_flights.fetch(session, trip())
+    assert reading.price == Decimal("47772")
+    assert reading.seller == ""
+    assert reading.summary == "Azul · direto"
+    assert "sellers" not in reading.options[0]
+
+
+def test_round_trip_without_returns_has_no_stores(
+    session: Session, full_api: list[dict], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sem volta na 2ª busca, não há lojas e a 3ª busca não é feita."""
+    monkeypatch.setitem(RETURNS, "other_flights", [])
+    reading = serpapi_flights.fetch(session, trip())
+    assert len(full_api) == 2
+    assert reading.options[0]["sellers"] == []
+    assert reading.price == Decimal("47772")
+
+
+def test_flight_without_token_spends_only_the_list(
+    session: Session, full_api: list[dict], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Voo sem token na resposta fica só com a lista (1 busca)."""
+    monkeypatch.setitem(
+        OUTBOUNDS, "best_flights", [{k: v for k, v in OUTBOUNDS["best_flights"][0].items()
+                                     if k != "departure_token"}]
+    )  # fmt: skip
+    reading = serpapi_flights.fetch(session, trip())
+    assert len(full_api) == 1
+    assert "sellers" not in reading.options[0]
+
+
+def test_tokens_stay_off_the_phone() -> None:
+    """Os tokens da SerpApi não vão para o celular; as lojas vão."""
+    option = outbound(departure_token="IDA-1") | {"sellers": [{"name": "maxmilhas"}]}
+    shown = serpapi_flights.public(option)
+    assert "departure_token" not in shown
+    assert shown["sellers"] == [{"name": "maxmilhas"}]
+
+
+def saved(session: Session, **extra: object) -> Flight:
+    """Voo Goiânia ⇄ Maceió salvo, com uma checagem cuja opção mais barata tem as lojas.
+
+    Args:
+        session: Sessão do banco.
+        **extra: Campos a mais na opção mais barata.
+
+    Returns:
+        O voo.
+    """
+    flight = make_flight(
+        session, origin="GYN", origin_name="Goiânia", destination="MCZ",
+        destination_name="Maceió", adults=8, last_price=Decimal("21748"),
+    )  # fmt: skip
+    session.add(
+        FlightQuote(flight_id=flight.id, price=Decimal("21748"), airline="Azul",
+                    summary="Azul · direto · maxmilhas",
+                    options=json.dumps([outbound(**extra), outbound() | {"numbers": "AD 2526"}]),
+                    captured_at=utcnow())
+    )  # fmt: skip
+    session.commit()
+    return flight
+
+
+SELLERS = [
+    {"name": "maxmilhas", "price": "21748", "airline": False, "separate": False},
+    {"name": "Gotogate", "price": "23000", "airline": False, "separate": True},
+    {"name": "Azul", "price": "47772", "airline": True, "separate": False},
+]  # fmt: skip
+
+
+def test_flight_page_lists_every_store_without_spending(
+    client: TestClient, session: Session
+) -> None:
+    """Clicar no voo mais barato abre a lista das lojas já guardada: nenhuma busca."""
+    returning = {"numbers": "AD 2525", "departure": "08:25", "arrival": "11:00"}
+    flight = saved(session, sellers=SELLERS, returning=returning)
+    page = client.get(f"/voos/{flight.id}").text
+    assert "<details" in page
+    assert "3 lojas vendem este voo" in page
+    assert page.index("maxmilhas") < page.index("Gotogate") < page.index("companhia aérea")
+    assert "R$ 21.748,00" in page
+    assert "ida e volta separadas" in page
+    assert "AD 2525" in page
+    assert serpapi.usage_this_month(session) == 0
+
+
+def test_flight_page_without_stores_has_no_list(client: TestClient, session: Session) -> None:
+    """Checagem de antes desta versão (sem lojas) não mostra a lista."""
+    flight = saved(session)
+    assert "lojas vendem este voo" not in client.get(f"/voos/{flight.id}").text
+
+
+def test_check_now_says_how_many_searches_it_spends(client: TestClient, session: Session) -> None:
+    """O "Checar agora" avisa o custo: até 3 buscas em ida e volta, até 2 só ida."""
+    flight = saved(session)
+    assert "Gasta até 3 buscas da SerpApi" in client.get(f"/voos/{flight.id}").text
+    flight.return_date = None
+    session.add(flight)
+    session.commit()
+    assert "Gasta até 2 buscas da SerpApi" in client.get(f"/voos/{flight.id}").text

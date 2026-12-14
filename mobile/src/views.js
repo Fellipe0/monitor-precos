@@ -413,7 +413,7 @@ function flightForm(f, { busy, errorBox }) {
         </div>
         <div class="form-foot">
           <label class="check"><input type="checkbox" name="nonstop" value="true"${f.nonstop ? " checked" : ""}> Só voo direto</label>
-          <span class="cost">Ocupa <strong>4 vagas</strong> no PC</span>
+          <span class="cost">Ocupa <strong>11 vagas</strong> no PC</span>
           <button type="submit" class="btn btn-primary" ${disabled}>${busy ? "Enviando para o PC…" : "Monitorar voo"}</button>
         </div>
         ${errorBox}

@@ -3,7 +3,8 @@
 A mesma ideia dos produtos: cada dia vale um ponto (o menor preço daquele dia), o valor médio
 é a média desses dias com a faixa de preço normal do Google entrando como o primeiro dia, e o
 alerta sai quando o preço fica X% abaixo do valor médio. Cada voo monitorado é checado uma vez
-por dia (1 busca da SerpApi) e ocupa 4 vagas de produto.
+por dia (até 3 buscas da SerpApi: a lista, a volta mais barata e as lojas) e ocupa
+SLOTS_PER_FLIGHT vagas de produto.
 """
 
 import json
@@ -34,7 +35,10 @@ MAX_PEOPLE = 9
 MAX_DAYS_AHEAD = 330
 TRASH_DAYS = products.TRASH_DAYS
 NO_FLIGHTS = "Nenhum voo com preço para essas datas."
-FULL = "Não cabem as 4 vagas do voo. Pause um produto ou voo, ou adicione outra chave da SerpApi."
+FULL = (
+    f"Não cabem as {SLOTS_PER_FLIGHT} vagas do voo. Pause um produto ou voo, ou adicione outra "
+    "chave da SerpApi."
+)
 
 # Aviso no PC: (voo, opção, preço, valor médio, % abaixo, link do Google Voos).
 Notify = Callable[[str, str, Decimal, Decimal, Decimal, str], None]
@@ -164,7 +168,7 @@ def create(
 
     Raises:
         FlightError: Aeroporto desconhecido, datas ou pessoas que não dá para buscar.
-        LimitReachedError: Não cabem as 4 vagas do voo.
+        LimitReachedError: Não cabem as vagas do voo.
     """
     start = airports.resolve(origin)
     if start is None:
@@ -474,7 +478,7 @@ def _notify_pc(
 def check(
     session: Session, flight: Flight, notify: Notify | None = None, now: datetime | None = None
 ) -> int:
-    """Checa o voo no Google Voos (1 busca), guarda o preço e alerta se ficou barato.
+    """Checa o voo no Google Voos (até 3 buscas), guarda o preço e alerta se ficou barato.
 
     Sem chave ou sem cota, o voo fica com o aviso e tenta de novo na próxima hora; outro
     erro, ou dia sem voo com preço, conta como checado (tenta de novo amanhã).
@@ -608,7 +612,7 @@ def set_status(
     Raises:
         ValueError: Pediu "trashed" ou "ended" (use trash(); encerrar é automático).
         FlightError: Voltar a monitorar um voo cuja ida já passou.
-        LimitReachedError: Voltar a monitorar sem 4 vagas livres.
+        LimitReachedError: Voltar a monitorar sem as vagas do voo livres.
     """
     if status in (FlightStatus.trashed, FlightStatus.ended):
         raise ValueError("use trash(); encerrar é automático")

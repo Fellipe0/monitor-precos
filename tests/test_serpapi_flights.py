@@ -86,6 +86,7 @@ def test_option_describes_airline_flights_times_and_stops() -> None:
         "airline": "TAP Air Portugal", "numbers": "TP 82", "departure": "21:55",
         "arrival": "11:10 (+1)", "route": "GRU → LIS", "duration": "9h15", "stops": 0,
         "summary": "TAP Air Portugal · direto", "price": "7842",
+        "departure_token": "TOKEN-TAP",
     }  # fmt: skip
     layover = serpapi_flights.parse(load()).options[0]
     assert layover["numbers"] == "IB 6824 / IB 3100"
@@ -142,13 +143,13 @@ def api(session: Session, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
     return calls
 
 
-def test_fetch_spends_one_search_of_the_shared_quota(session: Session, api: list[dict]) -> None:
-    """Checar um voo gasta 1 busca, contada na mesma cota dos produtos."""
+def test_fetch_counts_every_search_in_the_shared_quota(session: Session, api: list[dict]) -> None:
+    """Cada busca da checagem (a lista e as das lojas) conta na mesma cota dos produtos."""
     reading = serpapi_flights.fetch(session, flight())
     assert reading.price == Decimal("6990")
-    assert len(api) == 1
     assert api[0]["engine"] == "google_flights"
-    assert serpapi.usage_this_month(session) == 1
+    assert api[1]["departure_token"] == "TOKEN-IB"
+    assert serpapi.usage_this_month(session) == len(api) == 2  # a volta veio sem lojas
 
 
 def test_search_waits_for_the_slower_deep_search() -> None:

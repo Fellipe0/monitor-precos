@@ -216,7 +216,7 @@ def test_flights_go_to_the_phone_with_numbers_options_and_chart(session):
     )  # fmt: skip
     _quote(session, flight, "8800", 1)
     option = {"airline": "TAP", "numbers": "TP 82", "departure": "21:55", "price": "8550"}
-    _quote(session, flight, "8550", 0, [option])
+    _quote(session, flight, "8550", 0, [option | {"departure_token": "TOKEN-TAP"}])
 
     item = mobile_snapshot.build(session)["flights"][0]
 
@@ -237,7 +237,7 @@ def test_flights_go_to_the_phone_with_numbers_options_and_chart(session):
     assert item["alert_price"] == "8100.00"
     assert item["level"] == "low"
     assert item["url"] == "https://www.google.com/travel/flights?tfs=X"
-    assert item["options"] == [{**option, "deviation": "-5.0"}]
+    assert item["options"] == [{**option, "deviation": "-5.0"}]  # sem o token da SerpApi
     assert [h["best"] for h in item["history"]] == ["8800", "8550"]
     assert all(h["avg"] for h in item["history"])
 

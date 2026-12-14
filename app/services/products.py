@@ -28,8 +28,9 @@ log = logging.getLogger(__name__)
 # mais até 6 por cadastro ou botão. Cada chave cadastrada abre mais 23 vagas (23 × 8,7 = ~200
 # das 240 do app; no mês de 5 semanas, 230); sem chave, vale o de uma.
 MONITORING_PER_KEY = 23
-# Voo checado todo dia gasta ~31 buscas no mês: ocupa as vagas de 4 produtos.
-SLOTS_PER_FLIGHT = 4
+# Voo checado todo dia gasta até 3 buscas por checagem (a lista, a volta mais barata e as lojas
+# que vendem o voo): ~93 no mês, as vagas de 11 produtos (11 × 8,7 = ~96).
+SLOTS_PER_FLIGHT = 11
 TRASH_DAYS = 30
 
 
