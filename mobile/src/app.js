@@ -93,7 +93,12 @@ function render() {
       wireAddForm(key);
     }
   } else if (route === "#/settings") {
-    main.innerHTML = views.settingsScreen({ pairedAt: pairing.pairedAt, alerts: alertsOn(), version: VERSION });
+    main.innerHTML = views.settingsScreen({
+      pairedAt: pairing.pairedAt,
+      alerts: alertsOn(),
+      version: VERSION,
+      pcVersion: store.snapshot?.pc_version,
+    });
     $("unpair").onclick = unpair;
   } else {
     main.innerHTML = views.listScreen(snapshot, {

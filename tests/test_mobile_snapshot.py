@@ -350,3 +350,10 @@ def test_flight_goes_to_the_phone_with_todays_stores_and_their_history(session):
     assert best["returning"] == {"numbers": "AD 2525"}
     assert item["chart_stores"] == ["maxmilhas", "Azul"]
     assert [h["s"] for h in item["history"]] == [["23000", None], ["21748", "47772"]]
+
+
+def test_snapshot_says_the_pc_version(session):
+    """O celular recebe a versão do app do PC, para mostrar nos Ajustes."""
+    from app import __version__
+
+    assert mobile_snapshot.build(session)["pc_version"] == __version__
