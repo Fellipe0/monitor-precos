@@ -339,3 +339,21 @@ def update_reference(session: Session, product_id: int) -> Decimal | None:
     session.add(product)
     session.commit()
     return product.reference_price
+
+
+def set_store_enabled(session: Session, store: Store, enabled: bool) -> None:
+    """Libera ou bloqueia a loja e recalcula o valor médio dos produtos que têm oferta nela.
+
+    Loja bloqueada some de todos os produtos, não é consultada e sai do valor médio.
+
+    Args:
+        session: Sessão do banco.
+        store: Loja.
+        enabled: True libera; False bloqueia.
+    """
+    store.enabled = enabled
+    session.add(store)
+    session.commit()
+    ids = session.exec(select(Offer.product_id).where(Offer.store_id == store.id).distinct())
+    for product_id in ids.all():
+        update_reference(session, product_id)

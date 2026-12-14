@@ -33,6 +33,12 @@ SLOTS_PER_FLIGHT = 4
 TRASH_DAYS = 30
 
 
+FULL = (
+    "Você já monitora o máximo de produtos. Pause um para abrir vaga ou adicione outra "
+    "chave da SerpApi."
+)
+
+
 class LimitReachedError(Exception):
     """Já está no máximo de produtos monitorados."""
 

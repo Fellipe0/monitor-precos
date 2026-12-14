@@ -56,8 +56,7 @@ MESSAGES = {
     "restored": "Produto restaurado, com o monitoramento pausado.",
     "threshold": "Limiar de alerta atualizado.",
     "deleted": "Produto apagado para sempre.",
-    "full": "Você já monitora o máximo de produtos. Pause um para abrir vaga ou adicione outra "
-    "chave da SerpApi.",
+    "full": products.FULL,
     "no_store": "A loja deste link está na lista negra: o produto foi salvo, mas o link não é "
     "monitorado.",
     "blocked": "Loja bloqueada: ela sumiu de todos os produtos e não é mais consultada.",
@@ -770,20 +769,6 @@ def discover_now(
     return _redirect(request, f"/products/{product_id}?msg={msg}")
 
 
-def _recompute_with_store(session: Session, store_id: int) -> None:
-    """Recalcula o valor médio dos produtos que têm oferta nesta loja.
-
-    A loja entrou ou saiu da conta.
-
-    Args:
-        session: Sessão do banco.
-        store_id: Id da loja.
-    """
-    ids = session.exec(select(Offer.product_id).where(Offer.store_id == store_id).distinct())
-    for product_id in ids.all():
-        pricing.update_reference(session, product_id)
-
-
 @router.post("/stores/{store_id}/block")
 def block_store(
     request: Request,
@@ -808,10 +793,7 @@ def block_store(
     store = session.get(Store, store_id)
     if store is None:
         raise HTTPException(404, "Loja não encontrada")
-    store.enabled = False
-    session.add(store)
-    session.commit()
-    _recompute_with_store(session, store_id)
+    pricing.set_store_enabled(session, store, False)
     target = back if back.startswith("/products/") else "/stores"
     return _redirect(request, f"{target}?msg=blocked")
 
@@ -834,10 +816,7 @@ def unblock_store(request: Request, store_id: int, session: Session = Depends(ge
     store = session.get(Store, store_id)
     if store is None:
         raise HTTPException(404, "Loja não encontrada")
-    store.enabled = True
-    session.add(store)
-    session.commit()
-    _recompute_with_store(session, store_id)
+    pricing.set_store_enabled(session, store, True)
     return _redirect(request, "/stores?msg=unblocked")
 
 

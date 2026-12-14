@@ -61,3 +61,6 @@ body[data-paired="false"] .content { padding-bottom: var(--s6); }
 
 /* Ajustes */
 .device-facts { margin: 0 0 var(--s3); }
+
+/* Feito no celular, esperando o PC: a tela já mostra, com esta marca. */
+.tag-pending { color: var(--warn); }

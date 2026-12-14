@@ -5,7 +5,7 @@ import * as crypto from "./crypto.js";
 import { status } from "./status.js";
 import { wireChart } from "./chart.js";
 import { Store, Sync, linkOnOpen, parsePairing, sharedLink } from "./sync.js";
-import { label } from "./queue.js";
+import { label, withPending } from "./queue.js";
 import * as views from "./views.js";
 
 const VERSION = globalThis.__APP_VERSION__ || "dev";
@@ -52,7 +52,8 @@ function render() {
   bar.innerHTML = views.statusBar(status(sync ? sync.state() : { snapshot: store.snapshot, online: navigator.onLine }));
   const route = location.hash;
   $("nav").innerHTML = views.nav(route);
-  const snapshot = store.snapshot;
+  // O que a pessoa fez aqui e o PC ainda não recebeu já aparece na tela.
+  const snapshot = withPending(store.snapshot, store.queue);
   if (route.startsWith("#/p/") || route.startsWith("#/v/")) {
     const id = Number(route.slice(4));
     main.innerHTML = route.startsWith("#/p/")
@@ -111,8 +112,39 @@ function render() {
       };
     });
   }
+  wireActions(main);
   const enable = $("enable-alerts");
   if (enable) enable.onclick = enableAlerts;
+}
+
+// ------------------------------------------------------------------ ações
+
+// Botões e formulários com data-act (views.js): a ação fica guardada para o PC e a tela já
+// mostra o resultado. Bloquear loja e Comprei pedem confirmação, como no PC.
+function wireActions(main) {
+  main.querySelectorAll("[data-act]").forEach((el) => {
+    const run = async (extra = {}) => {
+      const { act, target, id, title, confirm: why } = el.dataset;
+      if (why && !confirm(`${el.textContent.trim()}: ${title}?\n\n${why}`)) return;
+      if (!sync) return;
+      const online = pcOn();
+      await sync.act({ target, id: Number(id), do: act, title, ...extra });
+      if (!online) showNotice("Guardado no celular. O PC faz isso assim que estiver ligado, com o Price Monitor aberto.");
+      // Da lixeira não tem página para ficar: volta para a lista.
+      if (act === "trash" && /^#\/[pv]\//.test(location.hash)) {
+        location.hash = location.hash.startsWith("#/v/") ? "#/voos" : "#/";
+      }
+      render();
+    };
+    if (el.tagName === "FORM") {
+      el.onsubmit = (e) => {
+        e.preventDefault();
+        run({ pct: el.elements.pct.value });
+      };
+    } else {
+      el.onclick = () => run();
+    }
+  });
 }
 
 // ------------------------------------------------------------------ pareamento
@@ -334,6 +366,14 @@ function answered(answer, online, refused) {
 // Resposta do PC a um cadastro guardado, que chegou com o app aberto em outra tela ou depois.
 let settled = []; // nomes do que o PC cadastrou desde o último aviso
 function onSettled(item, answer) {
+  if (item.kind === "action") {
+    // Deu certo: a tela já mostrava, e a lista nova do PC confirma. Recusa: avisa.
+    if (!answer.ok && !answer.retry) {
+      settled = [];
+      showNotice(`O PC não fez "${label(item)}": ${answer.error} Remova em Aguardando o PC.`);
+    }
+    return;
+  }
   if (answer.ok) {
     if (!(notice && Date.now() < notice.until && settled.length)) settled = [];
     settled.push(answer.title);

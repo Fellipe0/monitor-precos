@@ -261,6 +261,14 @@ export class Sync {
     return this.#submit({ kind: "flight", ...fields }, options);
   }
 
+  // Ação na tela (pausar, comprado, lixeira, restaurar, alerta, bloquear loja):
+  // { target: "product" | "flight" | "store", id, do, pct?, title }. Fica guardada e a tela já
+  // mostra o resultado; o PC faz quando receber, ligado agora ou depois. A resposta chega por
+  // onSettled (recusa) e a lista nova do PC tira a ação da fila.
+  act(fields) {
+    return this.#submit({ kind: "action", ...fields }, { waitMs: 0 });
+  }
+
   async #submit(fields, { waitMs = ADD_TIMEOUT_MS } = {}) {
     // O prazo começa antes de cifrar: a resposta tem que vir em waitMs desde o toque.
     const { queue: updated, item, duplicate } = queue.enqueue(this.store.queue, queue.newItem(fields, this.now()));
@@ -303,7 +311,7 @@ export class Sync {
   // Manda um cadastro direto para o PC (evento efêmero): chega na hora se ele estiver ligado.
   async #sendDirect(item) {
     this.lastSent.set(item.req, this.now());
-    const { at: _at, note: _note, error: _error, needsTitle: _needsTitle, ...fields } = item;
+    const { at: _at, note: _note, error: _error, needsTitle: _needsTitle, done: _done, ...fields } = item;
     const message = item.kind === "product"
       ? { t: "add", req: item.req, url: item.url, title: item.title || null } // o PC antigo só lê isto
       : { ...fields, t: "add" };
@@ -366,6 +374,8 @@ export class Sync {
     const current = this.store.snapshot;
     if (current && current.generated_at > data.generated_at) return;
     this.store.snapshot = mergeSnapshot(current, data, partial);
+    // As ações que o PC já fez vêm nesta lista: saem da fila.
+    if (this.store.queue.some((i) => i.done)) this.store.queue = queue.dropDone(this.store.queue);
     // A lista é feita pelo PC na hora em que sai: também vale como sinal de vida.
     if (data.generated_at > this.store.lastBeat) this.store.lastBeat = data.generated_at;
     this.onChange();

@@ -112,8 +112,11 @@ Pelo celular dá para adicionar produto e voo: toque em **+ Adicionar** e cole o
 Android, também dá para usar **Compartilhar** na loja e escolher o Price Monitor). O link vai para
 o PC, que lê a página, salva o produto e procura o mesmo item nas outras lojas, como se tivesse
 sido colado no PC. Com o PC desligado, o produto fica guardado no celular em **Aguardando o PC** e
-vai para ele sozinho quando o Price Monitor abrir, mesmo com o app do celular fechado. Fora isso,
-o celular não altera nada no PC. Com o PC desligado ou o app fechado, ele mostra a lista
+vai para ele sozinho quando o Price Monitor abrir, mesmo com o app do celular fechado. Do mesmo
+jeito dá para pausar ou voltar a monitorar, marcar como comprado, mudar o gatilho do alerta,
+mandar para a lixeira e restaurar (produtos e voos) e bloquear ou desbloquear loja: a tela já
+mostra o resultado, marcado como **Aguardando o PC**, e o PC faz quando ligar. Apagar de vez
+só no PC. Com o PC desligado ou o app fechado, ele mostra a lista
 da última sincronização e avisa em cima que os preços não estão sendo atualizados. Os alertas
 de preço baixo chegam no celular como notificação (no iPhone, só com o app na Tela de Início).
 Funciona fora de casa, no 4G: o PC fala com o celular direto (WebRTC) quando dá, e deixa a lista
