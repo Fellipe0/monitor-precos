@@ -1,0 +1,3 @@
+{# Sugestões do campo de origem/destino (datalist), pela cidade, aeroporto ou código. #}
+{% for p in places %}<option value="{{ p.label }}">{{ p.hint }}</option>
+{% endfor %}

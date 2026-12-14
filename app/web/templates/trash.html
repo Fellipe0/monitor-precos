@@ -5,11 +5,11 @@
 <header class="page-head">
   <div>
     <h1>Lixeira</h1>
-    <p>Produtos aqui não são monitorados e são apagados de vez depois de 30 dias.</p>
+    <p>Produtos e voos aqui não são monitorados e são apagados de vez depois de 30 dias.</p>
   </div>
 </header>
 
-{% if cards %}
+{% if cards or flight_cards %}
   <ul class="rows">
   {% for card in cards %}
     {% set p = card.product %}
@@ -33,6 +33,28 @@
         <div class="row-actions">
           <button type="button" class="btn btn-ghost" hx-post="/products/{{ p.id }}/restore">Restaurar</button>
           {{ ui.delete_button(p) }}
+        </div>
+      </article>
+    </li>
+  {% endfor %}
+  {% for fc in flight_cards %}
+    {% set f = fc.flight %}
+    <li>
+      <article class="row-card row-trash is-off">
+        <div class="thumb thumb-plane">{{ ui.icon("plane", 26) }}</div>
+        <div class="row-info">
+          <h3><a class="stretched" href="/voos/{{ f.id }}">{{ fc.title }}</a></h3>
+          <p class="sub">Voo · na lixeira desde {{ f.trashed_at|localtime }}</p>
+        </div>
+        <div class="row-stats">
+          <div class="stat">
+            <span class="stat-label">Apaga em</span>
+            <span class="stat-value">{{ fc.days_left }} {{ "dia" if fc.days_left == 1 else "dias" }}</span>
+          </div>
+        </div>
+        <div class="row-actions">
+          <button type="button" class="btn btn-ghost" hx-post="/voos/{{ f.id }}/restore">Restaurar</button>
+          {{ ui.delete_flight_button(f, fc.title) }}
         </div>
       </article>
     </li>

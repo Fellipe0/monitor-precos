@@ -3,6 +3,8 @@
 {% set path = request.url.path %}
 {# Seção do menu: a página de um produto conta como Produtos, ou Lixeira se ele estiver lá. #}
 {% if path.startswith("/stores") %}{% set section = "stores" %}
+{% elif path == "/trash" or (flight is defined and flight.status.value == "trashed") %}{% set section = "trash" %}
+{% elif path.startswith("/voos") %}{% set section = "flights" %}
 {% elif path.startswith("/devices") %}{% set section = "devices" %}
 {% elif path.startswith("/client") %}{% set section = "client" %}
 {% elif path == "/trash" or (product is defined and product.status.value == "trashed") %}{% set section = "trash" %}
@@ -27,9 +29,13 @@
 
     <nav class="sidenav" aria-label="Principal">
       <a href="/" {% if path == "/" %}aria-current="page"{% elif section == "products" %}aria-current="true"{% endif %}
-         title="Monitorando {{ monitoring_count }} de {{ max_monitoring }} produtos">
+         title="Monitorando {{ monitoring_count }} {{ 'produto' if monitoring_count == 1 else 'produtos' }}">
         <span class="nav-icon">{{ nav_ui.icon("tag") }}</span><span class="nav-label">Produtos</span>
-        <span class="count">{{ monitoring_count }}/{{ max_monitoring }}</span></a>
+        <span class="count">{{ monitoring_count }}</span></a>
+      <a href="/voos" {% if path == "/voos" %}aria-current="page"{% elif section == "flights" %}aria-current="true"{% endif %}
+         title="Monitorando {{ flights_count }} {{ 'voo' if flights_count == 1 else 'voos' }}; cada voo ocupa {{ slots_per_flight }} vagas">
+        <span class="nav-icon">{{ nav_ui.icon("plane") }}</span><span class="nav-label">Voos</span>
+        {% if flights_count %}<span class="count">{{ flights_count }}</span>{% endif %}</a>
       <a href="/stores" {% if path == "/stores" %}aria-current="page"{% elif section == "stores" %}aria-current="true"{% endif %}
          {% if blocked_count %}title="{{ blocked_count }} {{ 'loja bloqueada' if blocked_count == 1 else 'lojas bloqueadas' }}"{% endif %}>
         <span class="nav-icon">{{ nav_ui.icon("store") }}</span><span class="nav-label">Lojas</span>
@@ -64,6 +70,11 @@
                       aria-haspopup="dialog" title="Adicionar uma chave da SerpApi">API desligada {{ nav_ui.icon("edit", 12) }}</button></dd>
         </div>
       {% endif %}
+      <div title="Cada chave da SerpApi abre {{ per_key_products }} vagas">
+        <dt>Vagas</dt>
+        <dd class="num {{ 'warn' if monitoring_full }}">{{ used_slots }} de {{ max_monitoring }}</dd>
+        <dd class="muted small">produto = 1 · voo = {{ slots_per_flight }}</dd>
+      </div>
       <div>
         <dt>Última verificação</dt>
         <dd class="num">{{ last_check|localtime }}</dd>

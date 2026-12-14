@@ -19,7 +19,8 @@ from app.config import LOCAL_HOSTS, settings, setup_logging
 from app.mobile import devices as mobile_devices
 from app.mobile import link as pc_link
 from app.mobile import sync as mobile_sync
-from app.sources import serpapi_shopping
+from app.sources import serpapi
+from app.web import flights as flights_web
 from app.web import link as link_web
 from app.web import mobile as mobile_web
 from app.web.routes import router, templates
@@ -33,7 +34,7 @@ SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 def _sync_serpapi_usage() -> None:
     """Atualiza o contador de buscas da SerpApi com o uso real das contas."""
     with db.new_session() as session:
-        serpapi_shopping.sync_usage(session)
+        serpapi.sync_usage(session)
 
 
 @asynccontextmanager
@@ -84,6 +85,7 @@ app.middleware("http")(link_web.proxy_to_main_pc)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(LOCAL_HOSTS))
 app.mount("/static", StaticFiles(directory=WEB / "static"), name="static")
 app.include_router(router)
+app.include_router(flights_web.router)
 app.include_router(mobile_web.router)
 app.include_router(link_web.router)
 

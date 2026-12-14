@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+{% import "partials/ui.html" as ui with context %}
+{% block title %}{{ card.title }} · Price Monitor{% endblock %}
+{% block content %}
+{% set f = flight %}
+{% set trashed = f.status.value == "trashed" %}
+<a href="{{ '/trash' if trashed else '/voos' }}" class="back">← {{ "Lixeira" if trashed else "Voos" }}</a>
+
+{% if trashed %}
+  <div class="flash flash-warn trash-banner" role="status">
+    <span>Na lixeira: este voo é apagado de vez em {{ days_left }} {{ "dia" if days_left == 1 else "dias" }} e não é checado.</span>
+    <span class="row">
+      <button type="button" class="btn btn-ghost" hx-post="/voos/{{ f.id }}/restore">Restaurar</button>
+      {{ ui.delete_flight_button(f, card.title) }}
+    </span>
+  </div>
+{% endif %}
+
+<section class="panel hero">
+  <div class="thumb thumb-lg thumb-plane">{{ ui.icon("plane", 44) }}</div>
+  <div class="hero-body">
+    <div class="hero-title">
+      <h1>{{ card.title }}</h1>
+      {% if f.status.value in ("monitoring", "paused") %}
+      {% set on = f.status.value == "monitoring" %}
+      <button type="button" class="switch" role="switch" aria-checked="{{ 'true' if on else 'false' }}"
+              aria-label="Monitorar {{ card.title }}" hx-post="/voos/{{ f.id }}/status"
+              hx-vals='{"status": "{{ "paused" if on else "monitoring" }}"}'>
+        <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+        <span class="switch-label">{{ "Monitorando" if on else "Pausado" }}</span>
+      </button>
+      {% endif %}
+    </div>
+    <p class="sub">
+      {% if f.status.value == "ended" %}<span class="tag tag-ended">Encerrado: a data da ida passou</span>
+      {% elif f.status.value == "purchased" %}<span class="tag tag-purchased">Comprado</span>{% endif %}
+      <span>Ida {{ f.outbound_date.strftime("%d/%m/%Y") }}{% if f.return_date %} · volta {{ f.return_date.strftime("%d/%m/%Y") }}{% else %} · só ida{% endif %}</span>
+      <span>{{ card.people }}</span>
+      <span class="muted">{{ f.origin.replace(",", ", ") }} → {{ f.destination.replace(",", ", ") }}</span>
+      {% if f.nonstop %}<span class="tag tag-direct">só direto</span>{% endif %}
+      {% if f.google_flights_url %}<a href="{{ f.google_flights_url }}" target="_blank" rel="noopener noreferrer">abrir no Google Voos ↗</a>{% endif %}
+    </p>
+
+    <dl class="stats">
+      <div class="stat stat-best">
+        <dt class="stat-label">Menor preço</dt>
+        <dd class="stat-value">{{ f.last_price|brl if f.last_price is not none else "Ainda sem preço" }}</dd>
+        <dd class="stat-hint">{% if card.summary %}{{ card.summary }} {{ ui.deviation(card.deviation) }}{% else %}{{ f.last_error or "a 1ª checagem ainda não rodou" }}{% endif %}</dd>
+      </div>
+      <div class="stat">
+        <dt class="stat-label">Valor médio</dt>
+        <dd class="stat-value">{{ f.reference_price|brl }}</dd>
+        <dd class="stat-hint">atualizado em {{ f.reference_updated_at|localtime }}</dd>
+      </div>
+      <div class="stat">
+        <dt class="stat-label">Google: normalmente</dt>
+        <dd class="stat-value">
+          {% if f.typical_price_low is not none %}{{ f.typical_price_low|brl }}–{{ f.typical_price_high|brl }}{% else %}—{% endif %}
+        </dd>
+        <dd class="stat-hint">ponto de partida do valor médio</dd>
+      </div>
+      <div class="stat">
+        <dt class="stat-label">Alerta</dt>
+        <dd class="stat-value">{{ card.alert_price|brl if card.alert_price else "—" }}</dd>
+        <dd class="stat-hint">{{ ui.pct(f.alert_threshold_pct) }} abaixo do valor médio</dd>
+      </div>
+    </dl>
+    {% if f.last_price is not none and f.last_error %}<p class="note warn">Última checagem: {{ f.last_error }}</p>{% endif %}
+    <p class="note">Preço total da viagem para {{ card.people }}{{ ", ida e volta" if f.return_date }}, como o
+      Google Voos mostra. Valor médio é a média dos menores preços de cada dia; a faixa do Google entra
+      como o primeiro dia. Checado 1 vez por dia; ocupa {{ slots_per_flight }} vagas enquanto é monitorado.</p>
+
+    {% if not trashed %}
+    <div class="hero-actions">
+      {% if f.status.value != "ended" %}
+      <button type="button" class="btn btn-primary" hx-post="/voos/{{ f.id }}/check"
+              data-confirm-title="Checar agora?" data-confirm-ok="Checar agora"
+              hx-confirm="Gasta 1 busca da SerpApi (repetir em menos de 1 hora não gasta). Neste mês já foram {{ serpapi_used }} de {{ serpapi_limit }}.">
+        Checar agora</button>
+      {% endif %}
+      {% if f.status.value in ("monitoring", "paused") %}
+        <button type="button" class="btn btn-ghost" hx-post="/voos/{{ f.id }}/status"
+                hx-vals='{"status": "purchased"}'
+                data-confirm-title="Marcar como comprado?" data-confirm-ok="Comprei"
+                hx-confirm="O monitoramento deste voo termina e as vagas ficam livres. O histórico fica.">Comprei</button>
+      {% endif %}
+      <form method="post" action="/voos/{{ f.id }}/threshold" class="threshold">
+        <label for="pct">Alertar com</label>
+        <input id="pct" name="pct" type="number" step="0.5" min="0.5" max="89" value="{{ f.alert_threshold_pct }}">
+        <span>% abaixo</span>
+        <button type="submit" class="btn btn-ghost btn-sm">Salvar</button>
+      </form>
+      <button type="button" class="btn btn-ghost btn-danger-text push-right"
+              hx-post="/voos/{{ f.id }}/trash">{{ ui.trash_icon() }} Lixeira</button>
+    </div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="panel">
+  <div class="offers-head">
+    <h2>Voos de hoje <span class="muted small">do menor para o maior preço{% if quote %}, checado em {{ quote.captured_at|localtime }}{% endif %}</span></h2>
+  </div>
+  {% if options %}
+  <div class="table-wrap">
+  <table class="table-stack">
+    <thead><tr><th>Companhia</th><th>Ida</th><th class="num">Preço</th><th>Diferença</th></tr></thead>
+    <tbody>
+    {% for o in options %}
+      <tr class="{{ 'best-row' if loop.first }}">
+        <td class="cell-head"><span class="airline"><strong>{{ o.airline }}</strong><small>{{ o.numbers }}</small></span></td>
+        <td data-label="Ida"><span class="legs"><span>{{ o.departure }} → {{ o.arrival }}</span>
+          <span class="muted">{{ o.route }} · {{ o.duration }} · {{ "direto" if o.stops == 0 else (o.stops ~ (" parada" if o.stops == 1 else " paradas")) }}</span></span></td>
+        <td class="num price" data-label="Preço">{{ o.price|brl }}</td>
+        <td data-label="Diferença">{{ ui.deviation(o.deviation) or "—" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="note">{% if f.return_date %}O preço é o da viagem inteira; os horários são da ida. A volta você escolhe no
+    Google Voos{% else %}Preço total para todas as pessoas{% endif %}{% if f.google_flights_url %}:
+    <a href="{{ f.google_flights_url }}" target="_blank" rel="noopener noreferrer">abrir no Google Voos ↗</a>{% endif %}.</p>
+  {% else %}
+    {{ ui.empty("Ainda sem preço: o voo é checado logo depois de salvo e depois uma vez por dia.") }}
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>Últimos alertas</h2>
+  {% if alerts %}
+  <div class="table-wrap">
+  <table class="table-stack">
+    <thead><tr><th>Quando</th><th>Opção</th><th class="num">Preço</th><th class="num">Valor médio</th></tr></thead>
+    <tbody>
+    {% for a in alerts %}
+      <tr>
+        <td class="cell-head" data-label="Quando">{{ a.sent_at|localtime }}</td>
+        <td data-label="Opção">{{ a.summary }}</td>
+        <td class="num" data-label="Preço">{{ a.price|brl }}</td>
+        <td class="num" data-label="Valor médio">{{ a.reference_price|brl }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}{{ ui.empty("Nenhum alerta ainda.") }}{% endif %}
+</section>
+
+<section class="panel history">
+  <div class="history-head"><h2>Histórico de preços</h2></div>
+  <dl class="stats stats-3">
+    <div class="stat">
+      <dt class="stat-label">Menor preço já visto</dt>
+      <dd class="stat-value">{{ lowest.price|brl if lowest else "—" }}</dd>
+      <dd class="stat-hint">{{ lowest.day.strftime("%d/%m/%Y") if lowest else " " }}</dd>
+    </div>
+    <div class="stat">
+      <dt class="stat-label">Maior preço já visto</dt>
+      <dd class="stat-value">{{ highest.price|brl if highest else "—" }}</dd>
+      <dd class="stat-hint">{{ highest.day.strftime("%d/%m/%Y") if highest else " " }}</dd>
+    </div>
+    <div class="stat">
+      <dt class="stat-label">Google diz hoje</dt>
+      <dd class="stat-value">{{ level or "—" }}</dd>
+      <dd class="stat-hint">{{ level_hint or " " }}</dd>
+    </div>
+  </dl>
+  {% if charts %}
+    {% set chart_note = "Um ponto por dia, preço total da viagem." %}
+    {% set best_hint = "" %}
+    {% set chart_label = "Gráfico do menor preço de cada dia e do valor médio; use as setas para ver cada dia" %}
+    {% for c in charts %}{% include "partials/chart.html" %}{% endfor %}
+  {% else %}
+    {{ ui.empty("Ainda sem preços.") }}
+  {% endif %}
+</section>
+{% endblock %}

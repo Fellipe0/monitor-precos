@@ -320,7 +320,7 @@ img, svg { max-width: 100%; }
 button:disabled { opacity: 0.55; cursor: wait; }
 .push-right { margin-left: auto; }
 
-input[type="url"], input[type="number"], input[type="text"], select {
+input[type="url"], input[type="number"], input[type="text"], input[type="date"], select {
   max-width: 100%; padding: 0.6rem 0.8rem; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
   background: var(--surface); color: var(--text); font: inherit; font-size: 1rem;
 }
@@ -864,3 +864,79 @@ tr.inactive td { color: var(--muted); }
 .link-actions form { margin: 0; }
 .pairing-code { font-family: ui-monospace, monospace; font-size: var(--fs-sm); word-break: break-all; }
 .device-group { margin: var(--s4) 0 var(--s2); font-size: var(--fs-md, 1rem); }
+
+/* ---------- Voos (app/web/flights.py) ---------- */
+.flight-form { display: flex; flex-direction: column; gap: var(--s3); }
+.seg {
+  display: inline-flex; align-self: flex-start; gap: 2px; padding: 3px;
+  border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface-2);
+}
+.seg label { padding: 0.35rem 0.9rem; border-radius: 999px; font-size: var(--fs-sm); font-weight: 600; color: var(--muted); cursor: pointer; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label:has(input:checked) { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.seg label:has(input:focus-visible) { outline: 2px solid var(--accent); }
+.fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
+.field { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; position: relative; }
+.field > span { font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.field input { width: 100%; box-sizing: border-box; min-height: 44px; }
+.route-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); position: relative; }
+.swap {
+  position: absolute; right: 10px; top: 50%; transform: translateY(-20%); z-index: 1;
+  width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--text); display: grid; place-items: center; cursor: pointer;
+}
+.swap:hover { background: var(--surface-2); }
+.dates { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+.flight-form:has(input[value="oneway"]:checked) .dates { grid-template-columns: 1fr; }
+.flight-form:has(input[value="oneway"]:checked) .field-return { display: none; }
+.pax-picker { position: relative; }
+.pax-picker > summary { list-style: none; }
+.pax-picker > summary::-webkit-details-marker { display: none; }
+.fake-input {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s2);
+  min-height: 44px; padding: 0.6rem 0.8rem; border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm); background: var(--surface); color: var(--text); cursor: pointer;
+}
+.fake-input svg { color: var(--muted); flex: none; }
+.popover {
+  position: absolute; top: calc(100% + 6px); right: 0; left: 0; z-index: 5;
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius);
+  box-shadow: var(--shadow-hover); padding: var(--s3) var(--s4);
+}
+.pax { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--s3); padding: var(--s2) 0; border-bottom: 1px solid var(--border); }
+.pax small { display: block; color: var(--muted); font-size: var(--fs-xs); }
+.stepper { display: inline-flex; align-items: center; gap: var(--s2); }
+.stepper button {
+  width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--accent); font: inherit; font-size: 1.1rem; cursor: pointer;
+}
+.stepper input[type="number"] {
+  width: 2.2rem; padding: 0; border: 0; background: transparent; text-align: center;
+  font-weight: 700; -moz-appearance: textfield; appearance: textfield;
+}
+.stepper input::-webkit-inner-spin-button { -webkit-appearance: none; }
+.popover .btn { width: 100%; margin-top: var(--s2); }
+.form-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
+.form-foot .btn-primary { width: 100%; }
+.cost { color: var(--muted); font-size: var(--fs-sm); }
+.cost strong { color: var(--text); }
+.thumb-plane { display: grid; place-items: center; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.tag-direct { color: var(--down); }
+.tag-ended { color: var(--muted); }
+.legs { display: flex; flex-direction: column; gap: 0.15rem; }
+.legs .muted { font-size: var(--fs-xs); }
+.airline { display: flex; flex-direction: column; }
+.airline small { color: var(--muted); font-size: var(--fs-xs); }
+
+@container content (min-width: 560px) {
+  .route-pair { grid-template-columns: 1fr 1fr; gap: var(--s5); }
+  .swap { left: 50%; right: auto; top: auto; bottom: 5px; transform: translateX(-50%); }
+  .fields { grid-template-columns: 1fr 1fr; }
+  .fields .route-pair { grid-column: 1 / -1; }
+  .form-foot .btn-primary { width: auto; margin-left: auto; }
+  .popover { left: auto; width: 320px; }
+}
+
+@container content (min-width: 760px) {
+  .best-row td { background: color-mix(in srgb, var(--down) 7%, transparent); }
+}

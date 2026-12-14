@@ -1,0 +1,33 @@
+{% import "partials/ui.html" as ui with context %}
+{% set f = card.flight %}
+<article class="row-card {{ '' if f.status.value == 'monitoring' else 'is-off' }}">
+  <div class="thumb thumb-plane">{{ ui.icon("plane", 26) }}</div>
+  <div class="row-info">
+    <h3><a class="stretched" href="/voos/{{ f.id }}">{{ card.title }}</a></h3>
+    <p class="sub">
+      {{ f.outbound_date.strftime("%d/%m/%Y") }}{% if f.return_date %} a {{ f.return_date.strftime("%d/%m/%Y") }}{% endif %}
+      · {{ card.people }}{% if f.nonstop %} · só direto{% endif %}
+      {% if f.status.value == "monitoring" %}· verificado {{ f.last_checked_at|localtime }}{% endif %}
+      {% if f.status.value == "ended" %}<span class="tag tag-ended">Encerrado: a data da ida passou</span>{% endif %}
+      {% if f.status.value == "purchased" %}<span class="tag tag-purchased">Comprado</span>{% endif %}
+      {% if f.status.value == "paused" %}<span class="tag tag-paused">Pausado</span>{% endif %}
+    </p>
+  </div>
+  <div class="row-stats">
+    <div class="stat stat-best">
+      <span class="stat-label">Menor preço</span>
+      <span class="stat-value">{{ f.last_price|brl if f.last_price is not none else "—" }}</span>
+      <span class="stat-hint">{{ card.summary or (f.last_error or "ainda não checado")|truncate(40) }} {{ ui.deviation(card.deviation) }}</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Valor médio</span>
+      <span class="stat-value">{{ f.reference_price|brl }}</span>
+      <span class="stat-hint">{% if card.alert_price %}alerta em {{ card.alert_price|brl }}{% else %}&nbsp;{% endif %}</span>
+    </div>
+  </div>
+  <div class="row-actions">
+    <button type="button" class="icon-btn" title="Mover para a lixeira"
+            aria-label="Mover {{ card.title }} para a lixeira"
+            hx-post="/voos/{{ f.id }}/trash">{{ ui.trash_icon() }}</button>
+  </div>
+</article>

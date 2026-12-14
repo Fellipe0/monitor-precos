@@ -256,7 +256,7 @@ def add_from_link(session: Session, url: str, title: str | None = None) -> Added
         return Added(ok=False, needs_title=True, error="Esta loja não mostra o nome: digite.")
     if data.price_cash is None and not result.price_from_search:
         return Added(ok=False, error=NO_PRICE)
-    if products.monitoring_count(session) >= products.max_monitoring(session):
+    if not products.has_room(session):
         return Added(ok=False, error=FULL)
     data.title = name
     product, _ = create(session, data, result.price_from_search)

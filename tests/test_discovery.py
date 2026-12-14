@@ -729,7 +729,7 @@ def test_link_without_price_in_google_keeps_the_offer_without_price(session, fou
 
 def test_link_search_that_fails_does_not_stop_the_discovery(session, found, monkeypatch):
     """Falha na busca pelo link (cota esgotada) não interrompe a descoberta."""
-    from app.sources.serpapi_shopping import QuotaExceededError
+    from app.sources.serpapi import QuotaExceededError
 
     def quota_over(session, url, title):
         """Simula a cota da SerpApi esgotada.
