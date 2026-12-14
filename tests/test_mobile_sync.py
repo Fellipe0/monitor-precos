@@ -6,7 +6,8 @@ import json
 
 import pytest
 from mobile_relay import FakeRelay, Phone, wait_for
-from sqlmodel import SQLModel
+from sqlalchemy import Engine
+from sqlmodel import Session, SQLModel
 
 from app import db
 from app.config import settings
@@ -438,3 +439,245 @@ def test_add_from_a_phone_that_is_not_paired_is_ignored(session, service, relay,
 
     with pytest.raises(AssertionError):
         wait_for(lambda: called, timeout=1.5)
+
+
+def _fake_add(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str | None]]:
+    """Troca a leitura do link por um cadastro de teste que anota cada chamada.
+
+    Args:
+        monkeypatch: Fixture do pytest para trocar a função.
+
+    Returns:
+        A lista de (link, nome) de cada cadastro feito.
+    """
+    calls: list[tuple[str, str | None]] = []
+    monkeypatch.setattr(sync.discovery, "run_reserved", lambda product_id: None)
+
+    def add_from_link(s: Session, url: str, title: str | None = None) -> adding.Added:
+        """Salva um produto de teste no lugar de ler o link.
+
+        Args:
+            s: Sessão do banco.
+            url: Link enviado.
+            title: Nome digitado, se houver.
+
+        Returns:
+            O resultado com o produto salvo.
+        """
+        calls.append((url, title))
+        product = make_product(s, title=title or f"Produto {len(calls)}")
+        return adding.Added(ok=True, product_id=product.id, title=product.title)
+
+    monkeypatch.setattr(sync.adding, "add_from_link", add_from_link)
+    return calls
+
+
+def _done(phone: Phone) -> dict[str, dict]:
+    """Respostas que o PC deixou na caixa postal "done", por pedido.
+
+    Args:
+        phone: Celular pareado.
+
+    Returns:
+        As respostas, pelo id do pedido.
+    """
+    box = phone.mailbox("done") or {}
+    return {r["req"]: r for r in box.get("results", [])}
+
+
+def test_products_saved_on_the_phone_while_the_pc_was_off_are_added_when_it_turns_on(
+    session: Session, engine: Engine, relay: FakeRelay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Produtos guardados no celular com o PC desligado entram quando o PC liga."""
+    calls = _fake_add(monkeypatch)
+    monkeypatch.setattr(settings, "mobile_relays", [relay.url])
+    monkeypatch.setattr(settings, "mobile_stun_servers", [])
+    first = sync.Sync(beat_seconds=0.3, poll_seconds=0.1)
+    first.start()
+    phone = _pair(first, relay)
+    first.stop()  # PC desligado
+
+    phone.queue([
+        {"req": "q1", "kind": "product", "url": "https://loja.com/a", "title": None},
+        {"req": "q2", "kind": "product", "url": "https://loja.com/b", "title": "Nome digitado"},
+    ])  # fmt: skip
+    again = sync.Sync(beat_seconds=0.3, poll_seconds=0.1)  # PC ligado de novo
+    try:
+        again.start()
+        done = wait_for(lambda: len(_done(phone)) == 2 and _done(phone))
+    finally:
+        again.stop()
+
+    assert calls == [("https://loja.com/a", None), ("https://loja.com/b", "Nome digitado")]
+    assert done["q1"]["ok"] is True and done["q2"]["title"] == "Nome digitado"
+
+
+def test_the_same_request_twice_is_added_only_once(
+    session: Session, service: sync.Sync, relay: FakeRelay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O mesmo pedido pela fila e pelo envio direto é cadastrado uma vez só."""
+    calls = _fake_add(monkeypatch)
+    service.start()
+    phone = _pair(service, relay)
+
+    phone.queue([{"req": "q1", "kind": "product", "url": "https://loja.com/a", "title": None}])
+    phone.signal({"t": "add", "req": "q1", "url": "https://loja.com/a"})
+
+    wait_for(lambda: "q1" in _done(phone))
+    with pytest.raises(AssertionError):
+        wait_for(lambda: len(calls) > 1, timeout=1.5)
+    added = [a for a in phone.answers() if a.get("t") == "added"]
+    assert calls == [("https://loja.com/a", None)]
+    assert added and all(a["req"] == "q1" and a["ok"] for a in added)
+
+
+def test_a_request_already_answered_is_not_redone_after_the_pc_restarts(
+    session: Session, engine: Engine, relay: FakeRelay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pedido já respondido não é refeito quando o PC reinicia e lê a fila de novo."""
+    calls = _fake_add(monkeypatch)
+    monkeypatch.setattr(settings, "mobile_relays", [relay.url])
+    monkeypatch.setattr(settings, "mobile_stun_servers", [])
+    first = sync.Sync(beat_seconds=0.3, poll_seconds=0.1)
+    first.start()
+    phone = _pair(first, relay)
+    phone.queue([{"req": "q1", "kind": "product", "url": "https://loja.com/a", "title": None}])
+    wait_for(lambda: "q1" in _done(phone))
+    first.stop()
+
+    again = sync.Sync(beat_seconds=0.3, poll_seconds=0.1)
+    try:
+        again.start()
+        wait_for(lambda: again.subscribed_to_hellos() >= 1)
+        with pytest.raises(AssertionError):
+            wait_for(lambda: len(calls) > 1, timeout=1.5)
+    finally:
+        again.stop()
+
+
+def test_a_flight_saved_on_the_phone_is_added_and_checked_by_the_pc(
+    session: Session, service: sync.Sync, relay: FakeRelay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Voo guardado no celular é cadastrado pelo PC, que já faz a 1ª checagem."""
+    calls = _fake_add(monkeypatch)
+    checked: list[int] = []
+    monkeypatch.setattr(sync.flights, "check", lambda s, flight: checked.append(flight.id))
+    service.start()
+    phone = _pair(service, relay)
+    flight = {
+        "req": "v1", "kind": "flight", "origin": "São Paulo (GRU, CGH)", "destination": "Lisboa",
+        "outbound": "2027-03-12", "return_date": None, "adults": 1, "children": 0, "infants": 0,
+        "nonstop": False,
+    }  # fmt: skip
+
+    phone.queue([flight])
+
+    answer = wait_for(lambda: _done(phone).get("v1"))
+    assert answer["ok"] is True and answer["title"] == "São Paulo → Lisboa"
+    wait_for(lambda: checked == [answer["id"]])
+    assert calls == []
+
+
+def test_a_flight_sent_directly_by_the_phone_is_added(
+    session: Session, service: sync.Sync, relay: FakeRelay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Voo mandado direto (PC ligado) também é cadastrado."""
+    monkeypatch.setattr(sync.flights, "check", lambda s, flight: None)
+    service.start()
+    phone = _pair(service, relay)
+
+    phone.signal({
+        "t": "add", "req": "v2", "kind": "flight", "origin": "GRU", "destination": "LIS",
+        "outbound": "2027-03-12", "return_date": "2027-03-20", "adults": 2,
+    })  # fmt: skip
+
+    reply = wait_for(lambda: [a for a in phone.answers() if a.get("req") == "v2"])[0]
+    assert reply["ok"] is True and reply["already"] is False
+
+
+def test_queue_signed_by_another_key_is_ignored(
+    session: Session, service: sync.Sync, relay: FakeRelay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fila com a etiqueta do celular mas assinada por outra chave é ignorada."""
+    calls = _fake_add(monkeypatch)
+    service.start()
+    phone = _pair(service, relay)
+
+    phone.queue(
+        [{"req": "x1", "kind": "product", "url": "https://loja.com/a", "title": None}],
+        keys=crypto.Keys(),
+    )
+
+    with pytest.raises(AssertionError):
+        wait_for(lambda: calls, timeout=1.5)
+
+
+def test_unknown_or_broken_queue_items_never_become_products(
+    session: Session, service: sync.Sync, relay: FakeRelay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item de tipo desconhecido, sem id ou fila ilegível nunca vira produto."""
+    calls = _fake_add(monkeypatch)
+    service.start()
+    phone = _pair(service, relay)
+    tags = [["d", crypto.channel_tag(phone.secret, "queue")]]
+    unreadable = crypto.encrypt(b"\1" * 32, {"t": "queue", "items": []})
+
+    phone.publish(crypto.sign_event(phone.keys, devices.KIND_STORED, tags, unreadable))
+    phone.queue([
+        "lixo",
+        {"kind": "product", "url": "https://loja.com/sem-id"},
+        {"req": "h1", "kind": "hotel"},
+        {"req": "p1", "kind": "product"},
+    ])  # fmt: skip
+
+    done = wait_for(lambda: len(_done(phone)) == 2 and _done(phone))
+    assert done["h1"]["retry"] is True and "Atualize" in done["h1"]["error"]
+    assert done["p1"]["retry"] is True  # produto sem link
+    assert calls == []
+
+
+def test_changing_the_subscription_never_leaves_a_gap() -> None:
+    """Trocar a assinatura abre a nova antes de fechar a velha: nada chega no meio e se perde."""
+
+    class Socket:
+        """Conexão de mentira que anota o que foi enviado.
+
+        Attributes:
+            sent: Mensagens enviadas, já lidas do JSON.
+        """
+
+        def __init__(self) -> None:
+            """Começa sem nada enviado."""
+            self.sent: list[list] = []
+
+        async def send(self, raw: str) -> None:
+            """Anota a mensagem.
+
+            Args:
+                raw: Mensagem em JSON.
+            """
+            self.sent.append(json.loads(raw))
+
+    async def change() -> list[list]:
+        """Assina, troca a assinatura duas vezes e devolve o que foi enviado.
+
+        Returns:
+            As mensagens enviadas ao relay.
+        """
+        relays = sync.Relays(["r"], on_event=None)
+        ws = Socket()
+        relays.sockets["r"] = ws
+        relays.filters = [{"kinds": [1]}]
+        await relays._subscribe(ws)
+        await relays.resubscribe()
+        await relays.resubscribe()
+        return ws.sent
+
+    sent = asyncio.run(change())
+
+    kinds = [(m[0], m[1]) for m in sent]
+    first, second, third = kinds[0][1], kinds[1][1], kinds[3][1]
+    assert kinds == [
+        ("REQ", first), ("REQ", second), ("CLOSE", first), ("REQ", third), ("CLOSE", second),
+    ]  # fmt: skip
+    assert len({first, second, third}) == 3

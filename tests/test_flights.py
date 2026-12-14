@@ -494,3 +494,80 @@ def test_people_text() -> None:
     many = Flight(origin="A", origin_name="A", destination="B", destination_name="B",
                   outbound_date=TODAY, adults=2, children=1, infants=2)  # fmt: skip
     assert flights.people(many) == "2 adultos, 1 criança, 2 bebês"
+
+
+def phone(**fields: object) -> dict:
+    """Voo como vem da fila do celular: texto, datas AAAA-MM-DD.
+
+    Args:
+        **fields: Campos que mudam o padrão.
+
+    Returns:
+        Os campos do item da fila.
+    """
+    base = {
+        "kind": "flight", "origin": "São Paulo (GRU, CGH)", "destination": "Lisboa",
+        "outbound": "2027-03-12", "return_date": "2027-03-26", "adults": 2, "children": 0,
+        "infants": 0, "nonstop": True,
+    }  # fmt: skip
+    return {**base, **fields}
+
+
+def test_flight_from_the_phone_is_saved_like_the_form(session: Session) -> None:
+    """Voo cadastrado no celular entra como o do formulário do PC."""
+    answer = flights.add_from_phone(session, phone(), today=TODAY)
+
+    flight = session.get(Flight, answer["id"])
+    assert answer["ok"] is True and answer["already"] is False
+    assert answer["title"] == "São Paulo ⇄ Lisboa"
+    assert (flight.origin, flight.destination, flight.adults, flight.nonstop) == (
+        "GRU,CGH", "LIS", 2, True,
+    )  # fmt: skip
+
+
+def test_same_flight_from_the_phone_twice_is_kept_once(session: Session) -> None:
+    """O mesmo voo mandado duas vezes do celular não vira dois."""
+    first = flights.add_from_phone(session, phone(), today=TODAY)
+
+    again = flights.add_from_phone(session, phone(destination="LIS"), today=TODAY)
+
+    assert again == {**first, "already": True}
+    assert len(session.exec(select(Flight)).all()) == 1
+
+
+def test_one_way_flight_from_the_phone_has_no_return(session: Session) -> None:
+    """Voo só de ida vindo do celular fica sem volta."""
+    answer = flights.add_from_phone(session, phone(return_date=None), today=TODAY)
+
+    assert session.get(Flight, answer["id"]).return_date is None
+    assert answer["title"] == "São Paulo → Lisboa"
+
+
+@pytest.mark.parametrize(
+    ("fields", "error"),
+    [
+        ({"outbound": ""}, "Escolha a data da ida."),
+        ({"return_date": "31/02"}, "Escolha a data da volta."),
+        ({"outbound": "2026-01-01"}, "A data da ida já passou."),
+        ({"destination": "Lugar Nenhum"}, "Não achei o aeroporto de destino"),
+        ({"adults": "dois"}, "Número de pessoas inválido."),
+    ],
+)
+def test_flight_from_the_phone_that_cannot_be_searched_answers_why(
+    session: Session, fields: dict, error: str
+) -> None:
+    """Voo do celular que não dá para buscar volta com o motivo, sem salvar nada."""
+    answer = flights.add_from_phone(session, phone(**fields), today=TODAY)
+
+    assert answer["ok"] is False and answer["error"].startswith(error)
+    assert session.exec(select(Flight)).all() == []
+
+
+def test_flight_from_the_phone_without_room_answers_the_list_is_full(session: Session) -> None:
+    """Sem as 4 vagas, o voo do celular volta com o aviso da lista cheia."""
+    for _ in range(products.max_monitoring(session) - 3):
+        make_product(session)
+
+    answer = flights.add_from_phone(session, phone(), today=TODAY)
+
+    assert answer["ok"] is False and "vagas" in answer["error"]

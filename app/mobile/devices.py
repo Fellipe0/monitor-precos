@@ -21,7 +21,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from sqlmodel import Session, col, delete, select
 
 from app.config import settings
-from app.mobile import crypto
+from app.mobile import crypto, requests
 from app.models import MobileDevice, MobileIdentity, utcnow
 
 log = logging.getLogger(__name__)
@@ -316,6 +316,7 @@ def remove(session: Session, device_id: int) -> MobileDevice | None:
     """
     device = session.get(MobileDevice, device_id)
     if device is not None:
+        requests.forget_device(session, device_id)
         session.delete(device)
         session.commit()
     return device

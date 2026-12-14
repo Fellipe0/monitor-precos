@@ -34,6 +34,7 @@ MAX_PEOPLE = 9
 MAX_DAYS_AHEAD = 330
 TRASH_DAYS = products.TRASH_DAYS
 NO_FLIGHTS = "Nenhum voo com preço para essas datas."
+FULL = "Não cabem as 4 vagas do voo. Pause um produto ou voo, ou adicione outra chave da SerpApi."
 
 # Aviso no PC: (voo, opção, preço, valor médio, % abaixo, link do Google Voos).
 Notify = Callable[[str, str, Decimal, Decimal, Decimal, str], None]
@@ -186,6 +187,129 @@ def create(
     session.commit()
     log.info("Voo adicionado: %s em %s", title(flight), outbound)
     return flight
+
+
+def _phone_date(text: object, what: str) -> date:
+    """Lê a data que veio do celular (AAAA-MM-DD).
+
+    Args:
+        text: Data enviada.
+        what: "ida" ou "volta", para a mensagem.
+
+    Returns:
+        A data.
+
+    Raises:
+        FlightError: Data vazia ou inválida.
+    """
+    try:
+        return date.fromisoformat(str(text or "").strip())
+    except ValueError as exc:
+        raise FlightError(f"Escolha a data da {what}.") from exc
+
+
+def _same(session: Session, flight: Flight) -> Flight | None:
+    """Voo já cadastrado (fora da lixeira) com a mesma rota, datas, pessoas e "só direto".
+
+    Args:
+        session: Sessão do banco.
+        flight: Voo recém-montado, ainda não salvo.
+
+    Returns:
+        O voo igual, ou None.
+    """
+    return session.exec(
+        select(Flight).where(
+            Flight.origin == flight.origin, Flight.destination == flight.destination,
+            Flight.outbound_date == flight.outbound_date, Flight.return_date == flight.return_date,
+            Flight.adults == flight.adults, Flight.children == flight.children,
+            Flight.infants == flight.infants, Flight.nonstop == flight.nonstop,
+            col(Flight.status) != FlightStatus.trashed,
+        )
+    ).first()  # fmt: skip
+
+
+def add_from_phone(session: Session, item: dict, today: date | None = None) -> dict:
+    """Cadastra o voo que veio da fila do celular, ou diz por que não deu.
+
+    Faz o que o formulário do PC faz. O mesmo voo mandado de novo não vira outro: a
+    resposta diz "already".
+
+    Args:
+        session: Sessão do banco.
+        item: Campos do celular: origin, destination, outbound, return_date (vazio = só
+            ida), adults, children, infants, nonstop.
+        today: Hoje; padrão: hoje (UTC).
+
+    Returns:
+        A resposta para o celular: ok, id, title, error, already.
+    """
+    try:
+        outbound = _phone_date(item.get("outbound"), "ida")
+        back = item.get("return_date")
+        return_date = _phone_date(back, "volta") if back else None
+        try:
+            people = [
+                int(item.get(k, d)) for k, d in (("adults", 1), ("children", 0), ("infants", 0))
+            ]
+        except (TypeError, ValueError) as exc:
+            raise FlightError("Número de pessoas inválido.") from exc
+        fields = {
+            "origin": str(item.get("origin") or ""),
+            "destination": str(item.get("destination") or ""),
+            "outbound": outbound, "return_date": return_date, "adults": people[0],
+            "children": people[1], "infants": people[2], "nonstop": bool(item.get("nonstop")),
+        }  # fmt: skip
+        found = _same(session, _draft(**fields))
+        if found is not None:
+            return {
+                "ok": True,
+                "id": found.id,
+                "title": title(found),
+                "error": None,
+                "already": True,
+            }
+        flight = create(session, **fields, today=today)
+    except FlightError as exc:
+        return {"ok": False, "id": None, "title": None, "error": str(exc), "already": False}
+    except LimitReachedError:
+        return {"ok": False, "id": None, "title": None, "error": FULL, "already": False}
+    log.info("Voo adicionado pelo celular: %s", title(flight))
+    return {"ok": True, "id": flight.id, "title": title(flight), "error": None, "already": False}
+
+
+def _draft(
+    origin: str,
+    destination: str,
+    outbound: date,
+    return_date: date | None,
+    adults: int,
+    children: int,
+    infants: int,
+    nonstop: bool,
+) -> Flight:
+    """Voo montado sem salvar, para comparar com os já cadastrados.
+
+    Args:
+        origin: Campo de origem.
+        destination: Campo de destino.
+        outbound: Dia da ida.
+        return_date: Dia da volta, ou None.
+        adults: Adultos.
+        children: Crianças.
+        infants: Bebês no colo.
+        nonstop: Só voo direto.
+
+    Returns:
+        O voo com os códigos dos aeroportos (vazios se a cidade não existe).
+    """
+    start, end = airports.resolve(origin), airports.resolve(destination)
+    return Flight(
+        origin=",".join(start.codes) if start else "", origin_name="",
+        destination=",".join(end.codes) if end else "", destination_name="",
+        outbound_date=outbound, return_date=return_date, adults=adults, children=children,
+        infants=infants, nonstop=nonstop,
+    )  # fmt: skip
 
 
 def daily_history(session: Session, flight: Flight) -> list[Day]:

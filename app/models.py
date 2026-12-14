@@ -409,6 +409,31 @@ class MobileDevice(SQLModel, table=True):
     last_seen_at: datetime | None = None
 
 
+class MobileRequest(SQLModel, table=True):
+    """Pedido que veio do celular (cadastro de produto ou voo) e a resposta que o PC deu.
+
+    O celular guarda o que foi cadastrado com o PC desligado e manda de novo até receber a
+    resposta, pela fila nos relays e pelo envio direto. Com a resposta guardada aqui, o mesmo
+    pedido chegando de novo (outro relay, o PC reiniciado) não é cadastrado duas vezes.
+
+    Attributes:
+        id: Chave primária.
+        device_id: Aparelho que pediu.
+        req: Id do pedido, criado no celular.
+        answer: JSON da resposta enviada ao celular.
+        created_at: Quando o PC respondeu.
+    """
+
+    __tablename__ = "mobile_requests"
+    __table_args__ = (UniqueConstraint("device_id", "req"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    device_id: int = Field(index=True)
+    req: str
+    answer: str
+    created_at: datetime = Field(default_factory=utcnow)
+
+
 class FlightStatus(StrEnum):
     """Situação do voo na lista.
 

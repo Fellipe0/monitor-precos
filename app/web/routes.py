@@ -78,8 +78,7 @@ MESSAGES = {
     "flight_restored": "Voo restaurado, com o monitoramento pausado.",
     "flight_deleted": "Voo apagado para sempre.",
     "flight_threshold": "Limiar de alerta do voo atualizado.",
-    "flight_full": "Não cabem as 4 vagas do voo. Pause um produto ou voo, ou adicione outra chave "
-    "da SerpApi.",
+    "flight_full": flights.FULL,
     "flight_past": "A data da ida deste voo já passou: ele não volta a ser monitorado.",
 }
 STATUS_LABELS = {

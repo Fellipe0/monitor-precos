@@ -223,6 +223,17 @@ class Phone:
         tags = [["d", crypto.channel_tag(self.secret, "hello")]]
         self.publish(crypto.sign_event(self.keys, devices.KIND_STORED, tags, content))
 
+    def queue(self, items: list[dict], keys: "crypto.Keys | None" = None) -> None:
+        """Publica a fila do celular: o que foi cadastrado esperando o PC.
+
+        Args:
+            items: Itens da fila, cada um com "req" e "kind".
+            keys: Chaves que assinam; por padrão, as do celular.
+        """
+        content = crypto.encrypt(self.secret, {"t": "queue", "items": items})
+        tags = [["d", crypto.channel_tag(self.secret, "queue")]]
+        self.publish(crypto.sign_event(keys or self.keys, devices.KIND_STORED, tags, content))
+
     def signal(self, payload: dict) -> None:
         """Manda uma mensagem efêmera, cifrada, para o PC.
 
@@ -237,7 +248,7 @@ class Phone:
         """Último evento guardado para este celular, já aberto.
 
         Args:
-            purpose: Caixa a ler ("snapshot" ou "beat").
+            purpose: Caixa a ler ("snapshot", "beat" ou "done").
 
         Returns:
             O conteúdo decifrado, ou None se o PC ainda não publicou.

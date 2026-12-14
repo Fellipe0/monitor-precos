@@ -5,6 +5,7 @@ import * as crypto from "./crypto.js";
 import { status } from "./status.js";
 import { wireChart } from "./chart.js";
 import { Store, Sync, linkOnOpen, parsePairing, sharedLink } from "./sync.js";
+import { label } from "./queue.js";
 import * as views from "./views.js";
 
 const VERSION = globalThis.__APP_VERSION__ || "dev";
@@ -16,7 +17,7 @@ const store = new Store();
 let sync = null;
 let scanning = null;
 let period = "all"; // período do gráfico, como o padrão do PC
-let adding = {}; // tela Adicionar produto: link, nome, esperando o PC, erro
+let adding = {}; // tela Adicionar produto: link, nome, esperando o PC, erro, item corrigido
 let linkWaiting = false; // iPhone no Safari leu o QR code: instalar antes de conectar
 let notice = null; // recado no topo da lista ("Pronto: … entrou na lista")
 
@@ -26,6 +27,10 @@ const standalone = () =>
 const deviceName = () =>
   ios ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android" : "Navegador";
 const pushSupported = () => "PushManager" in window && "Notification" in window && !!navigator.serviceWorker;
+const pcOn = () => !!sync && status(sync.state()).tone === "ok";
+const showNotice = (text) => {
+  notice = { text, until: Date.now() + 60_000 };
+};
 const alertsOn = () => pushSupported() && Notification.permission === "granted" && !!store.pairing?.push;
 
 // ------------------------------------------------------------------ telas
@@ -34,7 +39,9 @@ function render() {
   const pairing = store.pairing;
   const main = $("main");
   const bar = $("status-bar");
+  document.body.dataset.paired = pairing ? "true" : "false";
   if (!pairing) {
+    $("nav").innerHTML = "";
     bar.innerHTML = "";
     main.innerHTML = views.pairingScreen({ ios, standalone: standalone(), error: render.error, linkWaiting });
     $("scan").onclick = scanQr;
@@ -44,6 +51,7 @@ function render() {
   document.body.dataset.link = sync?.direct ? "direct" : "relay";
   bar.innerHTML = views.statusBar(status(sync ? sync.state() : { snapshot: store.snapshot, online: navigator.onLine }));
   const route = location.hash;
+  $("nav").innerHTML = views.nav(route);
   const snapshot = store.snapshot;
   if (route.startsWith("#/p/")) {
     const id = Number(route.slice(4));
@@ -55,22 +63,16 @@ function render() {
       };
     });
     main.querySelectorAll("[data-chart]").forEach(wireChart);
-  } else if (route === "#/add") {
+  } else if (route.startsWith("#/add")) {
+    adding.kind = route === "#/add/voo" ? "flight" : "product";
     // Novidade do PC (lista, sinal de vida) redesenha a tela: o formulário que já está aberto
-    // fica como está, para não apagar o link que a pessoa está digitando.
-    const form = $("add-form");
-    const key = JSON.stringify([adding.needsTitle, adding.busy, adding.error]);
+    // fica como está, para não apagar o que a pessoa está digitando.
+    const form = $("add-form") || $("flight-form");
+    const key = JSON.stringify([adding.kind, adding.needsTitle, adding.busy, adding.error]);
     if (!form || form.dataset.key !== key) {
-      if (form && !adding.busy) {
-        adding.url = $("add-url").value;
-        adding.title = $("add-title")?.value ?? adding.title;
-      }
+      if (form && !adding.busy) keepTyped();
       main.innerHTML = views.addScreen(adding);
-      $("add-form").dataset.key = key;
-      $("add-form").onsubmit = (e) => {
-        e.preventDefault();
-        addProduct($("add-url").value, $("add-title")?.value);
-      };
+      wireAddForm(key);
     }
   } else if (route === "#/settings") {
     main.innerHTML = views.settingsScreen({ pairedAt: pairing.pairedAt, alerts: alertsOn(), version: VERSION });
@@ -79,6 +81,24 @@ function render() {
     main.innerHTML = views.listScreen(snapshot, {
       alertsBanner: pushSupported() && !alertsOn() && Notification.permission !== "denied",
       notice: notice && Date.now() < notice.until ? notice.text : null,
+      queue: store.queue,
+    });
+    main.querySelectorAll("[data-remove]").forEach((b) => {
+      b.onclick = () => sync?.removeQueued(b.dataset.remove);
+    });
+    main.querySelectorAll("[data-edit]").forEach((b) => {
+      b.onclick = () => {
+        const item = store.queue.find((i) => i.req === b.dataset.edit);
+        if (!item) return;
+        if (item.kind === "flight") {
+          const { req: _r, at: _a, kind: _k, error, ...flight } = item;
+          adding = { kind: "flight", flight, error, editing: item.req };
+          location.hash = "#/add/voo";
+        } else {
+          adding = { url: item.url, title: item.title || "", needsTitle: item.needsTitle, error: item.error, editing: item.req };
+          location.hash = "#/add";
+        }
+      };
     });
   }
   const enable = $("enable-alerts");
@@ -183,26 +203,143 @@ async function enableAlerts() {
   render();
 }
 
+// O que já está digitado no formulário aberto, para não se perder quando a tela redesenha.
+function keepTyped() {
+  if ($("add-form")) {
+    adding.url = $("add-url").value;
+    adding.title = $("add-title")?.value ?? adding.title;
+  } else if ($("flight-form")) {
+    adding.flight = readFlight();
+  }
+}
+
+function readFlight() {
+  const form = $("flight-form");
+  const value = (name) => form.elements[name].value.trim();
+  const oneway = form.elements.trip.value === "oneway";
+  return {
+    origin: value("origin"),
+    destination: value("destination"),
+    outbound: value("outbound"),
+    return_date: oneway ? null : value("return_date") || null,
+    adults: Number(value("adults")),
+    children: Number(value("children")),
+    infants: Number(value("infants")),
+    nonstop: form.elements.nonstop.checked,
+  };
+}
+
+function wireAddForm(key) {
+  const product = $("add-form");
+  if (product) {
+    product.dataset.key = key;
+    product.onsubmit = (e) => {
+      e.preventDefault();
+      addProduct($("add-url").value, $("add-title")?.value);
+    };
+    return;
+  }
+  const form = $("flight-form");
+  form.dataset.key = key;
+  // Trocar origem e destino, e as pessoas (+ e −, até 9, o texto do campo e o "Pronto").
+  $("swap-route").onclick = () => {
+    [form.elements.origin.value, form.elements.destination.value] = [form.elements.destination.value, form.elements.origin.value];
+  };
+  $("pax").onclick = (e) => {
+    const button = e.target.closest("[data-step]");
+    if (!button) return;
+    const input = form.elements[button.dataset.for];
+    const total = ["adults", "children", "infants"].reduce((sum, n) => sum + Number(form.elements[n].value), 0);
+    const step = Number(button.dataset.step);
+    const next = Number(input.value) + step;
+    if (next < Number(input.min) || (step > 0 && total >= 9)) return;
+    input.value = next;
+    $("pax-text").textContent = views.paxText(readFlight());
+  };
+  $("pax-done").onclick = () => { $("pax").open = false; };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const flight = readFlight();
+    if (form.elements.trip.value === "round" && !flight.return_date) {
+      adding = { ...adding, flight, error: "Escolha a data da volta, ou marque Só ida." };
+      render();
+      return;
+    }
+    addFlight(flight);
+  };
+}
+
 async function addProduct(url, title) {
   if (!sync) return;
-  adding = { url, title, needsTitle: adding.needsTitle, busy: true };
+  const online = pcOn();
+  if (adding.editing) await sync.removeQueued(adding.editing);
+  adding = { kind: "product", url, title, needsTitle: adding.needsTitle, busy: online };
   render();
-  const answer = await sync.addProduct(url.trim(), title?.trim());
-  if (answer.ok) {
+  // PC ligado: espera a resposta dele na tela, como antes. Desligado: guarda e volta para a lista.
+  const answer = await sync.addProduct(url.trim(), title?.trim(), online ? {} : { waitMs: 0 });
+  answered(answer, online, () => ({ kind: "product", url, title, needsTitle: !!answer.needs_title || adding.needsTitle }));
+}
+
+async function addFlight(flight) {
+  if (!sync) return;
+  const online = pcOn();
+  if (adding.editing) await sync.removeQueued(adding.editing);
+  adding = { kind: "flight", flight, busy: online };
+  render();
+  const answer = await sync.addFlight(flight, online ? {} : { waitMs: 0 });
+  answered(answer, online, () => ({ kind: "flight", flight }));
+}
+
+// A resposta do "Adicionar": guardado, já estava, entrou, ou recusado (fica no formulário).
+function answered(answer, online, refused) {
+  const what = adding.kind === "flight" ? "O voo" : "O produto";
+  if (answer.duplicate) {
     adding = {};
-    const text = answer.already
-      ? `"${answer.title}" já estava na lista.`
-      : `Pronto: "${answer.title}" entrou na lista. O PC já está buscando o mesmo produto nas outras lojas.`;
-    notice = { text, until: Date.now() + 60_000 }; // a lista redesenha quando chega a versão nova
+    showNotice("Isso já está guardado, esperando o PC.");
+    location.hash = "#/";
+  } else if (answer.queued || answer.retry) {
+    adding = {};
+    showNotice(
+      online
+        ? `O PC não respondeu a tempo. ${what} ficou guardado aqui e vai para ele assim que responder.`
+        : "Guardado no celular. Vai para o PC assim que ele estiver ligado, com o Price Monitor aberto.",
+    );
+    location.hash = "#/";
+  } else if (answer.ok) {
+    adding = {};
+    showNotice(
+      answer.already
+        ? `"${answer.title}" já estava na lista.`
+        : `Pronto: "${answer.title}" entrou na lista.${what === "O produto" ? " O PC já está buscando o mesmo produto nas outras lojas." : ""}`,
+    ); // a lista redesenha quando chega a versão nova
     location.hash = "#/";
   } else {
-    adding = { url, title, needsTitle: !!answer.needs_title || adding.needsTitle, error: answer.error };
+    // A recusa também fica em "Aguardando o PC"; corrigindo aqui, o pedido antigo sai.
+    const failed = store.queue.find((i) => i.req === answer.req);
+    adding = { ...refused(), error: answer.error, editing: failed?.req };
   }
   render();
 }
 
+// Resposta do PC a um cadastro guardado, que chegou com o app aberto em outra tela ou depois.
+let settled = []; // nomes do que o PC cadastrou desde o último aviso
+function onSettled(item, answer) {
+  if (answer.ok) {
+    if (!(notice && Date.now() < notice.until && settled.length)) settled = [];
+    settled.push(answer.title);
+    const names = settled.map((t) => `"${t}"`);
+    const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} e ${names.at(-1)}` : names[0];
+    showNotice(`Pronto: ${list} ${names.length > 1 ? "entraram" : "entrou"} na lista.`);
+  } else if (!answer.retry) {
+    settled = [];
+    showNotice(`"${label(item)}" não entrou na lista: ${answer.error} Corrija em Aguardando o PC.`);
+  }
+}
+
 function unpair() {
-  if (!confirm("Desconectar este celular do PC? A lista salva aqui é apagada.")) return;
+  const waiting = store.queue.length;
+  const lost = waiting ? ` ${waiting === 1 ? "O cadastro que ainda espera o PC também se perde." : `Os ${waiting} cadastros que ainda esperam o PC também se perdem.`}` : "";
+  if (!confirm(`Desconectar este celular do PC? A lista salva aqui é apagada.${lost}`)) return;
   sync?.stop();
   sync = null;
   store.forget();
@@ -214,7 +351,7 @@ function unpair() {
 
 async function startSync() {
   sync?.stop();
-  sync = new Sync({ pairing: store.pairing, store, onChange: render });
+  sync = new Sync({ pairing: store.pairing, store, onChange: render, onSettled });
   await sync.start();
   render();
   sync.connectDirect().then(render);
