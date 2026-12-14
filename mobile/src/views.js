@@ -307,14 +307,15 @@ export function productScreen(product, now = Date.now() / 1000, period = "all", 
     </section>`;
 }
 
-export function settingsScreen({ pairedAt, alerts, version }) {
+export function settingsScreen({ pairedAt, alerts, version, pcVersion }) {
   return `
     <header class="page-head"><div><h1>Ajustes</h1><p>Este celular e o PC a que ele está ligado.</p></div></header>
     <section class="panel settings">
       <dl class="device-facts">
         <div><dt>Conectado ao PC</dt><dd>${pairedAt ? `desde ${when(pairedAt)}` : "sim"}</dd></div>
         <div><dt>Alertas de preço baixo</dt><dd>${alerts ? "ligados" : "desligados"}</dd></div>
-        <div><dt>Versão</dt><dd>${esc(version)}</dd></div>
+        <div><dt>Versão deste app</dt><dd>${esc(version)}</dd></div>
+        <div><dt>Versão do PC</dt><dd>${pcVersion ? esc(pcVersion) : "antiga (antes da 0.4.7)"}</dd></div>
       </dl>
       ${alerts ? "" : `<button id="enable-alerts" class="btn btn-primary">Ativar alertas</button>`}
     </section>

@@ -772,3 +772,12 @@ def test_offer_priced_by_its_link_in_google_says_so(client, session):
     make_offer(session, product, slug="magalu", status=MatchStatus.confirmed,
                price_source="google")  # fmt: skip
     assert "via busca do Google" in client.get(f"/products/{product.id}").text
+
+
+def test_menu_shows_the_installed_version(client) -> None:
+    """O menu do PC mostra a versão instalada do app."""
+    from app import __version__
+
+    page = client.get("/").text
+    assert "<dt>Versão</dt>" in page
+    assert f">{__version__}<" in page

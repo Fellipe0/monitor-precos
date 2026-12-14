@@ -480,6 +480,13 @@ describe("pareamento", () => {
     expect(pairingScreen({ ios: true, standalone: false })).not.toContain("continua valendo");
   });
 
+  it("mostra a versão do app do celular e a do PC", () => {
+    const screen = settingsScreen({ pairedAt: null, alerts: true, version: "0.4.6", pcVersion: "0.4.6" });
+    expect(screen).toMatch(/Versão deste app.*0\.4\.6/s);
+    expect(screen).toMatch(/Versão do PC.*0\.4\.6/s);
+    expect(settingsScreen({ pairedAt: null, alerts: true, version: "0.4.6" })).toMatch(/Versão do PC.*antiga/s);
+  });
+
   it("configurações mandam remover o celular em Aparelhos", () => {
     const screen = settingsScreen({ pairedAt: null, alerts: false, version: "1" });
     expect(screen).toContain("<b>Aparelhos</b>");

@@ -12,7 +12,7 @@ from decimal import Decimal
 
 from sqlmodel import Session, col, select
 
-from app import scheduler
+from app import __version__, scheduler
 from app.models import (
     VALID_MATCH,
     Flight,
@@ -305,6 +305,7 @@ def build(session: Session) -> dict:
     cards = context["active"] + context["inactive"]
     return {
         "v": 1,
+        "pc_version": __version__,
         "generated_at": time.time(),
         "last_check_at": _epoch(scheduler.last_check()),
         "products": [
