@@ -608,6 +608,15 @@ input:hover, select:hover { border-color: var(--muted); }
 .dot { stroke: var(--surface); stroke-width: 2; }
 .dot-best { fill: var(--series-1); }
 .dot-avg { fill: var(--series-2); }
+/* Lojas do voo no gráfico: uma cor por loja, linha mais fina que a do menor preço e da média. */
+.key-s1 { background: #16a34a; } .line-s1 { stroke: #16a34a; stroke-width: 1.5; } .dot-s1 { fill: #16a34a; }
+.key-s2 { background: #9333ea; } .line-s2 { stroke: #9333ea; stroke-width: 1.5; } .dot-s2 { fill: #9333ea; }
+.key-s3 { background: #0891b2; } .line-s3 { stroke: #0891b2; stroke-width: 1.5; } .dot-s3 { fill: #0891b2; }
+.key-s4 { background: #ca8a04; } .line-s4 { stroke: #ca8a04; stroke-width: 1.5; } .dot-s4 { fill: #ca8a04; }
+.key-s5 { background: #db2777; } .line-s5 { stroke: #db2777; stroke-width: 1.5; } .dot-s5 { fill: #db2777; }
+.key-s6 { background: #4f46e5; } .line-s6 { stroke: #4f46e5; stroke-width: 1.5; } .dot-s6 { fill: #4f46e5; }
+.key-s7 { background: #65a30d; } .line-s7 { stroke: #65a30d; stroke-width: 1.5; } .dot-s7 { fill: #65a30d; }
+.key-s8 { background: #78716c; } .line-s8 { stroke: #78716c; stroke-width: 1.5; } .dot-s8 { fill: #78716c; }
 .crosshair { stroke: var(--muted); stroke-width: 1; }
 .hit { fill: transparent; }
 .chart-tip {

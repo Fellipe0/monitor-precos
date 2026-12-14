@@ -453,7 +453,10 @@ Aba própria (`app/web/flights.py`, `app/services/flights.py`), com a mesma idei
   O preço do dia passa a ser o da loja mais barata, e o resumo ganha o nome dela ("Azul ·
   direto · maxmilhas"). Se essas buscas falharem, fica o preço da lista. A página do voo mostra
   "Lojas de hoje" (o voo, a volta usada e cada loja com a diferença para o valor médio) no
-  lugar de "Voos de hoje", sem gastar busca; checagem sem lojas continua com "Voos de hoje". Os tokens não vão para o celular
+  lugar de "Voos de hoje", sem gastar busca; checagem sem lojas continua com "Voos de hoje".
+  O histórico de cada loja sai dessas checagens guardadas (`flights.store_history`, o menor
+  preço do dia de cada loja) e entra no gráfico do voo como uma linha por loja (até 8, cores
+  `.key-s1` a `.key-s8`), junto do menor preço do dia e do valor médio. Os tokens não vão para o celular
   (`serpapi_flights.public`).
 - Aeroportos: lista embutida em `app/data/airports.csv` (OurAirports, regerada por
   `scripts/refresh_airports.py`), buscada por cidade, nome ou código, sem rede. Cidade com mais

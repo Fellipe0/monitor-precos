@@ -65,17 +65,23 @@ def _nice_step(span: float) -> Decimal:
 
 
 def chart(
-    days: list[pricing.Day], best: Offer | None, best_name: str | None, size: str = "wide"
+    days: list[pricing.Day],
+    best: Offer | None,
+    best_name: str | None,
+    size: str = "wide",
+    extra: list[dict] | None = None,
 ) -> dict | None:
     """Monta o gráfico SVG: o valor médio e a loja mais barata hoje no mesmo eixo.
 
-    A linha da loja mostra o preço que valia nela em cada dia.
+    A linha da loja mostra o preço que valia nela em cada dia. Linhas a mais (as lojas de um
+    voo) entram no mesmo eixo e no detalhe de cada dia, sem rótulo no fim da linha.
 
     Args:
         days: Dias do histórico.
         best: Oferta mais barata hoje.
         best_name: Nome da loja dessa oferta.
         size: "wide" (PC) ou "narrow" (celular).
+        extra: Linhas a mais: {"key", "name", "values"}, um valor (ou None) por dia.
 
     Returns:
         Medidas, linhas, grade, rótulos e pontos do gráfico; None sem dias para desenhar.
@@ -86,7 +92,7 @@ def chart(
         {"key": "best", "name": best_name or "Loja mais barata",
          "values": [d.prices.get(best.id) if best else None for d in days]},
         {"key": "avg", "name": "Valor médio", "values": [d.reference for d in days]},
-    ]  # fmt: skip
+    ] + [dict(s) for s in extra or []]  # fmt: skip
     values = [v for s in series for v in s["values"] if v is not None]
     low, high = min(values), max(values)
     if low == high:
@@ -118,8 +124,10 @@ def chart(
                 continue
             parts.append(f"{'L' if pen_down else 'M'}{x:.1f},{y(value)}")
             pen_down, end = True, {"x": round(x, 1), "y": y(value), "label": _short_brl(value)}
+        if end is not None and s["key"] not in ("best", "avg"):
+            end["label"] = None
         s["path"], s["end"] = " ".join(parts), end
-    ends = [s["end"] for s in series if s["end"]]
+    ends = [s["end"] for s in series if s["end"] and s["end"]["label"]]
     if len(ends) == 2 and abs(ends[0]["y"] - ends[1]["y"]) < 14:  # rótulos não se encostam
         upper, lower = sorted(ends, key=lambda e: e["y"])
         upper["label_y"], lower["label_y"] = upper["y"] - 7, lower["y"] + 7

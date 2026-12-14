@@ -20,6 +20,8 @@ log = logging.getLogger(__name__)
 router = APIRouter()
 
 FULL = MESSAGES["flight_full"]
+# Lojas com linha no gráfico do voo (uma cor para cada, em app.css: .key-s1 a .key-s8).
+STORE_LINES = 8
 LEVELS = {"low": "Preço baixo", "typical": "Preço normal", "high": "Preço alto"}
 LEVEL_HINTS = {
     "low": "abaixo do normal para estas datas",
@@ -229,7 +231,13 @@ def flight_page(
     points = [SimpleNamespace(day=d.day, prices={0: d.price}, reference=d.reference) for d in days]
     best = SimpleNamespace(id=0)
     label = "Menor preço do dia"
-    charts = [history.chart(points, best, label, size) for size in ("wide", "narrow")]
+    extra = [
+        {"key": f"s{i}", "name": name, "values": [prices.get(d.day) for d in days]}
+        for i, (name, prices) in enumerate(
+            list(flights.store_history(session, flight).items())[:STORE_LINES], start=1
+        )
+    ]
+    charts = [history.chart(points, best, label, size, extra=extra) for size in ("wide", "narrow")]
     alerts = session.exec(
         select(FlightAlert)
         .where(FlightAlert.flight_id == flight.id)

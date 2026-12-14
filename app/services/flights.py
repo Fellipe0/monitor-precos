@@ -347,6 +347,38 @@ def daily_history(session: Session, flight: Flight) -> list[Day]:
     return days
 
 
+def store_history(session: Session, flight: Flight) -> dict[str, dict[date, Decimal]]:
+    """Preço de cada loja que vendeu o voo, dia a dia (o menor do dia), das checagens guardadas.
+
+    Args:
+        session: Sessão do banco.
+        flight: Voo.
+
+    Returns:
+        Loja → {dia: preço}, as lojas da mais barata para a mais cara na última checagem com
+        lojas (as que sumiram depois vêm no fim).
+    """
+    quotes = session.exec(
+        select(FlightQuote)
+        .where(FlightQuote.flight_id == flight.id)
+        .order_by(col(FlightQuote.captured_at))
+    ).all()
+    stores: dict[str, dict[date, Decimal]] = {}
+    latest: list[str] = []
+    for quote in quotes:
+        saved = options(quote)
+        sellers = (saved[0].get("sellers") or []) if saved else []
+        if not sellers:
+            continue
+        day = quote.captured_at.date()
+        for seller in sellers:
+            price, days = Decimal(seller["price"]), stores.setdefault(seller["name"], {})
+            days[day] = min(price, days.get(day, price))
+        latest = [s["name"] for s in sorted(sellers, key=lambda s: Decimal(s["price"]))]
+    order = latest + [name for name in stores if name not in latest]
+    return {name: stores[name] for name in order}
+
+
 def update_reference(session: Session, flight: Flight) -> Decimal | None:
     """Recalcula e grava o valor médio do voo.
 

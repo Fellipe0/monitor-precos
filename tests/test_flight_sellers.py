@@ -1,7 +1,7 @@
 """Quem vende o voo: na checagem, as lojas do voo mais barato vêm junto e ficam guardadas."""
 
 import json
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import httpx
@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from app.models import Flight, FlightQuote, SerpApiKey, utcnow
+from app.services import flights
 from app.sources import serpapi, serpapi_flights
 from helpers import make_flight
 
@@ -366,3 +367,74 @@ def test_check_now_says_how_many_searches_it_spends(client: TestClient, session:
     session.add(flight)
     session.commit()
     assert "Gasta até 2 buscas da SerpApi" in client.get(f"/voos/{flight.id}").text
+
+
+def quote_on(session: Session, flight: Flight, days_ago: int, sellers: list[tuple]) -> None:
+    """Grava uma checagem antiga do voo com as lojas daquele dia.
+
+    Args:
+        session: Sessão do banco.
+        flight: Voo.
+        days_ago: Há quantos dias.
+        sellers: (loja, preço) de cada loja; vazio grava uma checagem sem lojas.
+    """
+    stores = [{"name": n, "price": p, "airline": False, "separate": False} for n, p in sellers]
+    option = outbound() | ({"sellers": stores} if sellers else {})
+    price = min((Decimal(p) for _, p in sellers), default=Decimal("47772"))
+    session.add(
+        FlightQuote(flight_id=flight.id, price=price, airline="Azul", summary="Azul · direto",
+                    options=json.dumps([option]),
+                    captured_at=utcnow() - timedelta(days=days_ago))
+    )  # fmt: skip
+    session.commit()
+
+
+def test_store_history_has_each_store_day_by_day(session: Session) -> None:
+    """O histórico de cada loja sai das checagens guardadas, na ordem do preço de hoje."""
+    flight = make_flight(session)
+    quote_on(session, flight, 3, [])  # checagem de antes das lojas
+    quote_on(session, flight, 2, [("maxmilhas", "23000"), ("Azul", "47772")])
+    quote_on(session, flight, 1, [("Azul", "46000")])
+    quote_on(
+        session, flight, 0, [("123Milhas", "25578"), ("maxmilhas", "21748"), ("Azul", "47772")]
+    )
+
+    stores = flights.store_history(session, flight)
+
+    today = utcnow().date()
+    assert list(stores) == ["maxmilhas", "123Milhas", "Azul"]
+    assert stores["maxmilhas"] == {
+        today - timedelta(days=2): Decimal("23000"), today: Decimal("21748"),
+    }  # fmt: skip
+    assert stores["Azul"][today - timedelta(days=1)] == Decimal("46000")
+
+
+def test_flight_chart_has_a_line_per_store_and_the_average(
+    client: TestClient, session: Session
+) -> None:
+    """O gráfico do voo tem o valor médio e uma linha para cada loja."""
+    flight = make_flight(session, typical_price_low=Decimal("40000"),
+                         typical_price_high=Decimal("50000"))  # fmt: skip
+    quote_on(session, flight, 1, [("maxmilhas", "23000"), ("Azul", "47772")])
+    quote_on(session, flight, 0, [("maxmilhas", "21748"), ("Azul", "47772")])
+    page = client.get(f"/voos/{flight.id}").text
+    assert "Valor médio" in page
+    assert 'class="line line-s1"' in page and 'class="line line-s2"' in page
+    legend = page[page.index('class="legend"') :]
+    assert legend.index("maxmilhas") < legend.index("Azul")
+    assert '"name": "maxmilhas"' in page  # cada loja no detalhe de cada dia
+
+
+def test_chart_extra_lines_have_no_end_label() -> None:
+    """Linhas a mais (lojas) não ganham rótulo no fim, para não encavalar com os outros."""
+    from types import SimpleNamespace
+
+    from app.services import history
+
+    day = utcnow().date()
+    days = [SimpleNamespace(day=day, prices={0: Decimal("10")}, reference=Decimal("12"))]
+    extra = [{"key": "s1", "name": "maxmilhas", "values": [Decimal("9")]}]
+    chart = history.chart(days, SimpleNamespace(id=0), "Menor", "wide", extra=extra)
+    assert [s["key"] for s in chart["series"]] == ["best", "avg", "s1"]
+    assert chart["series"][2]["end"]["label"] is None
+    assert [r["name"] for r in chart["points"][0]["rows"]] == ["Menor", "Valor médio", "maxmilhas"]
