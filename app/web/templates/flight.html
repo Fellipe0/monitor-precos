@@ -77,6 +77,10 @@
               data-confirm-title="Checar agora?" data-confirm-ok="Checar agora"
               hx-confirm="Gasta até {{ 3 if f.return_date else 2 }} buscas da SerpApi: a lista, {{ 'a volta mais barata e ' if f.return_date }}as lojas que vendem o voo (repetir em menos de 1 hora não gasta). Neste mês já foram {{ serpapi_used }} de {{ serpapi_limit }}.">
         Checar agora</button>
+      <button type="button" class="btn btn-ghost" hx-post="/voos/{{ f.id }}/check-fresh"
+              data-confirm-title="Checar sem cache (teste)?" data-confirm-ok="Checar sem cache"
+              hx-confirm="Versão de teste: ignora o cache da SerpApi e SEMPRE gasta até {{ 3 if f.return_date else 2 }} buscas. Neste mês já foram {{ serpapi_used }} de {{ serpapi_limit }}.">
+        Checar sem cache (teste, gasta buscas)</button>
       {% endif %}
       {% if f.status.value in ("monitoring", "paused") %}
         <button type="button" class="btn btn-ghost" hx-post="/voos/{{ f.id }}/status"

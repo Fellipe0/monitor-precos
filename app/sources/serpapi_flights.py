@@ -13,6 +13,7 @@ para todas as pessoas, em reais; com as lojas, é o da loja mais barata.
 """
 
 import logging
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
@@ -25,6 +26,8 @@ from app.sources.base import SourceDisabled
 
 log = logging.getLogger(__name__)
 
+# Só na versão de teste: a checagem "sem cache" pede no_cache=true em todas as buscas.
+FRESH: ContextVar[bool] = ContextVar("FRESH", default=False)
 TOP_OPTIONS = 3
 TOKENS = ("departure_token", "booking_token")
 SEARCHES_ROUND_TRIP = 3
@@ -86,6 +89,7 @@ def params(flight: Flight) -> dict:
         "currency": "BRL",
         "gl": "br",
         "hl": "pt-br",
+        **({"no_cache": "true"} if FRESH.get() else {}),
         # Sem deep_search nem sort_by: com qualquer um deles o Google Voos devolveu a busca
         # vazia (8 adultos, só direto). O preço das agências vem das lojas (booking_options).
     }

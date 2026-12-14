@@ -13,6 +13,7 @@ from app.db import get_session
 from app.models import Flight, FlightAlert, FlightStatus
 from app.services import airports, flights, history
 from app.services.products import LimitReachedError
+from app.sources import serpapi_flights
 from app.web.routes import MESSAGES, _redirect, templates
 
 log = logging.getLogger(__name__)
@@ -289,6 +290,29 @@ def check_now(
     """
     flight = _flight_or_404(session, flight_id)
     flights.check(session, flight)
+    return _redirect(request, f"/voos/{flight_id}?msg=flight_checked")
+
+
+@router.post("/voos/{flight_id}/check-fresh")
+def check_fresh(
+    flight_id: int, request: Request, session: Session = Depends(get_session)
+) -> Response:
+    """Só na versão de teste: checa o voo ignorando o cache da SerpApi (sempre gasta busca).
+
+    Args:
+        flight_id: Id do voo.
+        request: Requisição atual.
+        session: Sessão do banco.
+
+    Returns:
+        O redirecionamento para a página do voo.
+    """
+    flight = _flight_or_404(session, flight_id)
+    token = serpapi_flights.FRESH.set(True)
+    try:
+        flights.check(session, flight)
+    finally:
+        serpapi_flights.FRESH.reset(token)
     return _redirect(request, f"/voos/{flight_id}?msg=flight_checked")
 
 

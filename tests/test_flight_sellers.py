@@ -567,3 +567,17 @@ def test_without_stores_the_link_stays_the_search(
     reading = serpapi_flights.fetch(session, trip())
     assert reading.google_url == "https://www.google.com/travel/flights?tfs=LISTA"
     assert reading.price == Decimal("47772")
+
+
+def test_fresh_check_skips_the_serpapi_cache_in_every_search(
+    client: TestClient, session: Session, full_api: list[dict]
+) -> None:
+    """Versão de teste: o botão "sem cache" manda no_cache=true nas 3 buscas da checagem."""
+    flight = trip()
+    session.add(flight)
+    session.commit()
+    client.post(f"/voos/{flight.id}/check-fresh")
+    searches = [c for c in full_api if c.get("engine")]  # sem o account.json, que não gasta
+    assert len(searches) == 3
+    assert all(call.get("no_cache") == "true" for call in searches)
+    assert "no_cache" not in serpapi_flights.params(flight)  # fora do botão, usa o cache
