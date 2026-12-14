@@ -18,6 +18,9 @@ PERIODS = {"7": ("7 dias", 7), "30": ("30 dias", 30), "all": ("Tudo", None)}
 
 # Desenho do gráfico (unidades do viewBox do SVG): largura, altura, margens esquerda e direita.
 # O estreito é para o celular: desenhado no tamanho da tela, o texto não fica minúsculo.
+# Lojas com linha no gráfico "Por loja" (uma cor para cada em app.css: .key-s1 a .key-s8).
+STORE_LINES = 8
+LOWEST = "Menor preço do dia"
 SIZES = {"wide": (720, 260, 76, 92), "narrow": (320, 220, 62, 88)}
 TOP, BOTTOM = 16, 30
 
@@ -65,17 +68,29 @@ def _nice_step(span: float) -> Decimal:
 
 
 def chart(
-    days: list[pricing.Day], best: Offer | None, best_name: str | None, size: str = "wide"
+    days: list[pricing.Day],
+    best: Offer | None,
+    best_name: str | None,
+    size: str = "wide",
+    extra: list[dict] | None = None,
+    best_line: bool = True,
+    lowest: bool = False,
 ) -> dict | None:
     """Monta o gráfico SVG: o valor médio e a loja mais barata hoje no mesmo eixo.
 
-    A linha da loja mostra o preço que valia nela em cada dia.
+    A linha da loja mostra o preço que valia nela em cada dia. Linhas a mais (as lojas de um
+    voo) entram no mesmo eixo e no detalhe de cada dia, sem rótulo no fim da linha.
 
     Args:
         days: Dias do histórico.
         best: Oferta mais barata hoje.
         best_name: Nome da loja dessa oferta.
         size: "wide" (PC) ou "narrow" (celular).
+        extra: Linhas a mais: {"key", "name", "values"}, um valor (ou None) por dia.
+        best_line: False tira a linha da loja mais barata (as linhas a mais já a mostram);
+            o rótulo do fim passa para a 1ª linha a mais.
+        lowest: True faz a linha "best" ser o menor preço de cada dia entre as lojas, e não o
+            preço da oferta best.
 
     Returns:
         Medidas, linhas, grade, rótulos e pontos do gráfico; None sem dias para desenhar.
@@ -84,9 +99,13 @@ def chart(
         return None
     series = [
         {"key": "best", "name": best_name or "Loja mais barata",
-         "values": [d.prices.get(best.id) if best else None for d in days]},
+         "values": [min(d.prices.values(), default=None) if lowest
+                    else d.prices.get(best.id) if best else None for d in days]},
         {"key": "avg", "name": "Valor médio", "values": [d.reference for d in days]},
-    ]  # fmt: skip
+    ] + [dict(s) for s in extra or []]  # fmt: skip
+    if not best_line:
+        series = series[1:]
+    labeled = {"best", "avg"} if best_line or not extra else {"avg", extra[0]["key"]}
     values = [v for s in series for v in s["values"] if v is not None]
     low, high = min(values), max(values)
     if low == high:
@@ -118,8 +137,10 @@ def chart(
                 continue
             parts.append(f"{'L' if pen_down else 'M'}{x:.1f},{y(value)}")
             pen_down, end = True, {"x": round(x, 1), "y": y(value), "label": _short_brl(value)}
+        if end is not None and s["key"] not in labeled:
+            end["label"] = None
         s["path"], s["end"] = " ".join(parts), end
-    ends = [s["end"] for s in series if s["end"]]
+    ends = [s["end"] for s in series if s["end"] and s["end"]["label"]]
     if len(ends) == 2 and abs(ends[0]["y"] - ends[1]["y"]) < 14:  # rótulos não se encostam
         upper, lower = sorted(ends, key=lambda e: e["y"])
         upper["label_y"], lower["label_y"] = upper["y"] - 7, lower["y"] + 7
@@ -262,6 +283,27 @@ def best_offer(offers: list[Offer]) -> Offer | None:
                default=None)  # fmt: skip
 
 
+def store_lines(days: list, offers: list[Offer], names: dict[int, str]) -> list[dict]:
+    """Uma linha por loja para o gráfico "Por loja", a mais barata hoje primeiro.
+
+    Args:
+        days: Dias do histórico (com prices: id da oferta → preço).
+        offers: Ofertas que contam.
+        names: Nome da loja de cada oferta (id da oferta → nome).
+
+    Returns:
+        Até STORE_LINES linhas {"key": "s1"…, "name", "values"}, um valor (ou None) por dia.
+    """
+    ranked = sorted(
+        (o for o in offers if o.last_price is not None),
+        key=lambda o: pricing.unit_price(o.title, o.last_price),
+    )
+    return [
+        {"key": f"s{i}", "name": names[o.id], "values": [d.prices.get(o.id) for d in days]}
+        for i, o in enumerate(ranked[:STORE_LINES], start=1)
+    ]
+
+
 def build(session: Session, product: Product, store_id: int | None, period: str) -> dict:
     """Tudo que a seção de histórico mostra, já filtrado pelo período.
 
@@ -284,6 +326,7 @@ def build(session: Session, product: Product, store_id: int | None, period: str)
     days = [d for d in pricing.daily_history(session, product.id)
             if since is None or d.day >= since]  # fmt: skip
     site_offers = [o for o in offers if store_id is None or o.store_id == store_id]
+    lines = store_lines(days, offers, {o.id: stores[o.store_id].name for o in offers})
     return {
         "period": period,
         "periods": {key: label for key, (label, _) in PERIODS.items()},
@@ -292,8 +335,12 @@ def build(session: Session, product: Product, store_id: int | None, period: str)
             {o.store_id: stores[o.store_id] for o in offers}.values(), key=lambda s: s.name
         ),
         "best_store": stores[best.store_id].name if best else None,
-        "chart": chart(days, best, stores[best.store_id].name if best else None),
-        "chart_narrow": chart(days, best, stores[best.store_id].name if best else None, "narrow"),
+        "chart": chart(days, best, LOWEST, lowest=True),
+        "chart_narrow": chart(days, best, LOWEST, "narrow", lowest=True),
+        "store_chart": chart(days, None, None, extra=lines, best_line=False) if lines else None,
+        "store_chart_narrow": (
+            chart(days, None, None, "narrow", extra=lines, best_line=False) if lines else None
+        ),
         "days": list(reversed(days)),
         "changes": price_changes(session, product, site_offers, stores, since),
         **_extremes(session, product, offers, stores),

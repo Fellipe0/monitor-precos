@@ -1,9 +1,15 @@
-"""Google Voos via SerpApi (engine google_flights): o menor preço da viagem e as opções.
+"""Google Voos via SerpApi (engine google_flights): o menor preço da viagem, as opções e as lojas.
 
-Cada checagem é 1 busca da mesma cota do Google Shopping (app/sources/serpapi.py). Em ida e
-volta, o preço da lista já é o da viagem inteira; ver as voltas de uma ida custaria mais uma
-busca (departure_token), então a lista guarda só os voos de ida. O preço é o total para todas
-as pessoas, em reais.
+Usa a mesma cota do Google Shopping (app/sources/serpapi.py). Cada checagem faz:
+
+1. a lista de voos (ida), completa como no navegador (deep_search) e ordenada por preço;
+2. em ida e volta, as voltas do voo mais barato (departure_token), para achar a mais barata;
+3. as opções de reserva desse par (booking_token): todas as lojas (agências e a companhia)
+   que vendem o mesmo voo, com o preço de cada uma.
+
+Ida e volta gasta 3 buscas por checagem; só ida, 2 (a lista já traz o booking_token). As lojas
+ficam guardadas na opção mais barata, e ver a lista depois não gasta nada. O preço é o total
+para todas as pessoas, em reais; com as lojas, é o da loja mais barata.
 """
 
 import logging
@@ -20,6 +26,13 @@ from app.sources.base import SourceDisabled
 log = logging.getLogger(__name__)
 
 TOP_OPTIONS = 3
+TOKENS = ("departure_token", "booking_token")
+SEARCHES_ROUND_TRIP = 3
+SEARCHES_ONE_WAY = 2
+
+
+class _NoReturn(Exception):
+    """A busca das voltas não trouxe nenhuma com token de reserva."""
 
 
 @dataclass
@@ -29,7 +42,8 @@ class Reading:
     Attributes:
         price: Menor preço da viagem, ou None sem voos.
         airline: Companhia da opção mais barata.
-        summary: Resumo da opção mais barata ("TAP · direto").
+        seller: Loja mais barata do voo mais barato ("" quando as lojas não vieram).
+        summary: Resumo da opção mais barata ("TAP · direto · maxmilhas").
         options: As melhores opções, da mais barata para a mais cara.
         typical: Faixa de preço normal do Google para a viagem (início, fim).
         price_level: O que o Google diz do preço: "low", "typical" ou "high".
@@ -38,6 +52,7 @@ class Reading:
 
     price: Decimal | None = None
     airline: str = ""
+    seller: str = ""
     summary: str = ""
     options: list[dict] = field(default_factory=list)
     typical: tuple[Decimal, Decimal] | None = None
@@ -71,6 +86,13 @@ def params(flight: Flight) -> dict:
         "currency": "BRL",
         "gl": "br",
         "hl": "pt-br",
+        # 2 = "Menores preços": o preço de cada voo é o da opção de reserva mais barata
+        # (agência ou companhia), não o da companhia.
+        "sort_by": "2",
+        # Sem deep_search a SerpApi lê a lista antes de o Google carregar as agências e
+        # devolve o preço da companhia; com ele, a lista é a mesma do navegador (mais lenta,
+        # mesma 1 busca da cota).
+        "deep_search": "true",
     }
     return query
 
@@ -141,7 +163,100 @@ def _option(item: dict) -> dict:
         "stops": stops,
         "summary": f"{airline} · {_stops_text(stops)}",
         "price": str(item["price"]),
+    } | {token: item[token] for token in TOKENS if item.get(token)}
+
+
+def public(option: dict) -> dict:
+    """A opção sem os tokens da SerpApi, para mandar ao celular.
+
+    Args:
+        option: Opção guardada.
+
+    Returns:
+        Uma cópia sem departure_token e booking_token.
+    """
+    return {k: v for k, v in option.items() if k not in TOKENS}
+
+
+def _flights(data: dict) -> list[dict]:
+    """Os voos com preço de uma resposta, do mais barato para o mais caro.
+
+    Args:
+        data: Resposta da SerpApi.
+
+    Returns:
+        Os itens de best_flights e other_flights que têm preço.
+    """
+    items = [
+        i for i in data.get("best_flights", []) + data.get("other_flights", []) if i.get("price")
+    ]
+    return sorted(items, key=lambda i: i["price"])
+
+
+def _store(option: dict) -> dict | None:
+    """Uma loja das opções de reserva, no formato que o app guarda.
+
+    Bilhetes separados (ida numa loja, volta noutra) somam os dois preços.
+
+    Args:
+        option: Item de booking_options.
+
+    Returns:
+        Nome, preço (texto), se é a companhia e se são bilhetes separados; None sem preço.
+    """
+    parts = (
+        [option.get("departing") or {}, option.get("returning") or {}]
+        if option.get("separate_tickets")
+        else [option.get("together") or {}]
+    )
+    if not all(p.get("price") for p in parts):
+        return None
+    names = list(dict.fromkeys(str(p.get("book_with") or "?") for p in parts))
+    return {
+        "name": " + ".join(names),
+        "price": str(sum(Decimal(str(p["price"])) for p in parts)),
+        "airline": all(bool(p.get("airline")) for p in parts),
+        "separate": bool(option.get("separate_tickets")),
     }
+
+
+def _sellers(session: Session, flight: Flight, option: dict) -> tuple[list[dict], dict | None]:
+    """Busca as lojas que vendem o voo (1 busca em só ida, 2 em ida e volta).
+
+    Em ida e volta, a volta usada é a mais barata para essa ida.
+
+    Args:
+        session: Sessão do banco.
+        flight: Voo monitorado.
+        option: Opção de ida com departure_token ou booking_token.
+
+    Returns:
+        As lojas, da mais barata para a mais cara, e a volta usada (None em só ida).
+
+    Raises:
+        _NoReturn: Nenhuma volta com token de reserva.
+        QuotaExceededError: Nenhuma chave tem cota no mês.
+    """
+    returning = None
+    token = option.get("booking_token")
+    if token is None:
+        returns = [
+            i
+            for i in _flights(
+                serpapi.call(
+                    session, params(flight) | {"departure_token": option["departure_token"]}
+                )
+            )
+            if i.get("booking_token")
+        ]
+        if not returns:
+            raise _NoReturn
+        returning = public(_option(returns[0]))
+        token = returns[0]["booking_token"]
+    data = serpapi.call(session, params(flight) | {"booking_token": token})
+    stores = [s for s in map(_store, data.get("booking_options", [])) if s is not None]
+    stores.sort(key=lambda s: Decimal(s["price"]))
+    return stores, returning
 
 
 def parse(data: dict) -> Reading:
@@ -153,10 +268,7 @@ def parse(data: dict) -> Reading:
     Returns:
         A leitura; sem preço quando não há voo com preço.
     """
-    items = [
-        i for i in data.get("best_flights", []) + data.get("other_flights", []) if i.get("price")
-    ]
-    items.sort(key=lambda i: i["price"])
+    items = _flights(data)
     insights = data.get("price_insights") or {}
     typical = insights.get("typical_price_range") or []
     reading = Reading(
@@ -172,8 +284,36 @@ def parse(data: dict) -> Reading:
     return reading
 
 
+def _add_sellers(session: Session, flight: Flight, reading: Reading) -> None:
+    """Põe as lojas do voo mais barato na leitura; se falharem, fica o preço da lista.
+
+    Args:
+        session: Sessão do banco.
+        flight: Voo monitorado.
+        reading: Leitura com as opções; muda no lugar.
+    """
+    best = reading.options[0] if reading.options else {}
+    if not any(best.get(token) for token in TOKENS):
+        return
+    try:
+        stores, returning = _sellers(session, flight, best)
+    except _NoReturn:
+        best["sellers"], best["returning"] = [], None
+        return
+    except Exception as exc:  # cota, rede, resposta estranha: o preço da lista basta
+        log.warning("Lojas do voo %s não vieram: %s", flight.id, exc)
+        return
+    best["sellers"], best["returning"] = stores, returning
+    if stores and Decimal(stores[0]["price"]) <= Decimal(best["price"]):
+        best["price"] = stores[0]["price"]
+        reading.price = Decimal(best["price"])
+    if stores:
+        reading.seller = stores[0]["name"]
+        reading.summary = f"{best['summary']} · {reading.seller}"
+
+
 def fetch(session: Session, flight: Flight) -> Reading:
-    """Checa o voo no Google Voos (1 busca da cota).
+    """Checa o voo no Google Voos: a lista e as lojas do mais barato (até 3 buscas da cota).
 
     Args:
         session: Sessão do banco.
@@ -188,4 +328,6 @@ def fetch(session: Session, flight: Flight) -> Reading:
     """
     if not serpapi.enabled(session):
         raise SourceDisabled("Nenhuma chave da SerpApi cadastrada")
-    return parse(serpapi.call(session, params(flight)))
+    reading = parse(serpapi.call(session, params(flight)))
+    _add_sellers(session, flight, reading)
+    return reading

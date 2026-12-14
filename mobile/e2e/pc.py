@@ -61,6 +61,8 @@ def _seed() -> None:
             return  # PC ligado de novo: o banco continua como estava
         db.seed_stores(session)
         session.add(SerpApiKey(key="e2e-sem-uso"))  # sem chave o app abre a janela que pede uma
+        # 2ª chave: 46 vagas, para caber o voo do PC e o cadastrado no celular (11 vagas cada)
+        session.add(SerpApiKey(key="e2e-sem-uso-2"))
         stores = {s.slug: s.id for s in session.exec(select(Store)).all()}
         for title, ref, prices in [
             ("Lava-louças 14 serviços", "3599.00", {"kabum": "3299.00", "amazon": "3450.00"}),

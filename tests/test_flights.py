@@ -159,14 +159,14 @@ def test_create_refuses_what_google_flights_cannot_search(
 
 
 def test_each_flight_takes_four_slots(session: Session) -> None:
-    """Cada voo monitorado ocupa 4 vagas, junto com os produtos."""
+    """Cada voo monitorado ocupa 11 vagas (3 buscas por dia), junto com os produtos."""
     make_product(session)
     flights.create(session, **form())
-    assert products.used_slots(session) == 1 + flights.SLOTS_PER_FLIGHT == 5
+    assert products.used_slots(session) == 1 + flights.SLOTS_PER_FLIGHT == 12
 
 
 def test_create_refuses_when_the_four_slots_do_not_fit(session: Session) -> None:
-    """Sem 4 vagas livres o voo não entra."""
+    """Sem 11 vagas livres o voo não entra."""
     for _ in range(products.max_monitoring(session) - 3):
         make_product(session)
     with pytest.raises(LimitReachedError):
@@ -435,7 +435,7 @@ def test_paused_flight_never_alerts(
 
 
 def test_monitoring_again_needs_four_free_slots(session: Session) -> None:
-    """Voltar a monitorar precisa de 4 vagas livres."""
+    """Voltar a monitorar precisa de 11 vagas livres."""
     flight = make_flight(session, status=FlightStatus.paused)
     for _ in range(products.max_monitoring(session) - 3):
         make_product(session)
@@ -567,7 +567,7 @@ def test_flight_from_the_phone_that_cannot_be_searched_answers_why(
 
 
 def test_flight_from_the_phone_without_room_answers_the_list_is_full(session: Session) -> None:
-    """Sem as 4 vagas, o voo do celular volta com o aviso da lista cheia."""
+    """Sem as 11 vagas, o voo do celular volta com o aviso da lista cheia."""
     for _ in range(products.max_monitoring(session) - 3):
         make_product(session)
 

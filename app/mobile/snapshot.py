@@ -24,6 +24,7 @@ from app.models import (
     utcnow,
 )
 from app.services import flights, history, listing, pricing, products
+from app.sources import serpapi_flights
 
 HISTORY_DAYS = 365  # o "Tudo" do gráfico do PC, até um ano
 # Ordem da aba Voos do PC: monitorados, sem monitorar (pausados e comprados) e encerrados.
@@ -102,27 +103,34 @@ def _offers(session: Session, product: Product, stores: dict[int, Store]) -> lis
     return rows
 
 
-def _history(session: Session, product: Product, best: Offer | None) -> list[dict]:
-    """As duas linhas do gráfico do PC (app/services/history.py), até 1 ano.
+def _history(
+    session: Session, product: Product, stores: dict[int, Store]
+) -> tuple[list[dict], list[str]]:
+    """As linhas do gráfico do PC (app/services/history.py), até 1 ano.
 
     Args:
         session: Sessão do banco.
         product: Produto.
-        best: Oferta mais barata hoje; None se não houver.
+        stores: Lojas por id.
 
     Returns:
-        Um ponto por dia: data, valor médio e o preço que valia na loja mais barata hoje.
+        Um ponto por dia (data, valor médio, menor preço do dia e, em "s", o preço de cada
+        loja do "Por loja") e os nomes dessas lojas, na ordem das linhas do PC.
     """
     since = utcnow().date() - timedelta(days=HISTORY_DAYS)
-    return [
+    days = [d for d in pricing.daily_history(session, product.id) if d.day >= since]
+    offers = pricing.valid_offers(session, product.id)
+    lines = history.store_lines(days, offers, {o.id: stores[o.store_id].name for o in offers})
+    rows = [
         {
             "d": day.day.isoformat(),
             "avg": _money(day.reference),
-            "best": _money(day.prices.get(best.id)) if best else None,
+            "best": _money(min(day.prices.values(), default=None)),
+            "s": [_money(line["values"][i]) for line in lines],
         }
-        for day in pricing.daily_history(session, product.id)
-        if day.day >= since
+        for i, day in enumerate(days)
     ]
+    return rows, [line["name"] for line in lines]
 
 
 def _product(session: Session, card: dict, stores: dict[int, Store]) -> dict:
@@ -138,7 +146,7 @@ def _product(session: Session, card: dict, stores: dict[int, Store]) -> dict:
         ofertas e histórico do gráfico.
     """
     product: Product = card["product"]
-    chart_best = history.best_offer(pricing.valid_offers(session, product.id))
+    rows, chart_stores = _history(session, product, stores)
     typical = (
         [_money(product.typical_price_low), _money(product.typical_price_high)]
         if product.typical_price_low is not None and product.typical_price_high is not None
@@ -160,8 +168,9 @@ def _product(session: Session, card: dict, stores: dict[int, Store]) -> dict:
         "typical": typical,
         "threshold": _money(product.alert_threshold_pct),
         "offers": _offers(session, product, stores),
-        "chart_store": stores[chart_best.store_id].name if chart_best else None,
-        "history": _history(session, product, chart_best),
+        "chart_store": history.LOWEST,
+        "chart_stores": chart_stores,
+        "history": rows,
     }
 
 
@@ -185,9 +194,17 @@ def _flight(session: Session, flight: Flight) -> dict:
         else None
     )
     options = [
-        o | {"deviation": _money(listing.deviation(Decimal(o["price"]), reference))}
+        serpapi_flights.public(o)
+        | {"deviation": _money(listing.deviation(Decimal(o["price"]), reference))}
         for o in flights.options(quote)
     ]
+    for option in options[:1]:  # as lojas de hoje, com a diferença como na tela do PC
+        option["sellers"] = [
+            seller | {"deviation": _money(listing.deviation(Decimal(seller["price"]), reference))}
+            for seller in option.get("sellers") or []
+        ]
+    store_lines = flights.store_history(session, flight).items()
+    by_store = dict(list(store_lines)[: history.STORE_LINES])
     return {
         "id": flight.id,
         "title": flights.title(flight),
@@ -209,8 +226,14 @@ def _flight(session: Session, flight: Flight) -> dict:
         "error": flight.last_error,
         "url": flight.google_flights_url,
         "options": options,
+        "chart_stores": list(by_store),
         "history": [
-            {"d": d.day.isoformat(), "avg": _money(d.reference), "best": _money(d.price)}
+            {
+                "d": d.day.isoformat(),
+                "avg": _money(d.reference),
+                "best": _money(d.price),
+                "s": [_money(prices.get(d.day)) for prices in by_store.values()],
+            }
             for d in flights.daily_history(session, flight)
             if d.day >= since
         ],

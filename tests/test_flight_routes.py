@@ -89,13 +89,13 @@ def form(**fields: object) -> dict:
 
 
 def test_menu_has_flights_and_slots(client: TestClient, session: Session) -> None:
-    """O menu tem a aba Voos, e as vagas contam produto = 1 e voo = 4."""
+    """O menu tem a aba Voos, e as vagas contam produto = 1 e voo = 11."""
     make_product(session)
     make_flight(session)
     page = client.get("/").text
     assert 'href="/voos"' in page
-    assert "5 de 23" in page
-    assert "produto = 1 · voo = 4" in page
+    assert "12 de 23" in page
+    assert "produto = 1 · voo = 11" in page
 
 
 def test_flights_page_has_the_form_and_an_empty_list(client: TestClient) -> None:
@@ -103,7 +103,7 @@ def test_flights_page_has_the_form_and_an_empty_list(client: TestClient) -> None
     page = client.get("/voos").text
     assert "Monitorar um voo" in page
     assert "Só voo direto" in page
-    assert "Ocupa <strong>4 vagas</strong>" in page
+    assert "Ocupa <strong>11 vagas</strong>" in page
     assert "Nenhum voo sendo monitorado" in page
 
 
@@ -165,11 +165,11 @@ def test_missing_date_is_an_error(client: TestClient, session: Session, google: 
 
 
 def test_no_room_for_a_flight(client: TestClient, session: Session, google: list[int]) -> None:
-    """Sem 4 vagas livres, o formulário explica e mostra o caminho."""
+    """Sem 11 vagas livres, o formulário explica e mostra o caminho."""
     for _ in range(products.max_monitoring(session) - 3):
         make_product(session)
     response = client.post("/voos", data=form(), headers={"HX-Request": "true"})
-    assert "Não cabem as 4 vagas" in response.text
+    assert "Não cabem as 11 vagas" in response.text
     assert session.exec(select(Flight)).all() == []
 
 
@@ -248,7 +248,7 @@ def test_pause_purchase_and_monitor_again(
         f"/voos/{flight.id}/status", data={"status": "monitoring"}, follow_redirects=False
     )
     assert response.headers["location"].endswith("msg=flight_full")
-    assert "Não cabem as 4 vagas" in client.get(f"/voos/{flight.id}?msg=flight_full").text
+    assert "Não cabem as 11 vagas" in client.get(f"/voos/{flight.id}?msg=flight_full").text
     client.post(f"/voos/{flight.id}/status", data={"status": "purchased"})
     session.refresh(flight)
     assert flight.status == FlightStatus.purchased
@@ -307,4 +307,4 @@ def test_trashed_flight_is_not_listed_on_flights_page(client: TestClient, sessio
 def test_product_list_counts_the_flight_slots(client: TestClient, session: Session) -> None:
     """A lista de produtos mostra as vagas ocupadas também pelos voos."""
     make_flight(session)
-    assert "4 de 23 vagas" in client.get("/").text
+    assert "11 de 23 vagas" in client.get("/").text

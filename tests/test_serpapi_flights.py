@@ -47,8 +47,19 @@ def test_round_trip_search_sends_route_dates_people_and_brazilian_currency() -> 
         "engine": "google_flights", "departure_id": "GRU,CGH", "arrival_id": "LIS",
         "outbound_date": "2027-03-12", "return_date": "2027-03-26", "type": "1",
         "adults": 2, "children": 1, "infants_on_lap": 0, "stops": "1",
-        "currency": "BRL", "gl": "br", "hl": "pt-br",
+        "currency": "BRL", "gl": "br", "hl": "pt-br", "sort_by": "2", "deep_search": "true",
     }  # fmt: skip
+
+
+def test_search_asks_for_the_fully_loaded_list_sorted_by_price() -> None:
+    """A busca pede a lista completa (como no navegador) e ordenada pelo menor preço.
+
+    Sem deep_search a SerpApi devolve a lista antes de o Google carregar as agências, e o
+    preço vira o da companhia (R$ 47.772 em vez dos R$ 21.748 de uma agência).
+    """
+    params = serpapi_flights.params(flight())
+    assert params["deep_search"] == "true"
+    assert params["sort_by"] == "2"  # 2 = "Menores preços" do Google Voos
 
 
 def test_one_way_search_has_no_return_date_and_any_stops() -> None:
@@ -75,6 +86,7 @@ def test_option_describes_airline_flights_times_and_stops() -> None:
         "airline": "TAP Air Portugal", "numbers": "TP 82", "departure": "21:55",
         "arrival": "11:10 (+1)", "route": "GRU → LIS", "duration": "9h15", "stops": 0,
         "summary": "TAP Air Portugal · direto", "price": "7842",
+        "departure_token": "TOKEN-TAP",
     }  # fmt: skip
     layover = serpapi_flights.parse(load()).options[0]
     assert layover["numbers"] == "IB 6824 / IB 3100"
@@ -131,13 +143,19 @@ def api(session: Session, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
     return calls
 
 
-def test_fetch_spends_one_search_of_the_shared_quota(session: Session, api: list[dict]) -> None:
-    """Checar um voo gasta 1 busca, contada na mesma cota dos produtos."""
+def test_fetch_counts_every_search_in_the_shared_quota(session: Session, api: list[dict]) -> None:
+    """Cada busca da checagem (a lista e as das lojas) conta na mesma cota dos produtos."""
     reading = serpapi_flights.fetch(session, flight())
     assert reading.price == Decimal("6990")
-    assert len(api) == 1
     assert api[0]["engine"] == "google_flights"
-    assert serpapi.usage_this_month(session) == 1
+    assert api[1]["departure_token"] == "TOKEN-IB"
+    assert serpapi.usage_this_month(session) == len(api) == 2  # a volta veio sem lojas
+
+
+def test_search_waits_for_the_slower_deep_search() -> None:
+    """A busca completa demora mais: o cliente espera até 90 s antes de desistir."""
+    with serpapi._client() as client:
+        assert client.timeout.read == 90
 
 
 def test_fetch_without_key_is_refused(session: Session) -> None:

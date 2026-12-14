@@ -68,6 +68,50 @@ def _pc_chart(points):
     }  # fmt: skip
 
 
+# "Por loja": (data, valor médio, preço de cada loja ou ""), lojas na ordem das linhas.
+STORE_CASES = {
+    "por_loja": (
+        ["maxmilhas", "123Milhas", "Azul"],
+        [
+            ("2026-12-01", "30000.00", ("23500", "26500", "47772")),
+            ("2026-12-02", "28000.00", ("22100", "", "48100")),
+            ("2026-12-03", "27000.00", ("21748", "25578", "47772")),
+        ],
+    ),
+}
+
+
+def _pc_store_chart(names: list[str], points: list[tuple]) -> dict:
+    """Desenha o gráfico estreito "Por loja" do PC e guarda só o que o celular compara.
+
+    Args:
+        names: Lojas, na ordem das linhas.
+        points: Lista de (data, valor médio, preço de cada loja ou "").
+
+    Returns:
+        Linhas, grade, rótulos e medidas do gráfico.
+    """
+    days = [
+        pricing.Day(date.fromisoformat(d), {}, Decimal(avg), Decimal(avg)) for d, avg, _ in points
+    ]
+    extra = [
+        {"key": f"s{i}", "name": name,
+         "values": [Decimal(p[2][i - 1]) if p[2][i - 1] else None for p in points]}
+        for i, name in enumerate(names, start=1)
+    ]  # fmt: skip
+    chart = history.chart(days, None, None, "narrow", extra=extra, best_line=False)
+    return {
+        "series": [
+            {"key": s["key"], "name": s["name"], "path": s["path"], "end": s["end"]}
+            for s in chart["series"]
+        ],
+        "ticks": chart["ticks"],
+        "x_labels": chart["x_labels"],
+        "box": [chart["width"], chart["height"], chart["left"], chart["right"], chart["top"],
+                chart["bottom"]],
+    }  # fmt: skip
+
+
 def test_phone_chart_fixture_is_what_the_pc_draws():
     """O gráfico de referência do celular é o mesmo que o PC desenha."""
     expected = {
@@ -76,6 +120,16 @@ def test_phone_chart_fixture_is_what_the_pc_draws():
             "pc": _pc_chart(points),
         }
         for name, points in CASES.items()
+    } | {
+        name: {
+            "stores": names,
+            "history": [
+                {"d": d, "avg": avg, "best": None, "s": [p or None for p in prices]}
+                for d, avg, prices in points
+            ],
+            "pc": _pc_store_chart(names, points),
+        }
+        for name, (names, points) in STORE_CASES.items()
     }
     if os.environ.get("REGRAVAR_GRAFICO"):
         FIXTURE.write_text(json.dumps(expected, ensure_ascii=False, indent=1) + "\n", "utf-8")

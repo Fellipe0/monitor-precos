@@ -141,8 +141,10 @@ produtos").
 Histórico de preços (`app/services/history.py`, seção no fim da página do produto, filtrada
 por `GET /products/{id}/history?period=7|30|all&store=<id>`):
 
-- Gráfico (SVG desenhado no servidor, sem biblioteca): duas linhas no mesmo eixo de R$, o
-  valor médio acumulado de cada dia e o preço da loja mais barata hoje em cada dia. Linha
+- Gráfico (SVG desenhado no servidor, sem biblioteca), data no eixo X e preço no Y. Abre com
+  duas linhas: o menor preço de cada dia entre as lojas e o valor médio acumulado. O botão
+  "Por loja" (`partials/chart_views.html`, o mesmo do voo) troca para o valor médio e uma
+  linha por loja (`history.store_lines`, até 8, a mais barata hoje primeiro). Linha
   cruzada e caixa com os valores ao passar o mouse (ou setas, com o gráfico em foco). Cores
   validadas pelo `validate_palette.js` no claro e no escuro.
 - Por média: um dia por linha (`pricing.daily_history`, a mesma conta do valor médio).
@@ -439,23 +441,45 @@ o app aberto (sobe e para com o servidor).
 Aba própria (`app/web/flights.py`, `app/services/flights.py`), com a mesma ideia dos produtos.
 
 - Fonte: `app/sources/serpapi_flights.py`, engine `google_flights` da SerpApi, com as mesmas
-  chaves e a mesma cota (`app/sources/serpapi.py`). 1 busca por checagem; repetir em menos de
-  1 h vem do cache da SerpApi e não gasta. Tudo em reais (`currency=BRL`, `gl=br`).
+  chaves e a mesma cota (`app/sources/serpapi.py`). Até 3 buscas por checagem (ver "Quem
+  vende"); repetir em menos de 1 h vem do cache da SerpApi e não gasta. Tudo em reais (`currency=BRL`, `gl=br`).
+- Preço: a busca pede a lista completa (`deep_search=true`) ordenada por preço (`sort_by=2`,
+  "Menores preços"). Sem `deep_search` a SerpApi lê a lista antes de o Google carregar as
+  agências e o preço vira o da companhia (ex.: R$ 47.772 da Azul com agências a R$ 21.748).
+  Só demora mais (timeout de 90 s).
+- Quem vende: na mesma checagem, o voo mais barato ganha as opções de reserva do Google
+  (`booking_options`): em ida e volta, 1 busca com o `departure_token` dele traz as voltas e a
+  mais barata dá o `booking_token`; só ida já vem com o `booking_token`. Mais 1 busca com ele
+  traz todas as lojas (agências e a companhia), guardadas em `sellers` (nome, preço, se é a
+  companhia, se são bilhetes separados) e `returning` (a volta usada) na 1ª opção da checagem.
+  O preço do dia passa a ser o da loja mais barata, e o resumo ganha o nome dela ("Azul ·
+  direto · maxmilhas"). Se essas buscas falharem, fica o preço da lista. A página do voo mostra
+  "Lojas de hoje" (o voo, a volta usada e cada loja com a diferença para o valor médio) no
+  lugar de "Voos de hoje", sem gastar busca; checagem sem lojas continua com "Voos de hoje".
+  O histórico de cada loja sai dessas checagens guardadas (`flights.store_history`, o menor
+  preço do dia de cada loja). O gráfico do voo abre com o menor preço do dia e o valor médio;
+  o botão "Por loja" troca para uma linha por loja (até 8, cores `.key-s1` a `.key-s8`) e o
+  valor médio, sem a linha do menor preço (a loja mais barata já é ela).
+- Celular: o pacote leva, por produto e voo, `chart_stores` (as lojas do "Por loja") e, em
+  cada dia do histórico, `s` (o preço de cada uma); o voo leva as lojas de hoje com a
+  diferença para o valor médio. `mobile/src/chart.js` desenha os dois gráficos como o PC
+  (`tests/fixtures/mobile/chart.json` tem um caso "por_loja"). Os tokens não vão para o celular
+  (`serpapi_flights.public`).
 - Aeroportos: lista embutida em `app/data/airports.csv` (OurAirports, regerada por
   `scripts/refresh_airports.py`), buscada por cidade, nome ou código, sem rede. Cidade com mais
   de um aeroporto vira um lugar só ("São Paulo (CGH, GRU)") e a busca manda os códigos juntos.
 - Tabelas: `flights` (rota, datas, pessoas, só direto, situação, valor médio, faixa do Google),
   `flight_quotes` (uma por checagem: menor preço e as 3 opções mais baratas em JSON) e
   `flight_alerts`.
-- Vagas: cada voo em `monitoring` ocupa `SLOTS_PER_FLIGHT` = 4 vagas de produto
-  (`products.used_slots`). Checado 1 vez por dia, gasta ~31 buscas por mês.
+- Vagas: cada voo em `monitoring` ocupa `SLOTS_PER_FLIGHT` = 11 vagas de produto
+  (`products.used_slots`). Checado 1 vez por dia, com até 3 buscas, gasta ~93 por mês.
 - Valor médio: um ponto por dia (o menor preço do dia); o meio da faixa normal do Google
   (`price_insights.typical_price_range`) entra como o primeiro dia. Alerta quando o preço fica
   `alert_threshold_pct` (padrão 5%) abaixo do valor médio de antes da checagem; o mesmo voo só
   alerta de novo em 24 h, a não ser que o preço caia mais. O aviso no PC abre a busca no Google
   Voos; nos celulares vai como alerta sem produto.
-- Ida e volta: o preço da lista é o da viagem inteira. Os detalhes da volta pediriam mais 1
-  busca (`departure_token`), então só a ida é detalhada e a volta se escolhe no Google Voos.
+- Ida e volta: o preço da lista é o da viagem inteira. Só a ida é detalhada na lista; a volta
+  aparece só na lista de lojas (a mais barata para a ida mais barata).
 - Situações: monitorando, pausado, comprado, encerrado (a data da ida passou; não volta) e
   lixeira (30 dias, como os produtos).
 

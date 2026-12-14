@@ -182,7 +182,12 @@ async function main() {
   check((await phone.locator(".hero-actions").getByRole("link", { name: /Abrir loja/ }).count()) === 1, "botão Abrir loja");
   check((await phone.locator(".chart svg").count()) === 1, "gráfico do histórico");
   check((await phone.locator(".chart .line-best").count()) === 1 && (await phone.locator(".chart .line-avg").count()) === 1,
-    "gráfico com as duas linhas do PC (loja mais barata hoje e valor médio)");
+    "gráfico com as duas linhas do PC (menor preço do dia e valor médio)");
+  await phone.getByRole("button", { name: "Por loja" }).click();
+  check((await phone.locator(".chart .line-s1").count()) === 1 && (await phone.locator(".chart .line-s2").count()) === 1
+    && (await phone.locator(".chart .line-best").count()) === 0, "Por loja mostra uma linha por loja");
+  await phone.screenshot({ path: join(work, "produto-por-loja.png"), fullPage: true });
+  await phone.getByRole("button", { name: "Menor preço e média" }).click();
   await phone.getByRole("button", { name: "7 dias" }).click();
   check(/class="period on" data-period="7"/.test(await phone.locator(".periods").innerHTML()), "período 7 dias escolhido");
   await phone.locator(".chart svg").click();

@@ -71,10 +71,10 @@ describe("página do produto", () => {
   });
 
   it("gráfico com os períodos do PC; Tudo vem marcado", () => {
-    const html = productScreen({ ...product, chart_store: "Kabum" }, 1_800_000_000);
+    const html = productScreen({ ...product, chart_store: "Menor preço do dia" }, 1_800_000_000);
     expect(html).toContain('data-period="7"');
     expect(html).toMatch(/class="period on" data-period="all"/);
-    expect(html).toMatch(/Kabum.*mais barata hoje/s);
+    expect(html).toContain("Menor preço do dia"); // a linha que abre é o menor preço de cada dia, como no PC
   });
 
   it("período de 7 dias deixa de fora os dias antigos", () => {
@@ -94,6 +94,35 @@ describe("página do produto", () => {
 
   it("produto que sumiu do PC", () => {
     expect(productScreen(undefined)).toContain("não encontrado");
+  });
+});
+
+describe("gráfico por loja", () => {
+  const byStore = {
+    ...product,
+    chart_store: "Menor preço do dia",
+    chart_stores: ["Kabum", "Amazon"],
+    history: [
+      { d: "2026-12-01", avg: "2000.00", best: "1950.00", s: ["1950.00", "2100.00"] },
+      { d: "2026-12-02", avg: "1990.00", best: "1899.90", s: ["1899.90", null] },
+    ],
+  };
+
+  it("abre com o menor preço e a média; o botão Por loja troca para uma linha por loja", () => {
+    const html = productScreen(byStore, 1_800_000_000);
+    expect(html).toContain('data-chart-view="lowest" aria-pressed="true"');
+    expect(html).toContain('data-chart-view="stores" aria-pressed="false"');
+    expect(html).toContain("Por loja");
+    expect(html).toContain("line line-best");
+    expect(html).not.toContain("line line-s1");
+    const stores = productScreen(byStore, 1_800_000_000, "all", "stores");
+    expect(stores).toContain("line line-s1");
+    expect(stores).not.toContain("line line-best");
+    expect(stores).toContain('data-chart-view="stores" aria-pressed="true"');
+  });
+
+  it("sem lojas no histórico (PC antigo), não tem o botão", () => {
+    expect(productScreen(product, 1_800_000_000)).not.toContain("Por loja");
   });
 });
 
@@ -274,6 +303,41 @@ describe("página do voo", () => {
     expect(html).toContain("Um ponto por dia, preço total da viagem.");
     expect(html).not.toContain("mais barata hoje");
     expect(html).not.toContain("parcelado");
+  });
+
+  it("com as lojas da checagem, mostra Lojas de hoje no lugar de Voos de hoje, como no PC", () => {
+    const sellers = [
+      { name: "maxmilhas", price: "8200", airline: false, separate: false, deviation: "-8.9" },
+      { name: "<Gotogate>", price: "8300", airline: false, separate: true, deviation: "-7.8" },
+      { name: "TAP", price: "8550", airline: true, separate: false, deviation: "-5.0" },
+    ];
+    const withStores = {
+      ...flight,
+      options: [{ ...flight.options[0], sellers, returning: { numbers: "TP 83", departure: "13:00", arrival: "20:10", route: "LIS → GRU" } }],
+      chart_stores: ["maxmilhas", "TAP"],
+      history: [
+        { d: "2026-12-01", avg: "9000.00", best: "8800", s: ["8800", "9000"] },
+        { d: "2026-12-02", avg: "8900.00", best: "8200", s: ["8200", "8550"] },
+      ],
+    };
+    const html = flightScreen(withStores, 1_800_000_000);
+    expect(html).toContain("Lojas de hoje");
+    expect(html).not.toContain("Voos de hoje");
+    expect(html.indexOf("maxmilhas")).toBeLessThan(html.indexOf("&lt;Gotogate&gt;"));
+    expect(html).toContain("companhia aérea");
+    expect(html).toContain("ida e volta separadas");
+    expect(html).toMatch(/R\$\s8\.200,00/);
+    expect(html).toContain("Volta 13:00 → 20:10");
+    expect(html).toContain("TP 83");
+    expect(html).not.toContain("AD 1");
+    expect(html).toContain("Por loja");
+    expect(flightScreen(withStores, 1_800_000_000, "all", "stores")).toContain("line line-s2");
+  });
+
+  it("checagem sem lojas continua com Voos de hoje e sem o botão Por loja", () => {
+    const html = flightScreen(flight, 1_800_000_000);
+    expect(html).toContain("Voos de hoje");
+    expect(html).not.toContain("Por loja");
   });
 
   it("histórico com o menor e o maior preço já vistos e o que o Google diz hoje, como no PC", () => {

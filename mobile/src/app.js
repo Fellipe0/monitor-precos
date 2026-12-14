@@ -17,6 +17,7 @@ const store = new Store();
 let sync = null;
 let scanning = null;
 let period = "all"; // período do gráfico, como o padrão do PC
+let chartView = "lowest"; // "lowest" (menor preço e média) ou "stores" (Por loja), como no PC
 let adding = {}; // tela Adicionar produto: link, nome, esperando o PC, erro, item corrigido
 let linkWaiting = false; // iPhone no Safari leu o QR code: instalar antes de conectar
 let notice = null; // recado no topo da lista ("Pronto: … entrou na lista")
@@ -57,11 +58,17 @@ function render() {
   if (route.startsWith("#/p/") || route.startsWith("#/v/")) {
     const id = Number(route.slice(4));
     main.innerHTML = route.startsWith("#/p/")
-      ? views.productScreen(snapshot?.products.find((p) => p.id === id), Date.now() / 1000, period)
-      : views.flightScreen(snapshot?.flights?.find((f) => f.id === id), Date.now() / 1000, period);
+      ? views.productScreen(snapshot?.products.find((p) => p.id === id), Date.now() / 1000, period, chartView)
+      : views.flightScreen(snapshot?.flights?.find((f) => f.id === id), Date.now() / 1000, period, chartView);
     main.querySelectorAll("[data-period]").forEach((b) => {
       b.onclick = () => {
         period = b.dataset.period;
+        render();
+      };
+    });
+    main.querySelectorAll("[data-chart-view]").forEach((b) => {
+      b.onclick = () => {
+        chartView = b.dataset.chartView;
         render();
       };
     });

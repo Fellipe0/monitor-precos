@@ -68,14 +68,14 @@
     {% if f.last_price is not none and f.last_error %}<p class="note warn">Última checagem: {{ f.last_error }}</p>{% endif %}
     <p class="note">Preço total da viagem para {{ card.people }}{{ ", ida e volta" if f.return_date }}, como o
       Google Voos mostra. Valor médio é a média dos menores preços de cada dia; a faixa do Google entra
-      como o primeiro dia. Checado 1 vez por dia; ocupa {{ slots_per_flight }} vagas enquanto é monitorado.</p>
+      como o primeiro dia. Checado 1 vez por dia, com as lojas que vendem o voo mais barato; ocupa {{ slots_per_flight }} vagas enquanto é monitorado.</p>
 
     {% if not trashed %}
     <div class="hero-actions">
       {% if f.status.value != "ended" %}
       <button type="button" class="btn btn-primary" hx-post="/voos/{{ f.id }}/check"
               data-confirm-title="Checar agora?" data-confirm-ok="Checar agora"
-              hx-confirm="Gasta 1 busca da SerpApi (repetir em menos de 1 hora não gasta). Neste mês já foram {{ serpapi_used }} de {{ serpapi_limit }}.">
+              hx-confirm="Gasta até {{ 3 if f.return_date else 2 }} buscas da SerpApi: a lista, {{ 'a volta mais barata e ' if f.return_date }}as lojas que vendem o voo (repetir em menos de 1 hora não gasta). Neste mês já foram {{ serpapi_used }} de {{ serpapi_limit }}.">
         Checar agora</button>
       {% endif %}
       {% if f.status.value in ("monitoring", "paused") %}
@@ -97,6 +97,40 @@
   </div>
 </section>
 
+{% if sellers %}
+{% set best = options[0] %}
+<section class="panel">
+  <div class="offers-head">
+    <h2>Lojas de hoje <span class="muted small">do menor para o maior preço{% if quote %}, checado em {{ quote.captured_at|localtime }}{% endif %}</span></h2>
+  </div>
+  <p class="flight-legs">
+    <span class="airline"><strong>{{ best.airline }}</strong><small>{{ best.numbers }}</small></span>
+    <span class="legs"><span>Ida {{ best.departure }} → {{ best.arrival }}</span>
+      <span class="muted">{{ best.route }} · {{ best.duration }} · {{ "direto" if best.stops == 0 else (best.stops ~ (" parada" if best.stops == 1 else " paradas")) }}</span></span>
+    {% if best.returning %}
+    <span class="legs"><span>Volta {{ best.returning.departure }} → {{ best.returning.arrival }}</span>
+      <span class="muted">{{ best.returning.numbers }}{% if best.returning.route %} · {{ best.returning.route }}{% endif %}</span></span>
+    {% endif %}
+  </p>
+  <div class="table-wrap">
+  <table class="table-stack">
+    <thead><tr><th>Loja</th><th class="num">Preço</th><th>Diferença</th></tr></thead>
+    <tbody>
+    {% for s in sellers %}
+      <tr class="{{ 'best-row' if loop.first }}">
+        <td class="cell-head"><strong>{{ s.name }}</strong>{% if s.airline %} <span class="tag">companhia aérea</span>{% endif %}{% if s.separate %} <small class="muted">ida e volta separadas</small>{% endif %}</td>
+        <td class="num price" data-label="Preço">{{ s.price|brl }}</td>
+        <td data-label="Diferença">{{ ui.deviation(s.deviation) or "—" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="note">Opções de reserva do Google Voos para este voo{% if f.return_date %}, ida e volta{% endif %}, com o preço
+    total para todas as pessoas. O menor preço e o alerta usam a loja mais barata{% if f.google_flights_url %}:
+    <a href="{{ f.google_flights_url }}" target="_blank" rel="noopener noreferrer">abrir no Google Voos ↗</a>{% endif %}.</p>
+</section>
+{% else %}
 <section class="panel">
   <div class="offers-head">
     <h2>Voos de hoje <span class="muted small">do menor para o maior preço{% if quote %}, checado em {{ quote.captured_at|localtime }}{% endif %}</span></h2>
@@ -125,6 +159,8 @@
     {{ ui.empty("Ainda sem preço: o voo é checado logo depois de salvo e depois uma vez por dia.") }}
   {% endif %}
 </section>
+
+{% endif %}
 
 <section class="panel">
   <h2>Últimos alertas</h2>
@@ -170,7 +206,8 @@
     {% set chart_note = "Um ponto por dia, preço total da viagem." %}
     {% set best_hint = "" %}
     {% set chart_label = "Gráfico do menor preço de cada dia e do valor médio; use as setas para ver cada dia" %}
-    {% for c in charts %}{% include "partials/chart.html" %}{% endfor %}
+    {% set store_chart_label = "Gráfico do preço de cada loja e do valor médio; use as setas para ver cada dia" %}
+    {% include "partials/chart_views.html" %}
   {% else %}
     {{ ui.empty("Ainda sem preços.") }}
   {% endif %}

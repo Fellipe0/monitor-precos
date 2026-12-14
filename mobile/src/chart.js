@@ -1,5 +1,5 @@
 // Gráfico do histórico, igual ao da página do produto no PC (app/services/history.py, desenho
-// "narrow"): o valor médio e a loja mais barata hoje, com o preço que valia nela em cada dia.
+// "narrow"): o menor preço de cada dia e o valor médio; no "Por loja", a média e cada loja.
 // Mesmo eixo de R$, mesmas linhas de grade, datas, valores na ponta e cores.
 // tests/fixtures/mobile/chart.json guarda o que o PC desenha; test/chart.test.js compara.
 
@@ -53,13 +53,16 @@ function niceStep(span) {
 const dayLabel = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const dateLabel = (iso) => `${dayLabel(iso)}/${iso.slice(0, 4)}`;
 
-export function chartData(history, storeName) {
+// stores (nomes, na ordem do PC) liga o "Por loja": a média e uma linha por loja (d.s[i] em
+// cada dia), sem a linha do menor preço; o rótulo do fim fica na média e na 1ª loja, como no PC.
+export function chartData(history, storeName, stores = null) {
   const days = history || [];
   if (!days.length) return null;
-  const series = [
-    { key: "best", name: storeName || "Loja mais barata", values: days.map((d) => d.best ?? null) },
-    { key: "avg", name: "Valor médio", values: days.map((d) => d.avg ?? null) },
-  ];
+  const avg = { key: "avg", name: "Valor médio", values: days.map((d) => d.avg ?? null) };
+  const series = stores?.length
+    ? [avg, ...stores.map((name, i) => ({ key: `s${i + 1}`, name, values: days.map((d) => d.s?.[i] ?? null) }))]
+    : [{ key: "best", name: storeName || "Loja mais barata", values: days.map((d) => d.best ?? null) }, avg];
+  const labeled = stores?.length ? ["avg", "s1"] : ["best", "avg"];
   const cents = series.flatMap((s) => s.values).filter((v) => v != null).map(toCents);
   if (!cents.length) return null;
   let low = Math.min(...cents);
@@ -91,10 +94,11 @@ export function chartData(history, storeName) {
       penDown = true;
       end = { x: round1(xs[i]), y: vy, label: shortBrl(value) };
     });
+    if (end && !labeled.includes(s.key)) end.label = null;
     s.path = parts.join(" ");
     s.end = end;
   }
-  const ends = series.map((s) => s.end).filter(Boolean);
+  const ends = series.map((s) => s.end).filter((e) => e && e.label);
   if (ends.length === 2 && Math.abs(ends[0].y - ends[1].y) < 14) {
     const [upper, lower] = [...ends].sort((a, b) => a.y - b.y);
     upper.label_y = upper.y - 7;
@@ -131,10 +135,14 @@ export function chartData(history, storeName) {
 }
 
 // Os textos são os do produto; o voo passa os dele (app/web/templates/flight.html).
-const PRODUCT_TEXT = { bestHint: "mais barata hoje", note: "Um ponto por dia, pagando parcelado.", label: null };
+const PRODUCT_TEXT = {
+  bestHint: "",
+  note: "Um ponto por dia, pagando parcelado.",
+  label: "Gráfico do menor preço de cada dia e do valor médio",
+};
 
-export function chartSvg(history, storeName, text = PRODUCT_TEXT) {
-  const c = chartData(history, storeName);
+export function chartSvg(history, storeName, text = PRODUCT_TEXT, stores = null) {
+  const c = chartData(history, storeName, stores);
   if (!c) return `<p class="muted">Ainda não há histórico para o gráfico.</p>`;
   const legend = c.series
     .map(
@@ -155,8 +163,11 @@ export function chartSvg(history, storeName, text = PRODUCT_TEXT) {
     .map(
       (s) => `<path class="line line-${s.key}" d="${s.path}"/>${
         s.end
-          ? `<circle class="dot dot-${s.key}" cx="${s.end.x}" cy="${s.end.y}" r="4"/>
-             <text class="end-label" x="${s.end.x + 10}" y="${s.end.label_y + 4}">${esc(s.end.label)}</text>`
+          ? `<circle class="dot dot-${s.key}" cx="${s.end.x}" cy="${s.end.y}" r="4"/>${
+              s.end.label
+                ? `<text class="end-label" x="${s.end.x + 10}" y="${s.end.label_y + 4}">${esc(s.end.label)}</text>`
+                : ""
+            }`
           : ""
       }`,
     )
@@ -168,7 +179,7 @@ export function chartSvg(history, storeName, text = PRODUCT_TEXT) {
         <span class="muted small">${esc(text.note)}</span></figcaption>
       <div class="chart-wrap">
         <svg viewBox="0 0 ${c.width} ${c.height}" role="img"
-             aria-label="${esc(text.label || `Gráfico do valor médio e do preço da ${storeName || "loja mais barata"} por dia`)}">
+             aria-label="${esc(stores?.length ? "Gráfico do preço de cada loja e do valor médio" : text.label || `Gráfico do valor médio e do preço da ${storeName || "loja mais barata"} por dia`)}">
           ${ticks}${xLabels}
           <line class="crosshair" x1="0" x2="0" y1="${c.top}" y2="${c.bottom}" hidden/>
           ${lines}${hover}

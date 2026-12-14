@@ -23,7 +23,7 @@
           <path class="line line-{{ s.key }}" d="{{ s.path }}"/>
           {% if s.end %}
             <circle class="dot dot-{{ s.key }}" cx="{{ s.end.x }}" cy="{{ s.end.y }}" r="4"/>
-            <text class="end-label" x="{{ s.end.x + 10 }}" y="{{ s.end.label_y + 4 }}">{{ s.end.label }}</text>
+            {% if s.end.label %}<text class="end-label" x="{{ s.end.x + 10 }}" y="{{ s.end.label_y + 4 }}">{{ s.end.label }}</text>{% endif %}
           {% endif %}
         {% endfor %}
         {% for s in c.series %}<circle class="dot dot-{{ s.key }} hover-{{ s.key }}" r="4" hidden/>{% endfor %}

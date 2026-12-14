@@ -213,7 +213,7 @@ def add_flight(
 def flight_page(
     flight_id: int, request: Request, session: Session = Depends(get_session)
 ) -> Response:
-    """Página do voo: números, opções de hoje, alertas e histórico.
+    """Página do voo: números, lojas (ou opções) de hoje, alertas e histórico.
 
     Args:
         flight_id: Id do voo.
@@ -229,7 +229,21 @@ def flight_page(
     points = [SimpleNamespace(day=d.day, prices={0: d.price}, reference=d.reference) for d in days]
     best = SimpleNamespace(id=0)
     label = "Menor preço do dia"
+    extra = [
+        {"key": f"s{i}", "name": name, "values": [prices.get(d.day) for d in days]}
+        for i, (name, prices) in enumerate(
+            list(flights.store_history(session, flight).items())[: history.STORE_LINES], start=1
+        )
+    ]
     charts = [history.chart(points, best, label, size) for size in ("wide", "narrow")]
+    store_charts = (
+        [
+            history.chart(points, best, label, size, extra=extra, best_line=False)
+            for size in ("wide", "narrow")
+        ]
+        if extra
+        else []
+    )
     alerts = session.exec(
         select(FlightAlert)
         .where(FlightAlert.flight_id == flight.id)
@@ -237,15 +251,16 @@ def flight_page(
         .limit(10)
     ).all()
     reference = flight.reference_price
+    saved = flights.options(quote)
+    stores = (saved[0].get("sellers") or []) if saved else []
     context = {
         "flight": flight,
         "card": _card(session, flight),
         "quote": quote,
-        "options": [
-            o | {"deviation": _deviation(Decimal(o["price"]), reference)}
-            for o in flights.options(quote)
-        ],
+        "options": [o | {"deviation": _deviation(Decimal(o["price"]), reference)} for o in saved],
+        "sellers": [s | {"deviation": _deviation(Decimal(s["price"]), reference)} for s in stores],
         "charts": [c for c in charts if c],
+        "store_charts": [c for c in store_charts if c],
         "lowest": min(days, key=lambda d: d.price) if days else None,
         "highest": max(days, key=lambda d: d.price) if days else None,
         "alerts": alerts,
@@ -260,7 +275,7 @@ def flight_page(
 def check_now(
     flight_id: int, request: Request, session: Session = Depends(get_session)
 ) -> Response:
-    """Checa o voo agora (1 busca; repetida em menos de 1 h vem do cache da SerpApi).
+    """Checa o voo agora (até 3 buscas; repetida em menos de 1 h vem do cache da SerpApi).
 
     Args:
         flight_id: Id do voo.
