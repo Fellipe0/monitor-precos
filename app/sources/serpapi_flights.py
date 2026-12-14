@@ -215,7 +215,9 @@ def _store(option: dict) -> dict | None:
     }
 
 
-def _sellers(session: Session, flight: Flight, option: dict) -> tuple[list[dict], dict | None]:
+def _sellers(
+    session: Session, flight: Flight, option: dict
+) -> tuple[list[dict], dict | None, str | None]:
     """Busca as lojas que vendem o voo (1 busca em só ida, 2 em ida e volta).
 
     Em ida e volta, a volta usada é a mais barata para essa ida.
@@ -226,7 +228,8 @@ def _sellers(session: Session, flight: Flight, option: dict) -> tuple[list[dict]
         option: Opção de ida com departure_token ou booking_token.
 
     Returns:
-        As lojas, da mais barata para a mais cara, e a volta usada (None em só ida).
+        As lojas, da mais barata para a mais cara, a volta usada (None em só ida) e a página de
+        compra do Google Voos para exatamente esse voo (None se não veio).
 
     Raises:
         _NoReturn: Nenhuma volta com token de reserva.
@@ -251,7 +254,7 @@ def _sellers(session: Session, flight: Flight, option: dict) -> tuple[list[dict]
     data = serpapi.call(session, params(flight) | {"booking_token": token})
     stores = [s for s in map(_store, data.get("booking_options", [])) if s is not None]
     stores.sort(key=lambda s: Decimal(s["price"]))
-    return stores, returning
+    return stores, returning, (data.get("search_metadata") or {}).get("google_flights_url")
 
 
 def parse(data: dict) -> Reading:
@@ -291,7 +294,7 @@ def _add_sellers(session: Session, flight: Flight, reading: Reading) -> None:
     if not any(best.get(token) for token in TOKENS):
         return
     try:
-        stores, returning = _sellers(session, flight, best)
+        stores, returning, url = _sellers(session, flight, best)
     except _NoReturn:
         best["sellers"], best["returning"] = [], None
         return
@@ -303,6 +306,8 @@ def _add_sellers(session: Session, flight: Flight, reading: Reading) -> None:
         best["price"] = stores[0]["price"]
         reading.price = Decimal(best["price"])
     if stores:
+        if url:  # a página de compra deste par de voos, com as lojas dele
+            reading.google_url = url
         reading.seller = stores[0]["name"]
         reading.summary = f"{best['summary']} · {reading.seller}"
 

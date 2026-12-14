@@ -494,3 +494,76 @@ def test_chart_extra_lines_have_no_end_label() -> None:
     assert [s["key"] for s in chart["series"]] == ["best", "avg", "s1"]
     assert chart["series"][2]["end"]["label"] is None
     assert [r["name"] for r in chart["points"][0]["rows"]] == ["Menor", "Valor médio", "maxmilhas"]
+
+
+def test_link_opens_exactly_the_flight_pair_of_the_stores(
+    session: Session, full_api: list[dict], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O link do voo passa a ser a página de compra da ida e volta escolhidas, não a busca geral.
+
+    É a página do Google Voos com as lojas daquela ida e daquela volta, para comprar exatamente
+    o voo que o app mostrou; não gasta busca a mais.
+    """
+    booking = BOOKING | {
+        "search_metadata": {
+            "google_flights_url": "https://www.google.com/travel/flights/booking?tfs=PAR"
+        }
+    }
+    outbounds = OUTBOUNDS | {
+        "search_metadata": {"google_flights_url": "https://www.google.com/travel/flights?tfs=LISTA"}
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        """Responde conforme o token, com o link de cada página.
+
+        Args:
+            request: Requisição feita.
+
+        Returns:
+            A resposta simulada.
+        """
+        params = dict(request.url.params)
+        full_api.append(params)
+        if "booking_token" in params:
+            return httpx.Response(200, json=booking)
+        if "departure_token" in params:
+            return httpx.Response(200, json=RETURNS)
+        return httpx.Response(200, json=outbounds)
+
+    monkeypatch.setattr(
+        serpapi, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    reading = serpapi_flights.fetch(session, trip())
+    assert reading.google_url == "https://www.google.com/travel/flights/booking?tfs=PAR"
+    assert len(full_api) == 3
+
+
+def test_without_stores_the_link_stays_the_search(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Se as lojas não vierem, o link continua sendo a busca do Google Voos."""
+    session.add(SerpApiKey(key="chave-teste-0001"))
+    session.commit()
+    outbounds = OUTBOUNDS | {
+        "search_metadata": {"google_flights_url": "https://www.google.com/travel/flights?tfs=LISTA"}
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        """A lista vem; a volta vem vazia.
+
+        Args:
+            request: Requisição feita.
+
+        Returns:
+            A resposta simulada.
+        """
+        if "departure_token" in dict(request.url.params):
+            return httpx.Response(200, json={"error": "Google Flights hasn't returned any results"})
+        return httpx.Response(200, json=outbounds)
+
+    monkeypatch.setattr(
+        serpapi, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    reading = serpapi_flights.fetch(session, trip())
+    assert reading.google_url == "https://www.google.com/travel/flights?tfs=LISTA"
+    assert reading.price == Decimal("47772")
