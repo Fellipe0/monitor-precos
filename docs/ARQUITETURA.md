@@ -441,6 +441,11 @@ Aba própria (`app/web/flights.py`, `app/services/flights.py`), com a mesma idei
 - Fonte: `app/sources/serpapi_flights.py`, engine `google_flights` da SerpApi, com as mesmas
   chaves e a mesma cota (`app/sources/serpapi.py`). 1 busca por checagem; repetir em menos de
   1 h vem do cache da SerpApi e não gasta. Tudo em reais (`currency=BRL`, `gl=br`).
+- Preço: a busca pede a lista completa (`deep_search=true`) ordenada por preço (`sort_by=2`,
+  "Menores preços"). Sem `deep_search` a SerpApi lê a lista antes de o Google carregar as
+  agências e o preço vira o da companhia (ex.: R$ 47.772 da Azul com agências a R$ 21.748).
+  Continua 1 busca; só demora mais (timeout de 90 s). Quem vende (agência ou companhia) só vem
+  nas opções de reserva (`booking_token`), que custariam mais buscas e não são lidas.
 - Aeroportos: lista embutida em `app/data/airports.csv` (OurAirports, regerada por
   `scripts/refresh_airports.py`), buscada por cidade, nome ou código, sem rede. Cidade com mais
   de um aeroporto vira um lugar só ("São Paulo (CGH, GRU)") e a busca manda os códigos juntos.
