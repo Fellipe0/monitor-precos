@@ -359,6 +359,24 @@ def test_flight_page_without_stores_keeps_the_flights(client: TestClient, sessio
     assert "Lojas de hoje" not in page
 
 
+def test_flight_page_says_when_google_showed_no_stores(
+    client: TestClient, session: Session
+) -> None:
+    """Checagem que buscou as lojas e não veio nenhuma avisa na tela, em vez de só sumir."""
+    flight = saved(session, sellers=[], returning=None)
+    page = client.get(f"/voos/{flight.id}").text
+    assert "Voos de hoje" in page
+    assert "O Google Voos não mostrou lojas para este voo" in page
+
+
+def test_flight_page_before_stores_existed_has_no_warning(
+    client: TestClient, session: Session
+) -> None:
+    """Checagem de antes das lojas não ganha o aviso: ela nem chegou a buscar."""
+    flight = saved(session)
+    assert "não mostrou lojas" not in client.get(f"/voos/{flight.id}").text
+
+
 def test_check_now_says_how_many_searches_it_spends(client: TestClient, session: Session) -> None:
     """O "Checar agora" avisa o custo: até 3 buscas em ida e volta, até 2 só ida."""
     flight = saved(session)

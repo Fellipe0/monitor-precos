@@ -259,6 +259,8 @@ def flight_page(
         "quote": quote,
         "options": [o | {"deviation": _deviation(Decimal(o["price"]), reference)} for o in saved],
         "sellers": [s | {"deviation": _deviation(Decimal(s["price"]), reference)} for s in stores],
+        # buscou as lojas e não veio nenhuma (checagens antigas nem têm a chave)
+        "no_sellers": bool(saved) and "sellers" in saved[0] and not stores,
         "charts": [c for c in charts if c],
         "store_charts": [c for c in store_charts if c],
         "lowest": min(days, key=lambda d: d.price) if days else None,
