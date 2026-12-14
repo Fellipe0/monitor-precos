@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1f6f5c">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#12151a" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Preços">
@@ -12,13 +13,24 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="desktop.css">
 <link rel="stylesheet" href="app.css">
 <title>Price Monitor</title>
 </head>
 <body>
-<header class="top"><img src="icon-192.png" alt="" width="28" height="28"> Price Monitor</header>
-<div id="status-bar"></div>
-<main id="main"></main>
+<div class="shell">
+  <!-- O mesmo esqueleto das telas do PC (app/web/templates/base.html): barra no topo e menu embaixo. -->
+  <aside class="sidebar">
+    <a class="brand" href="#/" aria-label="Price Monitor: produtos">
+      <img src="icon-192.png" alt="" width="32" height="32"><span class="brand-name">Price Monitor</span>
+    </a>
+    <nav class="sidenav" id="nav" aria-label="Principal"></nav>
+  </aside>
+  <main class="content">
+    <div id="status-bar"></div>
+    <div id="main"></div>
+  </main>
+</div>
 <script type="module" src="app.js"></script>
 </body>
 </html>

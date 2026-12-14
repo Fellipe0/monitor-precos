@@ -71,3 +71,26 @@ describe("fila do que foi cadastrado no celular", () => {
     expect(label(newItem({ kind: "flight", origin: "GRU", destination: "LIS" }, 1))).toBe("Voo GRU → LIS");
   });
 });
+
+describe("voo na fila", () => {
+  const flight = (extra = {}) =>
+    newItem({ kind: "flight", origin: "GRU", destination: "Lisboa", outbound: "2027-03-12", return_date: null, adults: 1, children: 0, infants: 0, nonstop: false, ...extra }, 1);
+
+  it("o mesmo voo guardado duas vezes vira um item só", () => {
+    const first = enqueue([], flight());
+    const again = enqueue(first.queue, flight({ destination: " lisboa " }));
+    expect(again.duplicate).toBe(true);
+    expect(again.queue).toHaveLength(1);
+  });
+
+  it("outra data ou outras pessoas é outro voo", () => {
+    const first = enqueue([], flight());
+    expect(enqueue(first.queue, flight({ outbound: "2027-03-13" })).duplicate).toBe(false);
+    expect(enqueue(first.queue, flight({ adults: 2 })).duplicate).toBe(false);
+  });
+
+  it("produto e voo nunca são o mesmo cadastro", () => {
+    const first = enqueue([], flight());
+    expect(enqueue(first.queue, product("https://loja.com/a")).duplicate).toBe(false);
+  });
+});

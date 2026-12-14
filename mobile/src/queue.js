@@ -16,14 +16,21 @@ export function newItem(fields, now = Date.now() / 1000) {
   return item;
 }
 
-// Guarda o item. O mesmo link já esperando o PC não entra de novo; o que tinha dado erro
+// O que faz dois cadastros serem o mesmo: o link do produto; a rota, as datas e as pessoas do voo.
+const FLIGHT_KEY = ["origin", "destination", "outbound", "return_date", "adults", "children", "infants", "nonstop"];
+const norm = (v) => (typeof v === "string" ? v.trim().toLowerCase() : v ?? null);
+function same(a, b) {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "product") return sameUrl(a.url, b.url);
+  return FLIGHT_KEY.every((k) => norm(a[k]) === norm(b[k]));
+}
+
+// Guarda o item. O mesmo cadastro já esperando o PC não entra de novo; o que tinha dado erro
 // sai e dá lugar ao pedido novo.
 export function enqueue(queue, item) {
-  if (item.kind === "product") {
-    const waiting = queue.find((i) => i.kind === "product" && !i.error && sameUrl(i.url, item.url));
-    if (waiting) return { queue, item: waiting, duplicate: true };
-    queue = queue.filter((i) => !(i.kind === "product" && i.error && sameUrl(i.url, item.url)));
-  }
+  const waiting = queue.find((i) => !i.error && same(i, item));
+  if (waiting) return { queue, item: waiting, duplicate: true };
+  queue = queue.filter((i) => !(i.error && same(i, item)));
   return { queue: [...queue, item], item, duplicate: false };
 }
 
@@ -50,7 +57,7 @@ export function sendable(queue) {
 }
 
 export function label(item) {
-  if (item.kind === "flight") return `Voo ${item.origin} → ${item.destination}`;
+  if (item.kind === "flight") return `Voo ${item.origin} ${item.return_date ? "⇄" : "→"} ${item.destination}`;
   if (item.title) return item.title;
   try {
     return new URL(item.url).hostname.replace(/^www\./, "");

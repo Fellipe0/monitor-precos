@@ -461,7 +461,10 @@ Aba própria (`app/web/flights.py`, `app/services/flights.py`), com a mesma idei
 
 ## App do celular
 
-PWA em `mobile/` (JavaScript puro, empacotado com esbuild), publicado no GitHub Pages pelo
+PWA em `mobile/` (JavaScript puro, empacotado com esbuild). O visual é o do PC: o build copia
+`app/web/static/app.css` para `dist/desktop.css` e as telas (`mobile/src/views.js`) usam o mesmo
+HTML e as mesmas classes dos templates (barra no topo, menu embaixo, `row-card`, `hero`,
+`table-stack`, formulário de voo); `mobile/public/app.css` tem só o que é do celular. Publicado no GitHub Pages pelo
 workflow `mobile-pages.yml` (<https://fellipe0.github.io/monitor-precos/>, `MOBILE_APP_URL`).
 Não tem servidor do projeto nem conta: cada PC é o servidor dos próprios celulares.
 
@@ -498,8 +501,11 @@ Não tem servidor do projeto nem conta: cada PC é o servidor dos próprios celu
   de cada celular, aceita só a fila assinada pela chave do próprio celular, atende um item por vez
   e, pelo `req`, nunca cadastra o mesmo pedido duas vezes. Cada resposta vai no `added` efêmero e
   na caixa "done" (as 30 mais recentes), que o celular lê ao abrir. Resposta boa tira o item da
-  fila; recusa fica no item com o motivo (Corrigir ou Remover); `retry` (voo, ou tipo que este PC
-  não conhece) deixa o item esperando uma versão do PC que saiba cadastrar. Com o PC ligado, a tela
+  fila; recusa fica no item com o motivo (Corrigir ou Remover); `retry` (tipo que este PC não
+  conhece) deixa o item esperando uma versão do PC que saiba cadastrar. Voo (`kind: "flight"`,
+  com origin, destination, outbound, return_date, adults, children, infants, nonstop) passa por
+  `flights.add_from_phone`: as regras do formulário da aba Voos, sem duplicar o mesmo voo, e a
+  1ª checagem em segundo plano. Com o PC ligado, a tela
   espera a resposta por até 90 s; com ele desligado, guarda e volta para a lista na hora.
 - **PC desligado.** O celular considera o PC ligado se o último sinal de vida tem menos de 12
   minutos. Fora disso, mostra a lista salva (localStorage) com o aviso de que os preços não estão

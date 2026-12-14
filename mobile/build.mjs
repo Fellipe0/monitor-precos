@@ -9,6 +9,8 @@ const stamp = `${version}-${Date.now().toString(36)}`;
 rmSync("dist", { recursive: true, force: true });
 mkdirSync("dist");
 cpSync("public", "dist", { recursive: true });
+// O visual é o do PC: o mesmo CSS responsivo do app (só uma fonte da verdade).
+cpSync("../app/web/static/app.css", "dist/desktop.css");
 await build({
   entryPoints: ["src/main.js"],
   bundle: true,

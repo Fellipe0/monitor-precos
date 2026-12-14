@@ -126,11 +126,12 @@ async function main() {
   const phone = await phoneCtx.newPage();
   phone.on("pageerror", (e) => check(false, `erro na página do celular: ${e.message}`));
   await phone.goto(appUrl);
+  await phone.screenshot({ path: join(work, "pareamento.png") });
   await phone.getByRole("button", { name: "Ler QR code" }).click();
 
   // 3. Funciona: lista com os preços do PC e o status de conectado.
-  await phone.locator(".product").first().waitFor({ timeout: 30000 });
-  const titles = await phone.locator(".product .title").allTextContents();
+  await phone.locator(".products .row-card").first().waitFor({ timeout: 30000 });
+  const titles = await phone.locator(".products .row-card h3").allTextContents();
   check(titles.includes("Lava-louças 14 serviços") && titles.includes("Cooktop de indução 4 bocas"), `lista chegou no celular: ${titles.join(", ")}`);
   check(/R\$\s?3\.299,00/.test(await phone.locator(".products").innerText()), "menor preço aparece na lista");
   await phone.locator(".status.ok").waitFor({ timeout: 30000 });
@@ -138,7 +139,7 @@ async function main() {
   await phone.screenshot({ path: join(work, "lista.png") });
 
   // 3b. Adicionar produto pelo celular: o PC lê o link, salva e a lista do celular já traz.
-  await phone.getByRole("link", { name: "+ Adicionar produto" }).click();
+  await phone.locator(".page-head a[href='#/add']").click();
   await phone.locator("#add-url").fill("https://www.kabum.com.br/produto/999/air-fryer-e2e");
   // A lista nova ou o sinal de vida do PC podem chegar enquanto a pessoa digita: a tela
   // redesenha, mas o link digitado continua lá.
@@ -151,7 +152,7 @@ async function main() {
   const added = await phone.locator(".notice").waitFor({ timeout: 30000 }).then(() => true, () => false);
   check(added && /Air fryer 5 litros.*entrou na lista/.test(await phone.locator(".notice").innerText()),
     "produto adicionado pelo celular entra na lista do PC");
-  await phone.locator(".product .title", { hasText: "Air fryer 5 litros" }).waitFor({ timeout: 30000 });
+  await phone.locator(".products .row-card h3", { hasText: "Air fryer 5 litros" }).waitFor({ timeout: 30000 });
   check(true, "lista do celular já mostra o produto novo");
   await phone.screenshot({ path: join(work, "adicionado.png") });
   await pcPage.goto("/");
@@ -173,10 +174,10 @@ async function main() {
   check(direct, "conexão direta com o PC aberta");
 
   // 5. Página do produto: ofertas, botão da loja e gráfico.
-  await phone.locator(".product").first().click();
-  await phone.locator(".offers li").first().waitFor();
-  check((await phone.locator(".offers li").count()) === 2, "produto mostra as duas lojas");
-  check((await phone.getByRole("link", { name: "Abrir loja" }).count()) === 1, "botão Abrir loja");
+  await phone.locator(".products .row-card").first().click();
+  await phone.locator(".offers tbody tr").first().waitFor();
+  check((await phone.locator(".offers tbody tr").count()) === 2, "produto mostra as duas lojas");
+  check((await phone.locator(".hero-actions").getByRole("link", { name: /Abrir loja/ }).count()) === 1, "botão Abrir loja");
   check((await phone.locator(".chart svg").count()) === 1, "gráfico do histórico");
   check((await phone.locator(".chart .line-best").count()) === 1 && (await phone.locator(".chart .line-avg").count()) === 1,
     "gráfico com as duas linhas do PC (loja mais barata hoje e valor médio)");
@@ -201,26 +202,42 @@ async function main() {
   await phone.locator(".status.warn").waitFor({ timeout: 45000 });
   const warn = await phone.locator(".status").innerText();
   check(/PC desligado ou app fechado/.test(warn) && /não estão sendo atualizados/.test(warn), `aviso com o PC desligado: "${warn}"`);
-  check((await phone.locator(".product").count()) === 3, "lista da última sincronização continua visível");
+  check((await phone.locator(".products .row-card").count()) === 3, "lista da última sincronização continua visível");
   await phone.screenshot({ path: join(work, "pc-desligado.png") });
 
   // 6b. Cadastrar com o PC desligado: o produto fica guardado no celular, em "Aguardando o PC".
   const offlineLink = "https://www.kabum.com.br/produto/1000/ventilador-e2e";
-  await phone.getByRole("link", { name: "+ Adicionar produto" }).click();
+  await phone.locator(".page-head a[href='#/add']").click();
   await phone.locator("#add-url").fill(offlineLink);
   await phone.getByRole("button", { name: "Adicionar" }).click();
   await phone.locator(".queue").waitFor({ timeout: 5000 });
   check(/Guardado no celular/.test(await phone.locator(".notice").innerText()), "com o PC desligado, o cadastro é guardado na hora");
   check(/Aguardando o PC/.test(await phone.locator(".queue").innerText()) && /kabum\.com\.br/.test(await phone.locator(".queue").innerText()),
     "lista mostra o produto aguardando o PC");
-  await phone.screenshot({ path: join(work, "aguardando-pc.png") });
+
+  // 6c. Voo com o PC desligado: mesma fila.
+  await phone.locator(".page-head a[href='#/add']").click();
+  await phone.getByRole("tab", { name: "Voo" }).click();
+  await phone.locator("#origin").fill("São Paulo (GRU, CGH)");
+  await phone.locator("#destination").fill("Lisboa");
+  await phone.locator("input[name=outbound]").fill("2027-03-12");
+  await phone.locator("input[name=return_date]").fill("2027-03-26");
+  await phone.locator("#pax summary").click();
+  await phone.getByRole("button", { name: "Mais adultos" }).click();
+  await phone.getByRole("button", { name: "Pronto" }).click();
+  check((await phone.locator("#pax-text").innerText()) === "2 adultos", "escolhe as pessoas como no PC");
+  await phone.screenshot({ path: join(work, "adicionar-voo.png"), fullPage: true });
+  await phone.getByRole("button", { name: "Monitorar voo" }).click();
+  await phone.locator(".queue li").nth(1).waitFor({ timeout: 5000 });
+  check(/Voo São Paulo \(GRU, CGH\) ⇄ Lisboa/.test(await phone.locator(".queue").innerText()), "voo também fica aguardando o PC");
+  await phone.screenshot({ path: join(work, "aguardando-pc.png"), fullPage: true });
 
   // 7. Sem internet no celular: abre do cache, com o que está esperando o PC.
   await phoneCtx.setOffline(true);
   await phone.reload();
-  check((await phone.locator(".product").count()) === 3, "abre sem internet, com a lista salva");
+  check((await phone.locator(".products .row-card").count()) === 3, "abre sem internet, com a lista salva");
   check(/Sem internet/.test(await phone.locator(".status").innerText()), "status diz que está sem internet");
-  check((await phone.locator(".queue li").count()) === 1, "cadastro guardado continua lá sem internet");
+  check((await phone.locator(".queue li").count()) === 2, "cadastros guardados continuam lá sem internet");
 
   // 8. O PC liga de novo, com o app do celular fechado: ele pega o cadastro guardado nos relays.
   await phoneCtx.setOffline(false);
@@ -233,6 +250,9 @@ async function main() {
   await pcPage.goto("/");
   check(arrived, "PC ligado de novo cadastra o produto guardado no celular, sem o celular aberto");
   check(((await pcPage.locator("main").innerText()).match(/Ventilador de teto/g) || []).length === 1, "cadastrado uma vez só");
+  await pcPage.goto("/voos");
+  check(/São Paulo ⇄ Lisboa/.test(await pcPage.locator("main").innerText()), "PC cadastra o voo guardado no celular");
+  await pcPage.goto("/");
   // Ao abrir o app do celular, a resposta do PC tira o item da fila e avisa.
   const phoneAgain = await phoneCtx.newPage();
   phoneAgain.on("pageerror", (e) => check(false, `erro na página do celular: ${e.message}`));
@@ -240,11 +260,14 @@ async function main() {
   const cleared = await phoneAgain.waitForFunction(() => !document.querySelector(".queue"), null, { timeout: 30000 })
     .then(() => true, () => false);
   check(cleared, "celular tira o item de Aguardando o PC quando o PC responde");
-  check(/Ventilador de teto.*entrou na lista/.test(await phoneAgain.locator(".notice").innerText().catch(() => "")),
-    "celular avisa que o produto guardado entrou na lista");
-  await phoneAgain.locator(".product .title", { hasText: "Ventilador de teto" }).waitFor({ timeout: 30000 }).catch(() => {});
-  check((await phoneAgain.locator(".product .title", { hasText: "Ventilador de teto" }).count()) === 1, "lista do celular traz o produto");
+  const notices = await phoneAgain.locator(".notice").innerText().catch(() => "");
+  check(/entr(ou|aram) na lista/.test(notices), `celular avisa que o cadastro guardado entrou na lista: "${notices}"`);
+  await phoneAgain.locator(".products .row-card h3", { hasText: "Ventilador de teto" }).waitFor({ timeout: 30000 }).catch(() => {});
+  check((await phoneAgain.locator(".products .row-card h3", { hasText: "Ventilador de teto" }).count()) === 1, "lista do celular traz o produto");
   await phoneAgain.screenshot({ path: join(work, "entregue.png") });
+  await phoneAgain.goto(appUrl + "#/settings");
+  await phoneAgain.locator(".settings").waitFor();
+  await phoneAgain.screenshot({ path: join(work, "ajustes.png") });
 
   // 9. Remover o aparelho no PC: confirma na janela do app e o card some.
   await pcPage.goto("/devices");

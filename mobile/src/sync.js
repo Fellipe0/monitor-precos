@@ -248,12 +248,19 @@ export class Sync {
   // "Adicionar produto": o pedido fica guardado no celular (fila nos relays, que o PC lê ao
   // ligar) e também vai direto para o PC. Com o PC ligado, espera a resposta por até waitMs:
   // { ok, id, title, error, needs_title, already }. Sem resposta a tempo: { queued: true }.
-  async addProduct(url, title, { waitMs = ADD_TIMEOUT_MS } = {}) {
+  addProduct(url, title, options) {
+    return this.#submit({ kind: "product", url, title: title || null }, options);
+  }
+
+  // "Adicionar voo": { origin, destination, outbound, return_date, adults, children, infants,
+  // nonstop }. O PC cadastra como o formulário da aba Voos; mesmo caminho do produto.
+  addFlight(fields, options) {
+    return this.#submit({ kind: "flight", ...fields }, options);
+  }
+
+  async #submit(fields, { waitMs = ADD_TIMEOUT_MS } = {}) {
     // O prazo começa antes de cifrar: a resposta tem que vir em waitMs desde o toque.
-    const { queue: updated, item, duplicate } = queue.enqueue(
-      this.store.queue,
-      queue.newItem({ kind: "product", url, title: title || null }, this.now()),
-    );
+    const { queue: updated, item, duplicate } = queue.enqueue(this.store.queue, queue.newItem(fields, this.now()));
     if (duplicate) return { queued: true, duplicate: true, item };
     this.store.queue = updated;
     const answer = new Promise((resolve) => {
@@ -292,9 +299,12 @@ export class Sync {
 
   // Manda um cadastro direto para o PC (evento efêmero): chega na hora se ele estiver ligado.
   async #sendDirect(item) {
-    if (item.kind !== "product") return 0;
     this.lastSent.set(item.req, this.now());
-    const content = await crypto.encrypt(this.secret, { t: "add", req: item.req, url: item.url, title: item.title || null });
+    const { at: _at, note: _note, error: _error, needsTitle: _needsTitle, ...fields } = item;
+    const message = item.kind === "product"
+      ? { t: "add", req: item.req, url: item.url, title: item.title || null } // o PC antigo só lê isto
+      : { ...fields, t: "add" };
+    const content = await crypto.encrypt(this.secret, message);
     return this.relays.publish(crypto.signEvent(this.pairing.me, KIND_SIGNAL, [["p", this.pairing.pc]], content));
   }
 

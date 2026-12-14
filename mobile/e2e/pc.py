@@ -79,7 +79,7 @@ def _seed() -> None:
 _seed()
 
 # "Adicionar produto" pelo celular sem internet: a página da loja de teste é lida daqui.
-from app.services import adding, discovery  # noqa: E402
+from app.services import adding, discovery, flights  # noqa: E402
 from app.services.preview import PreviewResult  # noqa: E402
 from app.sources.base import ProductData  # noqa: E402
 
@@ -106,6 +106,7 @@ def _fake_preview(session, url):
 adding.preview = _fake_preview
 adding.validate_url = lambda url: None
 discovery.run_reserved = lambda product_id: None  # sem buscar nas outras lojas (sem internet)
+flights.check = lambda session, flight: None  # sem Google Voos (sem internet)
 
 import uvicorn  # noqa: E402
 

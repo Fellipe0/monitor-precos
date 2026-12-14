@@ -317,6 +317,19 @@ describe("fila do que foi cadastrado com o PC desligado", () => {
     expect(sent.at(-1)).toMatchObject({ req: item.req, url: "https://loja.com/a" });
   });
 
+  it("voo vai para a fila e direto para o PC, com a rota, as datas e as pessoas", async () => {
+    const { relay, sync, store } = await started();
+    const flight = { origin: "GRU", destination: "Lisboa", outbound: "2027-03-12", return_date: null, adults: 2, children: 0, infants: 0, nonstop: true };
+    const answer = await sync.addFlight(flight, { waitMs: 0 });
+    expect(answer.queued).toBe(true);
+    expect(store.queue[0]).toMatchObject({ kind: "flight", ...flight });
+    const queued = await crypto.decrypt(secret, (await queueEvents(relay)).at(-1).content);
+    expect(queued.items[0]).toMatchObject({ kind: "flight", origin: "GRU", adults: 2 });
+    const direct = await crypto.decrypt(secret, relay.published.filter((e) => e.kind === KIND_SIGNAL).at(-1).content);
+    expect(direct).toMatchObject({ t: "add", kind: "flight", req: store.queue[0].req, destination: "Lisboa" });
+    expect(direct.at).toBeUndefined();
+  });
+
   it("remover tira da fila e da caixa postal", async () => {
     const { relay, sync, store } = await started();
     await sync.addProduct("https://loja.com/a", null, { waitMs: 0 });
