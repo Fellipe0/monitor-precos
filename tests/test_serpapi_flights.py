@@ -47,19 +47,20 @@ def test_round_trip_search_sends_route_dates_people_and_brazilian_currency() -> 
         "engine": "google_flights", "departure_id": "GRU,CGH", "arrival_id": "LIS",
         "outbound_date": "2027-03-12", "return_date": "2027-03-26", "type": "1",
         "adults": 2, "children": 1, "infants_on_lap": 0, "stops": "1",
-        "currency": "BRL", "gl": "br", "hl": "pt-br", "sort_by": "2", "deep_search": "true",
+        "currency": "BRL", "gl": "br", "hl": "pt-br",
     }  # fmt: skip
 
 
-def test_search_asks_for_the_fully_loaded_list_sorted_by_price() -> None:
-    """A busca pede a lista completa (como no navegador) e ordenada pelo menor preço.
+def test_search_leaves_out_the_options_that_empty_the_google_results() -> None:
+    """A busca não manda deep_search nem sort_by: com qualquer um deles o Google Voos volta vazio.
 
-    Sem deep_search a SerpApi devolve a lista antes de o Google carregar as agências, e o
-    preço vira o da companhia (R$ 47.772 em vez dos R$ 21.748 de uma agência).
+    Com 8 adultos, só direto, GYN → MCZ, a SerpApi respondeu "Google Flights hasn't returned
+    any results" com deep_search=true e também com sort_by=2; sem os dois, trouxe o voo. O
+    preço das agências vem das lojas (booking_options), e a ordem por preço é feita no app.
     """
     params = serpapi_flights.params(flight())
-    assert params["deep_search"] == "true"
-    assert params["sort_by"] == "2"  # 2 = "Menores preços" do Google Voos
+    assert "deep_search" not in params
+    assert "sort_by" not in params
 
 
 def test_one_way_search_has_no_return_date_and_any_stops() -> None:
@@ -152,8 +153,8 @@ def test_fetch_counts_every_search_in_the_shared_quota(session: Session, api: li
     assert serpapi.usage_this_month(session) == len(api) == 2  # a volta veio sem lojas
 
 
-def test_search_waits_for_the_slower_deep_search() -> None:
-    """A busca completa demora mais: o cliente espera até 90 s antes de desistir."""
+def test_search_waits_for_the_slow_flight_search() -> None:
+    """A busca do Google Voos pode demorar: o cliente espera até 90 s antes de desistir."""
     with serpapi._client() as client:
         assert client.timeout.read == 90
 

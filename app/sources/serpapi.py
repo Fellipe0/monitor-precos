@@ -74,7 +74,7 @@ def _client() -> httpx.Client:
     """Cliente HTTP para a SerpApi.
 
     Returns:
-        O cliente, com timeout de 90 s: a busca completa do Google Voos (deep_search) demora.
+        O cliente, com timeout de 90 s: a busca do Google Voos pode demorar.
     """
     return httpx.Client(timeout=90)
 
