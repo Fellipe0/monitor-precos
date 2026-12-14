@@ -443,10 +443,10 @@ Aba própria (`app/web/flights.py`, `app/services/flights.py`), com a mesma idei
 - Fonte: `app/sources/serpapi_flights.py`, engine `google_flights` da SerpApi, com as mesmas
   chaves e a mesma cota (`app/sources/serpapi.py`). Até 3 buscas por checagem (ver "Quem
   vende"); repetir em menos de 1 h vem do cache da SerpApi e não gasta. Tudo em reais (`currency=BRL`, `gl=br`).
-- Preço: a busca pede a lista completa (`deep_search=true`) ordenada por preço (`sort_by=2`,
-  "Menores preços"). Sem `deep_search` a SerpApi lê a lista antes de o Google carregar as
-  agências e o preço vira o da companhia (ex.: R$ 47.772 da Azul com agências a R$ 21.748).
-  Só demora mais (timeout de 90 s).
+- Preço: a busca não manda `deep_search` nem `sort_by`. Com qualquer um dos dois o Google Voos
+  devolveu a busca vazia ("Google Flights hasn't returned any results", 8 adultos, só direto,
+  GYN → MCZ); sem eles, trouxe o voo. A lista traz o preço da companhia (ex.: R$ 47.772 da
+  Azul); o das agências (ex.: R$ 21.748) vem das lojas, abaixo. O app ordena a lista por preço.
 - Quem vende: na mesma checagem, o voo mais barato ganha as opções de reserva do Google
   (`booking_options`): em ida e volta, 1 busca com o `departure_token` dele traz as voltas e a
   mais barata dá o `booking_token`; só ida já vem com o `booking_token`. Mais 1 busca com ele
@@ -456,6 +456,8 @@ Aba própria (`app/web/flights.py`, `app/services/flights.py`), com a mesma idei
   direto · maxmilhas"). Se essas buscas falharem, fica o preço da lista. A página do voo mostra
   "Lojas de hoje" (o voo, a volta usada e cada loja com a diferença para o valor médio) no
   lugar de "Voos de hoje", sem gastar busca; checagem sem lojas continua com "Voos de hoje".
+  Quando a checagem buscou as lojas e o Google não trouxe nenhuma (`sellers` vazio; acontece
+  com 8 adultos, por exemplo), "Voos de hoje" ganha um aviso com o link do Google Voos.
   O histórico de cada loja sai dessas checagens guardadas (`flights.store_history`, o menor
   preço do dia de cada loja). O gráfico do voo abre com o menor preço do dia e o valor médio;
   o botão "Por loja" troca para uma linha por loja (até 8, cores `.key-s1` a `.key-s8`) e o

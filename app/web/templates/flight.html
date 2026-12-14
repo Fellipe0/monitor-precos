@@ -135,6 +135,11 @@
   <div class="offers-head">
     <h2>Voos de hoje <span class="muted small">do menor para o maior preço{% if quote %}, checado em {{ quote.captured_at|localtime }}{% endif %}</span></h2>
   </div>
+  {% if no_sellers %}
+  <p class="note warn">O Google Voos não mostrou lojas para este voo na última checagem, então o preço é o da lista
+    (em geral, o da companhia){% if f.google_flights_url %}. Confira as lojas no
+    <a href="{{ f.google_flights_url }}" target="_blank" rel="noopener noreferrer">Google Voos ↗</a>{% endif %}.</p>
+  {% endif %}
   {% if options %}
   <div class="table-wrap">
   <table class="table-stack">

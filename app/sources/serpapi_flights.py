@@ -2,7 +2,7 @@
 
 Usa a mesma cota do Google Shopping (app/sources/serpapi.py). Cada checagem faz:
 
-1. a lista de voos (ida), completa como no navegador (deep_search) e ordenada por preço;
+1. a lista de voos (ida), que o app ordena por preço;
 2. em ida e volta, as voltas do voo mais barato (departure_token), para achar a mais barata;
 3. as opções de reserva desse par (booking_token): todas as lojas (agências e a companhia)
    que vendem o mesmo voo, com o preço de cada uma.
@@ -86,13 +86,8 @@ def params(flight: Flight) -> dict:
         "currency": "BRL",
         "gl": "br",
         "hl": "pt-br",
-        # 2 = "Menores preços": o preço de cada voo é o da opção de reserva mais barata
-        # (agência ou companhia), não o da companhia.
-        "sort_by": "2",
-        # Sem deep_search a SerpApi lê a lista antes de o Google carregar as agências e
-        # devolve o preço da companhia; com ele, a lista é a mesma do navegador (mais lenta,
-        # mesma 1 busca da cota).
-        "deep_search": "true",
+        # Sem deep_search nem sort_by: com qualquer um deles o Google Voos devolveu a busca
+        # vazia (8 adultos, só direto). O preço das agências vem das lojas (booking_options).
     }
     return query
 
