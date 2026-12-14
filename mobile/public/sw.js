@@ -39,7 +39,7 @@ self.addEventListener("push", (e) => {
       body: data.body || "",
       icon: "icon-192.png",
       badge: "icon-192.png",
-      tag: data.product ? `produto-${data.product}` : undefined,
+      tag: data.product ? `produto-${data.product}` : data.flight ? `voo-${data.flight}` : undefined,
       data,
     }),
   );
@@ -47,12 +47,14 @@ self.addEventListener("push", (e) => {
 
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  const product = e.notification.data?.product;
-  const target = product ? `./#/p/${product}` : "./#/";
+  // Alerta de produto abre o produto; de voo, o voo.
+  const { product, flight } = e.notification.data || {};
+  const route = product ? `#/p/${product}` : flight ? `#/v/${flight}` : "#/";
+  const target = `./${route}`;
   e.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
       for (const client of list) {
-        client.postMessage({ open: product });
+        client.postMessage({ route });
         return client.focus();
       }
       return self.clients.openWindow(target);

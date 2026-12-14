@@ -85,6 +85,17 @@ def test_every_phone_with_alerts_on_gets_the_notification(session):
     assert vapid == devices.identity(session).vapid_private
 
 
+def test_flight_alert_tells_the_phone_which_flight_to_open(session):
+    """O alerta de voo diz ao celular qual voo abrir quando a notificação é tocada."""
+    _phone(session, "iPhone")
+    send = Recorder()
+
+    alerts.notify_phones(session, "✈️ Rio → Salvador", "R$ 900,00", None, "https://g/x", send, 4)
+
+    assert send.calls[0][1]["flight"] == 4
+    assert send.calls[0][1]["product"] is None
+
+
 def test_phone_that_cancelled_alerts_loses_the_subscription(session):
     """Celular que cancelou os alertas perde a assinatura."""
     phone = _phone(session)

@@ -130,13 +130,16 @@ export function chartData(history, storeName) {
   };
 }
 
-export function chartSvg(history, storeName) {
+// Os textos são os do produto; o voo passa os dele (app/web/templates/flight.html).
+const PRODUCT_TEXT = { bestHint: "mais barata hoje", note: "Um ponto por dia, pagando parcelado.", label: null };
+
+export function chartSvg(history, storeName, text = PRODUCT_TEXT) {
   const c = chartData(history, storeName);
   if (!c) return `<p class="muted">Ainda não há histórico para o gráfico.</p>`;
   const legend = c.series
     .map(
       (s) => `<span class="legend-item"><span class="key key-${s.key}" aria-hidden="true"></span>
-        ${esc(s.name)}${s.key === "best" ? ` <span class="muted">(mais barata hoje)</span>` : ""}</span>`,
+        ${esc(s.name)}${s.key === "best" && text.bestHint ? ` <span class="muted">(${esc(text.bestHint)})</span>` : ""}</span>`,
     )
     .join("");
   const ticks = c.ticks
@@ -162,10 +165,10 @@ export function chartSvg(history, storeName) {
   return `
     <figure class="chart" data-chart data-points="${esc(JSON.stringify(c.points))}">
       <figcaption class="legend">${legend}
-        <span class="muted small">Um ponto por dia, pagando parcelado.</span></figcaption>
+        <span class="muted small">${esc(text.note)}</span></figcaption>
       <div class="chart-wrap">
         <svg viewBox="0 0 ${c.width} ${c.height}" role="img"
-             aria-label="Gráfico do valor médio e do preço da ${esc(storeName || "loja mais barata")} por dia">
+             aria-label="${esc(text.label || `Gráfico do valor médio e do preço da ${storeName || "loja mais barata"} por dia`)}">
           ${ticks}${xLabels}
           <line class="crosshair" x1="0" x2="0" y1="${c.top}" y2="${c.bottom}" hidden/>
           ${lines}${hover}

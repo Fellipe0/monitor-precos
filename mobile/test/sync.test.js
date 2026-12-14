@@ -136,6 +136,19 @@ describe("caixa postal", () => {
     expect(merged.products[0].history).toEqual([{ d: "2026-12-01" }]);
     expect(merged.products[1].history).toEqual([]);
   });
+
+  it("lista enxugada mantém o histórico dos voos que já estava salvo", () => {
+    const old = { generated_at: 1, products: [], flights: [{ id: 7, history: [{ d: "2026-12-01" }] }] };
+    const slim = { generated_at: 2, products: [], flights: [{ id: 7, history: [] }, { id: 8, history: [] }] };
+    const merged = mergeSnapshot(old, slim, true);
+    expect(merged.flights[0].history).toEqual([{ d: "2026-12-01" }]);
+    expect(merged.flights[1].history).toEqual([]);
+  });
+
+  it("lista enxugada de um PC antigo, sem voos, continua funcionando", () => {
+    const merged = mergeSnapshot({ products: [] }, { products: [] }, true);
+    expect(merged.flights).toBeUndefined();
+  });
 });
 
 describe("olá para o PC", () => {

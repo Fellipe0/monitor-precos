@@ -477,8 +477,11 @@ Não tem servidor do projeto nem conta: cada PC é o servidor dos próprios celu
 - **Transporte.** Eventos Nostr (NIP-01) nos relays de `MOBILE_RELAYS`. Conteúdo sempre em
   AES-256-GCM com o segredo do celular, sobre zlib. A tag `d` de cada caixa é um hash do segredo,
   então quem lê o relay não sabe o que é nem de quem é.
-  - kind 30078 (substituível): `snapshot` (a lista, até 60 kB; acima disso vai sem histórico e
-    depois com até 3 lojas por produto), `beat` (sinal de vida a cada 5 min) e `hello`.
+  - kind 30078 (substituível): `snapshot` (produtos, voos, lojas e lixeira, montados em
+    `app/mobile/snapshot.py`, até 60 kB; acima disso vai sem os históricos e depois com até 3
+    lojas por produto e 3 opções por voo; o celular mantém o histórico que já tinha),
+    `beat` (sinal de vida a cada 5 min) e `hello`. PC antigo, que não manda voos, lojas ou
+    lixeira: essas abas do celular pedem para atualizar o PC.
   - kind 21059 (efêmero): oferta e resposta WebRTC.
 - **Conexão direta.** O celular manda a oferta WebRTC; o PC responde com aiortc (STUN de
   `MOBILE_STUN_SERVERS`). Pelo canal de dados vem a lista inteira, com histórico, em pedaços de

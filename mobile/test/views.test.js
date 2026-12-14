@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { addScreen, deviation, esc, listScreen, nav, pairingScreen, paxText, productScreen, settingsScreen } from "../src/views.js";
+import {
+  addScreen, deviation, esc, flightScreen, flightsScreen, listScreen, nav, pairingScreen, paxText, productScreen,
+  settingsScreen, storesScreen, trashScreen,
+} from "../src/views.js";
 
 const product = {
   id: 3,
@@ -157,17 +160,198 @@ describe("cadastros esperando o PC", () => {
 });
 
 describe("menu", () => {
-  it("tem o que existe no celular, sem Aparelhos nem Outro PC", () => {
+  it("tem as abas do PC que existem no celular, sem Aparelhos nem Outro PC", () => {
     const html = nav("#/");
-    expect(html).toContain("Produtos");
-    expect(html).toContain("Adicionar");
+    const labels = [...html.matchAll(/nav-label">([^<]+)</g)].map((m) => m[1]);
+    expect(labels).toEqual(["Produtos", "Voos", "Lojas", "Lixeira", "Ajustes"]);
     expect(html).not.toContain("Aparelhos");
     expect(html).not.toContain("Outro PC");
   });
 
-  it("marca a tela aberta; a página do produto conta como Produtos", () => {
+  it("marca a tela aberta; produto e adicionar produto contam como Produtos, voo como Voos", () => {
     expect(nav("#/p/3")).toMatch(/href="#\/" aria-current="page"/);
-    expect(nav("#/add/voo")).toMatch(/href="#\/add" aria-current="page"/);
+    expect(nav("#/add")).toMatch(/href="#\/" aria-current="page"/);
+    expect(nav("#/add/voo")).toMatch(/href="#\/voos" aria-current="page"/);
+    expect(nav("#/v/4")).toMatch(/href="#\/voos" aria-current="page"/);
+    expect(nav("#/lojas")).toMatch(/href="#\/lojas" aria-current="page"/);
+    expect(nav("#/lixeira")).toMatch(/href="#\/lixeira" aria-current="page"/);
+  });
+});
+
+const flight = {
+  id: 4,
+  title: "São Paulo ⇄ Lisboa",
+  status: "monitoring",
+  outbound: "2027-03-12",
+  return_date: "2027-03-26",
+  people: "2 adultos",
+  nonstop: true,
+  route: "GRU, CGH → LIS",
+  price: "8550.00",
+  summary: "TAP · direto",
+  deviation: "-5.0",
+  reference: "9000.00",
+  typical: ["7900", "9600"],
+  threshold: "10",
+  alert_price: "8100.00",
+  level: "low",
+  checked_at: 1_800_000_000 - 3600,
+  error: null,
+  url: "https://www.google.com/travel/flights?tfs=X",
+  options: [
+    { airline: "TAP", numbers: "TP 82", departure: "21:55", arrival: "11:30", route: "GRU → LIS",
+      duration: "10 h 35 min", stops: 0, price: "8550", deviation: "-5.0" },
+    { airline: "<Azul>", numbers: "AD 1", departure: "08:00", arrival: "23:00", route: "VCP → LIS",
+      duration: "15 h", stops: 1, price: "9100", deviation: "1.1" },
+  ],
+  history: [
+    { d: "2026-12-01", avg: "9000.00", best: "8800" },
+    { d: "2026-12-02", avg: "8900.00", best: "8550" },
+  ],
+};
+
+describe("voos", () => {
+  it("cada voo no cartão do PC: rota, datas, pessoas, menor preço, valor médio e alerta", () => {
+    const html = flightsScreen({ products: [], flights: [flight] });
+    expect(html).toContain("São Paulo ⇄ Lisboa");
+    expect(html).toContain('href="#/v/4"');
+    expect(html).toContain("12/03/2027 a 26/03/2027");
+    expect(html).toContain("2 adultos");
+    expect(html).toContain("só direto");
+    expect(html).toMatch(/Menor preço.*R\$\s8\.550,00/s);
+    expect(html).toContain("TAP · direto");
+    expect(html).toContain("dev-below");
+    expect(html).toMatch(/alerta em R\$\s8\.100,00/);
+  });
+
+  it("separa monitorando, sem monitorar e encerrados, como no PC", () => {
+    const html = flightsScreen({
+      flights: [flight, { ...flight, id: 5, status: "paused" }, { ...flight, id: 6, status: "ended" }],
+    });
+    expect(html.indexOf("Monitorando")).toBeLessThan(html.indexOf("Sem monitorar"));
+    expect(html.indexOf("Sem monitorar")).toBeLessThan(html.indexOf("Encerrados"));
+    expect(html).toContain("Pausado");
+    expect(html).toContain("Encerrado: a data da ida passou");
+  });
+
+  it("tem o botão de adicionar voo e avisa quando não tem nenhum", () => {
+    const html = flightsScreen({ flights: [] });
+    expect(html).toContain('href="#/add/voo"');
+    expect(html).toContain("Nenhum voo sendo monitorado");
+  });
+
+  it("PC antigo, que não manda voos: diz para atualizar o PC", () => {
+    expect(flightsScreen({ products: [] })).toContain("Atualize o Price Monitor no PC");
+  });
+
+  it("ainda sem lista do PC: não mostra nada além do título", () => {
+    expect(flightsScreen(null)).not.toContain("Atualize");
+  });
+
+  it("voo sem preço mostra o erro da checagem", () => {
+    const html = flightsScreen({ flights: [{ ...flight, price: null, summary: null, error: "Nenhum voo com preço." }] });
+    expect(html).toContain("Nenhum voo com preço.");
+  });
+});
+
+describe("página do voo", () => {
+  it("tem os números do PC, as opções de hoje, o link do Google Voos e o gráfico", () => {
+    const html = flightScreen(flight, 1_800_000_000);
+    expect(html).toContain('href="#/voos"');
+    expect(html).toContain("Ida 12/03/2027 · volta 26/03/2027");
+    expect(html).toContain("GRU, CGH → LIS");
+    expect(html).toMatch(/R\$\s7\.900,00–R\$\s9\.600,00/);
+    expect(html).toMatch(/Alerta.*R\$\s8\.100,00/s);
+    expect(html).toContain("10,0% abaixo do valor médio");
+    expect(html).toContain("Preço baixo");
+    expect(html).toContain("TP 82");
+    expect(html).toContain("21:55 → 11:30");
+    expect(html).toContain("1 parada");
+    expect(html).toContain("&lt;Azul&gt;");
+    expect(html).toContain('href="https://www.google.com/travel/flights?tfs=X"');
+    expect(html).toContain("data-chart");
+    expect(html).toContain("Menor preço do dia");
+    expect(html).toContain("Um ponto por dia, preço total da viagem.");
+    expect(html).not.toContain("mais barata hoje");
+    expect(html).not.toContain("parcelado");
+  });
+
+  it("histórico com o menor e o maior preço já vistos e o que o Google diz hoje, como no PC", () => {
+    const html = flightScreen(flight, 1_800_000_000);
+    expect(html).toMatch(/Menor preço já visto.*R\$\s8\.550,00.*02\/12\/2026/s);
+    expect(html).toMatch(/Maior preço já visto.*R\$\s8\.800,00.*01\/12\/2026/s);
+    expect(html).toMatch(/Google diz hoje.*Preço baixo/s);
+  });
+
+  it("só ida diz só ida; sem opções diz que ainda não checou", () => {
+    const html = flightScreen({ ...flight, return_date: null, options: [], history: [] });
+    expect(html).toContain("só ida");
+    expect(html).toContain("Ainda sem preço");
+  });
+
+  it("link do Google que não é http(s) não vira link", () => {
+    expect(flightScreen({ ...flight, url: "javascript:alert(1)" })).not.toContain("javascript:");
+  });
+
+  it("voo que sumiu do PC", () => {
+    expect(flightScreen(undefined)).toContain("Voo não encontrado");
+  });
+});
+
+describe("lojas", () => {
+  const stores = [
+    { id: 1, name: "Amazon", domain: "amazon.com.br", enabled: true },
+    { id: 2, name: "<Kabum>", domain: "kabum.com.br", enabled: false },
+  ];
+
+  it("bloqueadas primeiro, depois liberadas, com nome e site, como no PC", () => {
+    const html = storesScreen({ stores });
+    expect(html.indexOf("Bloqueadas")).toBeLessThan(html.indexOf("Liberadas"));
+    expect(html.indexOf("&lt;Kabum&gt;")).toBeLessThan(html.indexOf("Liberadas"));
+    expect(html.indexOf("Amazon")).toBeGreaterThan(html.indexOf("Liberadas"));
+    expect(html).toContain("amazon.com.br");
+    expect(html).toContain("store-blocked");
+  });
+
+  it("cor de cada loja como no PC, sem estilo inline (a página só aceita o CSS dos arquivos)", () => {
+    const html = storesScreen({ stores });
+    expect(html).toContain('data-hue="94"');
+    expect(html).not.toContain("style=");
+  });
+
+  it("sem loja bloqueada, diz isso", () => {
+    expect(storesScreen({ stores: [stores[0]] })).toContain("Nenhuma loja bloqueada.");
+  });
+
+  it("PC antigo, que não manda lojas: diz para atualizar o PC", () => {
+    expect(storesScreen({ products: [] })).toContain("Atualize o Price Monitor no PC");
+  });
+});
+
+describe("lixeira", () => {
+  const now = 1_800_000_000;
+  const trash = {
+    days: 30,
+    products: [{ id: 1, title: "Fone <velho>", image: "https://img/f.jpg", trashed_at: now - 3 * 86400 }],
+    flights: [{ id: 2, title: "Rio → Salvador", trashed_at: now - 29.5 * 86400 }],
+  };
+
+  it("produtos e voos, com quantos dias faltam para apagar de vez", () => {
+    const html = trashScreen({ trash }, now);
+    expect(html).toContain("Fone &lt;velho&gt;");
+    expect(html).toContain("27 dias");
+    expect(html).toContain("Rio → Salvador");
+    expect(html).toContain("1 dia");
+    expect(html).toContain("thumb-plane");
+    expect(html).toContain("apagados de vez depois de 30 dias");
+  });
+
+  it("vazia diz que está vazia", () => {
+    expect(trashScreen({ trash: { days: 30, products: [], flights: [] } }, now)).toContain("A lixeira está vazia.");
+  });
+
+  it("PC antigo, que não manda a lixeira: diz para atualizar o PC", () => {
+    expect(trashScreen({ products: [] }, now)).toContain("Atualize o Price Monitor no PC");
   });
 });
 

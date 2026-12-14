@@ -137,6 +137,8 @@ async function main() {
   await phone.locator(".status.ok").waitFor({ timeout: 30000 });
   check(/PC conectado/.test(await phone.locator(".status").innerText()), "status mostra o PC conectado");
   await phone.screenshot({ path: join(work, "lista.png") });
+  const tabs = await phone.locator("#nav .nav-label").allTextContents();
+  check(tabs.join(",") === "Produtos,Voos,Lojas,Lixeira,Ajustes", `menu com as abas do PC: ${tabs.join(", ")}`);
 
   // 3b. Adicionar produto pelo celular: o PC lê o link, salva e a lista do celular já traz.
   await phone.locator(".page-head a[href='#/add']").click();
@@ -265,6 +267,33 @@ async function main() {
   await phoneAgain.locator(".products .row-card h3", { hasText: "Ventilador de teto" }).waitFor({ timeout: 30000 }).catch(() => {});
   check((await phoneAgain.locator(".products .row-card h3", { hasText: "Ventilador de teto" }).count()) === 1, "lista do celular traz o produto");
   await phoneAgain.screenshot({ path: join(work, "entregue.png") });
+  // 8b. Voos, Lojas e Lixeira do PC no celular.
+  await phoneAgain.locator(".status.ok").waitFor({ timeout: 30000 }).catch(() => {});
+  await phoneAgain.locator("#nav a[href='#/voos']").click();
+  await phoneAgain.locator(".row-card h3", { hasText: "Rio de Janeiro → Salvador" }).waitFor({ timeout: 10000 });
+  const voos = await phoneAgain.locator("main").innerText();
+  check(/R\$\s?780,00/.test(voos), "Voos mostra o menor preço do voo do PC");
+  check(/São Paulo ⇄ Lisboa/.test(voos), "Voos traz o voo cadastrado pelo celular com o PC desligado");
+  await phoneAgain.screenshot({ path: join(work, "voos.png"), fullPage: true });
+  await phoneAgain.locator(".row-card a", { hasText: "Rio de Janeiro → Salvador" }).click();
+  await phoneAgain.locator(".hero").waitFor();
+  const voo = await phoneAgain.locator("main").innerText();
+  check(/G3 1234/.test(voo) && /07:10 → 09:20/.test(voo), "página do voo mostra as opções de hoje");
+  check((await phoneAgain.locator("[data-chart]").count()) === 1, "página do voo tem o gráfico");
+  check(/Preço baixo/.test(voo), "página do voo diz o que o Google acha do preço");
+  await phoneAgain.screenshot({ path: join(work, "voo.png"), fullPage: true });
+  await phoneAgain.locator("#nav a[href='#/lojas']").click();
+  await phoneAgain.locator(".store-grid").first().waitFor();
+  const blockedText = await phoneAgain.locator(".store-blocked").innerText();
+  check(/Magalu/.test(blockedText), "Lojas mostra a loja bloqueada no PC");
+  const hue = await phoneAgain.locator(".store .avatar").first().evaluate((el) => el.style.getPropertyValue("--hue"));
+  check(hue !== "", "cada loja com a sua cor, como no PC");
+  await phoneAgain.screenshot({ path: join(work, "lojas.png"), fullPage: true });
+  await phoneAgain.locator("#nav a[href='#/lixeira']").click();
+  await phoneAgain.locator(".row-trash").first().waitFor();
+  check(/Fone antigo/.test(await phoneAgain.locator("main").innerText()), "Lixeira mostra o produto da lixeira do PC");
+  check(/28 dias/.test(await phoneAgain.locator(".row-trash").innerText()), "Lixeira diz em quantos dias apaga");
+  await phoneAgain.screenshot({ path: join(work, "lixeira.png"), fullPage: true });
   await phoneAgain.goto(appUrl + "#/settings");
   await phoneAgain.locator(".settings").waitFor();
   await phoneAgain.screenshot({ path: join(work, "ajustes.png") });

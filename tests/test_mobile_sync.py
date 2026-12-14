@@ -320,11 +320,40 @@ def test_small_list_goes_whole_to_the_mailbox():
     assert sync.mailbox_payload(data) == {"t": "snapshot", "data": data}
 
 
-def test_list_too_big_for_relays_goes_without_history_then_with_fewer_offers(monkeypatch):
-    """Lista grande demais vai sem histórico e, se preciso, com menos ofertas."""
-    data = {"generated_at": 1, "products": [_product(n, 30, 10) for n in range(40)]}
+def _flight(n: int, history: int, options: int) -> dict:
+    """Voo da lista com tamanho controlado.
 
-    no_history_data = {**data, "products": [{**p, "history": []} for p in data["products"]]}
+    Args:
+        n: Id do voo.
+        history: Quantos dias de histórico.
+        options: Quantas opções de hoje.
+
+    Returns:
+        O voo como vai na lista do celular.
+    """
+    return {
+        "id": n,
+        "title": f"Cidade {n} ⇄ Lisboa",
+        "options": [{"airline": f"C{i}", "price": f"{i}.00"} for i in range(options)],
+        "history": [
+            {"d": f"2026-11-{d:02d}", "avg": "9.00", "best": "8.00"} for d in range(history)
+        ],
+    }
+
+
+def test_list_too_big_for_relays_goes_without_history_then_with_fewer_offers(monkeypatch):
+    """Lista grande demais vai sem histórico e, se preciso, com menos ofertas e opções."""
+    data = {
+        "generated_at": 1,
+        "products": [_product(n, 30, 10) for n in range(40)],
+        "flights": [_flight(n, 30, 8) for n in range(5)],
+    }
+
+    no_history_data = {
+        **data,
+        "products": [{**p, "history": []} for p in data["products"]],
+        "flights": [{**f, "history": []} for f in data["flights"]],
+    }
     no_history_size = len(
         crypto.encrypt(b"\0" * 32, {"t": "snapshot", "data": no_history_data, "partial": True})
     )
@@ -333,12 +362,15 @@ def test_list_too_big_for_relays_goes_without_history_then_with_fewer_offers(mon
     assert slim["partial"] is True
     assert all(p["history"] == [] for p in slim["data"]["products"])
     assert all(len(p["offers"]) <= 3 for p in slim["data"]["products"])
+    assert all(f["history"] == [] and len(f["options"]) <= 3 for f in slim["data"]["flights"])
 
     whole = len(crypto.encrypt(b"\0" * 32, {"t": "snapshot", "data": data}))
     monkeypatch.setattr(sync, "MAILBOX_LIMIT", whole - 1)
     no_history = sync.mailbox_payload(data)
     assert all(p["history"] == [] for p in no_history["data"]["products"])
     assert len(no_history["data"]["products"][0]["offers"]) == 10
+    assert all(f["history"] == [] for f in no_history["data"]["flights"])
+    assert len(no_history["data"]["flights"][0]["options"]) == 8
 
 
 def test_garbage_from_a_relay_is_ignored():

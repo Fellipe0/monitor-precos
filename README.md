@@ -16,8 +16,9 @@ própria, no seu navegador, e marca o produto como **comprado**.
 - Também monitora **voos**: origem, destino, datas, pessoas e se quer só voo direto. O app olha
   o Google Voos uma vez por dia e avisa quando o preço fica bem abaixo do normal (veja
   [Voos](#voos)).
-- Tem app de celular (Android e iPhone) para ver a lista e os preços fora de casa, receber os
-  alertas e adicionar produtos: você lê um QR code da tela do PC e pronto. Sem conta e sem servidor nosso.
+- Tem app de celular (Android e iPhone) para ver produtos, voos, lojas e lixeira fora de casa,
+  receber os alertas e adicionar produtos e voos: você lê um QR code da tela do PC e pronto. Sem
+  conta e sem servidor nosso.
 
 Detalhes de funcionamento, regras e decisões técnicas: [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
 
@@ -102,9 +103,12 @@ vence, aparece outro. Neste PC a tela continua em <http://127.0.0.1:8765/>; Ctrl
    pede para instalar antes (o código não é gasto): toque em Compartilhar e em **Adicionar à Tela
    de Início**, abra pelo ícone, toque em **Ler QR code** e aponte para o mesmo QR code.
 3. A lista chega em segundos. Tocar num produto abre as lojas, o botão **Abrir loja** e o
-   mesmo gráfico do PC (7 dias, 30 dias ou tudo, até um ano).
+   mesmo gráfico do PC (7 dias, 30 dias ou tudo, até um ano). O menu de baixo tem as abas do
+   PC: **Produtos**, **Voos** (com a página de cada voo: opções de hoje, link do Google Voos e
+   gráfico), **Lojas** (liberadas e bloqueadas), **Lixeira** e **Ajustes**. O alerta de voo,
+   tocado, abre a página do voo.
 
-Pelo celular dá para adicionar produto: toque em **+ Adicionar produto** e cole o link (no
+Pelo celular dá para adicionar produto e voo: toque em **+ Adicionar** e cole o link (no
 Android, também dá para usar **Compartilhar** na loja e escolher o Price Monitor). O link vai para
 o PC, que lê a página, salva o produto e procura o mesmo item nas outras lojas, como se tivesse
 sido colado no PC. Com o PC desligado, o produto fica guardado no celular em **Aguardando o PC** e
