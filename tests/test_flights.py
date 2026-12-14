@@ -379,21 +379,24 @@ def test_same_low_price_alerts_again_only_the_next_day(
 def test_alert_also_goes_to_the_phones(
     session: Session, google: list[Reading | Exception], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """O alerta do voo também vai para os celulares, sem abrir página de produto."""
+    """O alerta do voo também vai para os celulares e, tocado, abre a página do voo."""
     sent = []
     monkeypatch.setattr(
         flights.alerts,
         "notify_phones",
-        lambda s, title, body, product_id, url: sent.append((title, body, product_id, url)),
+        lambda s, title, body, product_id, url, flight_id: sent.append(
+            (title, body, product_id, url, flight_id)
+        ),
     )
     flight = make_flight(session)
     seed_days(session, flight, ["8750"])
     google.append(reading("8000"))
     flights.check(session, flight, notify=lambda *a: None, now=NOW)
-    title, body, product_id, url = sent[0]
+    title, body, product_id, url, flight_id = sent[0]
     assert title == "✈️ São Paulo ⇄ Lisboa"
     assert "R$ 8.000,00" in body
     assert product_id is None
+    assert flight_id == flight.id
 
 
 def test_failing_notification_keeps_the_alert(

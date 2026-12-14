@@ -447,7 +447,9 @@ def _send_alert(
         heading, body = notifier.format_message(
             title(flight), reading.summary, reading.price, reference, pct_below
         )
-        alerts.notify_phones(session, heading.replace("📉", "✈️"), body, None, url)
+        alerts.notify_phones(
+            session, heading.replace("📉", "✈️"), body, None, url, flight_id=flight.id
+        )
     except Exception:
         log.exception("Falha ao avisar os celulares do alerta de voo %s", alert.id)
     return 1

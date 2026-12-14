@@ -1,4 +1,4 @@
-"""A lista que vai para o celular: produtos, ofertas e o histórico do gráfico (até 1 ano).
+"""A lista que vai para o celular: produtos, voos, lojas e lixeira, com os gráficos (até 1 ano).
 
 Só o que a tela do celular mostra. Nada de chaves de API, termos de busca ou dados da máquina.
 Valores em texto ("190.00"), como no banco, para não perder centavos no caminho.
@@ -13,10 +13,26 @@ from decimal import Decimal
 from sqlmodel import Session, col, select
 
 from app import scheduler
-from app.models import VALID_MATCH, Offer, Product, ProductStatus, Store, utcnow
-from app.services import history, listing, pricing
+from app.models import (
+    VALID_MATCH,
+    Flight,
+    FlightStatus,
+    Offer,
+    Product,
+    ProductStatus,
+    Store,
+    utcnow,
+)
+from app.services import flights, history, listing, pricing, products
 
 HISTORY_DAYS = 365  # o "Tudo" do gráfico do PC, até um ano
+# Ordem da aba Voos do PC: monitorados, sem monitorar (pausados e comprados) e encerrados.
+FLIGHT_ORDER = {
+    FlightStatus.monitoring: 0,
+    FlightStatus.paused: 1,
+    FlightStatus.purchased: 1,
+    FlightStatus.ended: 2,
+}
 
 
 def _money(value: Decimal | None) -> str | None:
@@ -149,14 +165,117 @@ def _product(session: Session, card: dict, stores: dict[int, Store]) -> dict:
     }
 
 
-def build(session: Session) -> dict:
-    """Monta a lista que vai para o celular, sem os produtos da lixeira.
+def _flight(session: Session, flight: Flight) -> dict:
+    """Monta um voo da aba Voos do celular, com o que a página do voo do PC mostra.
+
+    Args:
+        session: Sessão do banco.
+        flight: Voo.
+
+    Returns:
+        Dados do voo, menor preço, valor médio, faixa do Google, alerta, opções de hoje e
+        histórico do gráfico (até 1 ano).
+    """
+    quote = flights.latest_quote(session, flight.id)
+    reference = flight.reference_price
+    since = utcnow().date() - timedelta(days=HISTORY_DAYS)
+    typical = (
+        [_money(flight.typical_price_low), _money(flight.typical_price_high)]
+        if flight.typical_price_low is not None and flight.typical_price_high is not None
+        else None
+    )
+    options = [
+        o | {"deviation": _money(listing.deviation(Decimal(o["price"]), reference))}
+        for o in flights.options(quote)
+    ]
+    return {
+        "id": flight.id,
+        "title": flights.title(flight),
+        "status": flight.status.value,
+        "outbound": flight.outbound_date.isoformat(),
+        "return_date": flight.return_date.isoformat() if flight.return_date else None,
+        "people": flights.people(flight),
+        "nonstop": flight.nonstop,
+        "route": f"{flight.origin.replace(',', ', ')} → {flight.destination.replace(',', ', ')}",
+        "price": _money(flight.last_price),
+        "summary": quote.summary if quote else None,
+        "deviation": _money(listing.deviation(flight.last_price, reference)),
+        "reference": _money(reference),
+        "typical": typical,
+        "threshold": _money(flight.alert_threshold_pct),
+        "alert_price": _money(flights.alert_price(flight)),
+        "level": flight.price_level,
+        "checked_at": _epoch(flight.last_checked_at),
+        "error": flight.last_error,
+        "url": flight.google_flights_url,
+        "options": options,
+        "history": [
+            {"d": d.day.isoformat(), "avg": _money(d.reference), "best": _money(d.price)}
+            for d in flights.daily_history(session, flight)
+            if d.day >= since
+        ],
+    }
+
+
+def _flights(session: Session) -> list[dict]:
+    """Os voos da aba Voos, na ordem do PC, sem os da lixeira.
 
     Args:
         session: Sessão do banco.
 
     Returns:
-        Versão do formato, hora da montagem, última verificação e os produtos.
+        Um item por voo: monitorados, sem monitorar e encerrados, cada grupo pela data da ida.
+    """
+    rows = session.exec(
+        select(Flight)
+        .where(Flight.status != FlightStatus.trashed)
+        .order_by(col(Flight.outbound_date), col(Flight.id))
+    ).all()
+    rows = sorted(rows, key=lambda f: FLIGHT_ORDER[f.status])
+    return [_flight(session, f) for f in rows]
+
+
+def _trash(session: Session) -> dict:
+    """A lixeira do PC: produtos e voos, do mais recente para o mais antigo.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        Produtos, voos e em quantos dias a lixeira apaga de vez.
+    """
+    trashed_products = session.exec(
+        select(Product)
+        .where(Product.status == ProductStatus.trashed)
+        .order_by(col(Product.trashed_at).desc())
+    ).all()
+    trashed_flights = session.exec(
+        select(Flight)
+        .where(Flight.status == FlightStatus.trashed)
+        .order_by(col(Flight.trashed_at).desc())
+    ).all()
+    return {
+        "days": products.TRASH_DAYS,
+        "products": [
+            {"id": p.id, "title": p.title, "image": p.image_url, "trashed_at": _epoch(p.trashed_at)}
+            for p in trashed_products
+        ],
+        "flights": [
+            {"id": f.id, "title": flights.title(f), "trashed_at": _epoch(f.trashed_at)}
+            for f in trashed_flights
+        ],
+    }
+
+
+def build(session: Session) -> dict:
+    """Monta a lista que vai para o celular: produtos, voos, lojas e lixeira.
+
+    Args:
+        session: Sessão do banco.
+
+    Returns:
+        Versão do formato, hora da montagem, última verificação, os produtos fora da lixeira,
+        os voos, as lojas e a lixeira.
     """
     stores = {s.id: s for s in session.exec(select(Store)).all()}
     context = listing.list_context(session)
@@ -170,6 +289,12 @@ def build(session: Session) -> dict:
             for c in cards
             if c["product"].status != ProductStatus.trashed
         ],
+        "flights": _flights(session),
+        "stores": [
+            {"id": s.id, "name": s.name, "domain": s.domain, "enabled": s.enabled}
+            for s in sorted(stores.values(), key=lambda s: s.name.lower())
+        ],
+        "trash": _trash(session),
     }
 
 

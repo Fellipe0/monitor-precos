@@ -80,15 +80,18 @@ export class Store {
 }
 
 // Lista da caixa postal sem o histórico (o PC enxuga quando passa do tamanho dos relays):
-// o histórico que já estava salvo continua valendo.
+// o histórico que já estava salvo continua valendo, dos produtos e dos voos.
 export function mergeSnapshot(previous, incoming, partial) {
   if (!partial || !previous) return incoming;
-  const history = new Map(previous.products.map((p) => [p.id, p.history]));
+  const keep = (before, now) => {
+    if (!now) return now;
+    const history = new Map((before || []).map((i) => [i.id, i.history]));
+    return now.map((i) => (i.history?.length ? i : { ...i, history: history.get(i.id) || [] }));
+  };
   return {
     ...incoming,
-    products: incoming.products.map((p) =>
-      p.history?.length ? p : { ...p, history: history.get(p.id) || [] },
-    ),
+    products: keep(previous.products, incoming.products),
+    flights: keep(previous.flights, incoming.flights),
   };
 }
 

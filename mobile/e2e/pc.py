@@ -31,10 +31,13 @@ from alembic import command  # noqa: E402
 from sqlmodel import select  # noqa: E402
 
 from app.models import (  # noqa: E402
+    Flight,
+    FlightQuote,
     MatchStatus,
     Offer,
     PriceSnapshot,
     Product,
+    ProductStatus,
     SerpApiKey,
     Store,
 )
@@ -48,7 +51,11 @@ now = datetime.now(UTC)
 
 
 def _seed() -> None:
-    """Semeia lojas, chave de mentira e dois produtos com histórico (só na primeira vez)."""
+    """Semeia o banco na primeira vez.
+
+    Lojas (uma bloqueada), chave de mentira, dois produtos com histórico, um na lixeira e
+    um voo com preço e histórico.
+    """
     with db.new_session() as session:
         if session.exec(select(Product)).first() is not None:
             return  # PC ligado de novo: o banco continua como estava
@@ -74,6 +81,55 @@ def _seed() -> None:
                     session.add(PriceSnapshot(offer_id=offer.id, price_cash=Decimal(price),
                                               captured_at=now - timedelta(days=days)))  # fmt: skip
                 session.commit()
+        session.add(
+            Product(
+                title="Fone antigo",
+                source_url="https://www.kabum.com.br/p/2",
+                status=ProductStatus.trashed,
+                trashed_at=now - timedelta(days=2),
+            )
+        )
+        blocked = session.exec(select(Store).where(Store.slug == "magalu")).one()
+        blocked.enabled = False
+        session.add(blocked)
+        flight = Flight(
+            origin="GIG,SDU",
+            origin_name="Rio de Janeiro",
+            destination="SSA",
+            destination_name="Salvador",
+            outbound_date=(now + timedelta(days=60)).date(),
+            reference_price=Decimal("900.00"),
+            last_price=Decimal("780.00"),
+            typical_price_low=Decimal("750"),
+            typical_price_high=Decimal("1100"),
+            price_level="low",
+            last_checked_at=now,
+            google_flights_url="https://www.google.com/travel/flights?tfs=e2e",
+        )
+        session.add(flight)
+        session.commit()
+        option = {
+            "airline": "GOL",
+            "numbers": "G3 1234",
+            "departure": "07:10",
+            "arrival": "09:20",
+            "route": "GIG → SSA",
+            "duration": "2 h 10 min",
+            "stops": 0,
+            "price": "780",
+        }
+        for days, price in ((3, "950"), (2, "910"), (1, "860"), (0, "780")):
+            session.add(
+                FlightQuote(
+                    flight_id=flight.id,
+                    price=Decimal(price),
+                    airline="GOL",
+                    summary="GOL · direto",
+                    options=json.dumps([option]),
+                    captured_at=now - timedelta(days=days),
+                )
+            )
+        session.commit()
 
 
 _seed()

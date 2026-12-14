@@ -19,6 +19,7 @@ const ICONS = {
   tag: `<path d="M3 4v7l9.5 9.5a1.5 1.5 0 0 0 2.1 0l5.9-5.9a1.5 1.5 0 0 0 0-2.1L11 3H4a1 1 0 0 0-1 1z"/><circle cx="7.5" cy="7.5" r="1.3"/>`,
   plus: `<path d="M12 5v14M5 12h14"/>`,
   settings: `<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>`,
+  store: `<path d="M4 10v9a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9M3 4h18l-1.2 4.6a2.5 2.5 0 0 1-4.8 0 3 3 0 0 1-6 0 2.5 2.5 0 0 1-4.8 0z"/><path d="M10 20v-5h4v5"/>`,
   plane: `<path d="M10.5 13.5 3 11l1.5-1.5 8 .5 4-4.5a2.1 2.1 0 0 1 3 3L15 12.5l.5 8L14 22l-2.5-7.5L8 18v2.5L6.5 22l-1-3.5L2 17.5 3.5 16H6l3.5-3.5z"/>`,
   trash: `<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>`,
   chevron: `<path d="m6 9 6 6 6-6"/>`,
@@ -43,11 +44,14 @@ const pct1 = (value) => `${Number(value).toFixed(1).replace(".", ",")}%`;
 const alertPrice = (p) =>
   p.reference && p.threshold ? (Number(p.reference) * (1 - Number(p.threshold) / 100)).toFixed(2) : null;
 
-// Menu de baixo do PC, com o que existe no celular.
+// Menu de baixo do PC, com as abas que existem no celular (Ajustes no lugar de Aparelhos).
 export function nav(route) {
+  const flights = route.startsWith("#/voos") || route.startsWith("#/v/") || route === "#/add/voo";
   const items = [
-    ["#/", "tag", "Produtos", route === "#/" || route.startsWith("#/p/") || route === ""],
-    ["#/add", "plus", "Adicionar", route.startsWith("#/add")],
+    ["#/", "tag", "Produtos", !flights && (route === "#/" || route === "" || route.startsWith("#/p/") || route.startsWith("#/add"))],
+    ["#/voos", "plane", "Voos", flights],
+    ["#/lojas", "store", "Lojas", route === "#/lojas"],
+    ["#/lixeira", "trash", "Lixeira", route === "#/lixeira"],
     ["#/settings", "settings", "Ajustes", route === "#/settings"],
   ];
   return items
@@ -374,4 +378,230 @@ function flightForm(f, { busy, errorBox }) {
       <p class="note">O PC olha o Google Voos todo dia e avisa quando o preço fica bem abaixo do
         valor médio. Com o PC desligado, o voo fica guardado aqui e vai para ele quando o Price
         Monitor abrir.</p>`;
+}
+
+// ------------------------------------------------------------------ voos, lojas e lixeira
+
+// PC de versão anterior não manda voos, lojas nem lixeira na lista.
+const OLD_PC = `<div class="empty">Atualize o Price Monitor no PC para ver isto no celular.</div>`;
+const LEVELS = { low: "Preço baixo", typical: "Preço normal", high: "Preço alto" };
+const LEVEL_HINTS = {
+  low: "abaixo do normal para estas datas",
+  typical: "dentro do normal para estas datas",
+  high: "acima do normal para estas datas",
+};
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const flightDates = (f) => `${day(f.outbound)}${f.return_date ? ` a ${day(f.return_date)}` : ""}`;
+
+function flightTag(f) {
+  if (f.status === "ended") return `<span class="tag tag-ended">Encerrado: a data da ida passou</span>`;
+  if (f.status === "purchased") return `<span class="tag tag-purchased">Comprado</span>`;
+  if (f.status === "paused") return `<span class="tag tag-paused">Pausado</span>`;
+  return "";
+}
+
+function flightRow(f) {
+  const hint = f.summary || f.error || "ainda não checado";
+  return `
+    <article class="row-card${f.status === "monitoring" ? "" : " is-off"}">
+      <div class="thumb thumb-plane">${icon("plane", 26)}</div>
+      <div class="row-info">
+        <h3><a class="stretched" href="#/v/${Number(f.id)}">${esc(f.title)}</a></h3>
+        <p class="sub">${flightDates(f)} · ${esc(f.people)}${f.nonstop ? " · só direto" : ""}${
+          f.status === "monitoring" && f.checked_at ? ` · verificado ${when(f.checked_at)}` : ""} ${flightTag(f)}</p>
+      </div>
+      <div class="row-stats">
+        <div class="stat stat-best">
+          <span class="stat-label">Menor preço</span>
+          <span class="stat-value">${f.price != null ? money(f.price) : "—"}</span>
+          <span class="stat-hint">${esc(hint.length > 40 ? `${hint.slice(0, 37)}...` : hint)} ${deviation(f.deviation)}</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Valor médio</span>
+          <span class="stat-value">${money(f.reference)}</span>
+          <span class="stat-hint">${f.alert_price ? `alerta em ${money(f.alert_price)}` : "&nbsp;"}</span>
+        </div>
+      </div>
+    </article>`;
+}
+
+export function flightsScreen(snapshot) {
+  const head = `
+    <header class="page-head">
+      <div><h1>Voos</h1><p>Os voos que o seu PC olha no Google Voos todo dia.</p></div>
+      <a href="#/add/voo" class="btn btn-primary btn-sm">${icon("plus", 16)} Adicionar voo</a>
+    </header>`;
+  if (!snapshot) return head;
+  if (!snapshot.flights) return head + OLD_PC;
+  const rows = (list) => `<ul class="rows">${list.map((f) => `<li>${flightRow(f)}</li>`).join("")}</ul>`;
+  const active = snapshot.flights.filter((f) => f.status === "monitoring");
+  const inactive = snapshot.flights.filter((f) => f.status === "paused" || f.status === "purchased");
+  const ended = snapshot.flights.filter((f) => f.status === "ended");
+  return `${head}
+    <div class="list-head"><h2>Monitorando</h2><span class="slots">${plural(active.length, "voo", "voos")}</span></div>
+    ${active.length ? rows(active) : `<div class="empty">Nenhum voo sendo monitorado no PC.</div>`}
+    ${inactive.length ? `<div class="list-head"><h2>Sem monitorar</h2><span class="slots">não gastam vaga</span></div>${rows(inactive)}` : ""}
+    ${ended.length ? `<div class="list-head"><h2>Encerrados</h2><span class="slots">não gastam vaga</span></div>${rows(ended)}` : ""}`;
+}
+
+export function flightScreen(f, now = Date.now() / 1000, period = "all") {
+  if (!f) return `<a href="#/voos" class="back">← Voos</a><div class="empty">Voo não encontrado.</div>`;
+  const url = safeUrl(f.url);
+  const google = url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">abrir no Google Voos ↗</a>` : "";
+  const stops = (n) => (n === 0 ? "direto" : plural(Number(n), "parada", "paradas"));
+  const options = (f.options || [])
+    .map((o, i) => `<tr${i === 0 ? ' class="best-row"' : ""}>
+        <td class="cell-head"><span class="airline"><strong>${esc(o.airline)}</strong><small>${esc(o.numbers || "")}</small></span></td>
+        <td data-label="Ida"><span class="legs"><span>${esc(o.departure || "")} → ${esc(o.arrival || "")}</span>
+          <span class="muted">${esc(o.route || "")} · ${esc(o.duration || "")} · ${stops(o.stops)}</span></span></td>
+        <td class="num price" data-label="Preço">${money(o.price)}</td>
+        <td data-label="Diferença">${deviation(o.deviation) || "—"}</td>
+      </tr>`)
+    .join("");
+  const level = LEVELS[f.level];
+  return `
+    <a href="#/voos" class="back">← Voos</a>
+    <section class="panel hero">
+      <div class="thumb thumb-lg thumb-plane">${icon("plane", 44)}</div>
+      <div class="hero-body">
+        <div class="hero-title">
+          <h1>${esc(f.title)}</h1>
+          ${f.status === "monitoring" ? `<span class="tag tag-monitoring">Monitorando</span>` : flightTag(f)}
+        </div>
+        <p class="sub">
+          <span>Ida ${day(f.outbound)}${f.return_date ? ` · volta ${day(f.return_date)}` : " · só ida"}</span>
+          <span>${esc(f.people)}</span>
+          <span class="muted">${esc(f.route || "")}</span>
+          ${f.nonstop ? `<span class="tag tag-direct">só direto</span>` : ""}
+          ${google}
+        </p>
+        <dl class="stats">
+          <div class="stat stat-best">
+            <dt class="stat-label">Menor preço</dt>
+            <dd class="stat-value">${f.price != null ? money(f.price) : "Ainda sem preço"}</dd>
+            <dd class="stat-hint">${f.summary ? `${esc(f.summary)} ${deviation(f.deviation)}` : esc(f.error || "a 1ª checagem ainda não rodou")}</dd>
+          </div>
+          <div class="stat">
+            <dt class="stat-label">Valor médio</dt>
+            <dd class="stat-value">${money(f.reference)}</dd>
+            <dd class="stat-hint">média dos menores preços de cada dia</dd>
+          </div>
+          <div class="stat">
+            <dt class="stat-label">Google: normalmente</dt>
+            <dd class="stat-value">${f.typical ? `${money(f.typical[0])}–${money(f.typical[1])}` : "—"}</dd>
+            <dd class="stat-hint">ponto de partida do valor médio</dd>
+          </div>
+          <div class="stat">
+            <dt class="stat-label">Alerta</dt>
+            <dd class="stat-value">${f.alert_price ? money(f.alert_price) : "—"}</dd>
+            <dd class="stat-hint">${f.threshold ? `${pct1(f.threshold)} abaixo do valor médio` : "&nbsp;"}</dd>
+          </div>
+        </dl>
+        ${f.price != null && f.error ? `<p class="note warn">Última checagem: ${esc(f.error)}</p>` : ""}
+        <p class="note">Preço total da viagem para ${esc(f.people)}${f.return_date ? ", ida e volta" : ""}, como o
+          Google Voos mostra. Checado 1 vez por dia pelo PC.</p>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="offers-head"><h2>Voos de hoje <span class="muted small">do menor para o maior preço${
+        f.checked_at ? `, checado ${ago(f.checked_at, now)}` : ""}</span></h2></div>
+      ${options ? `<table class="table-stack flight-options"><thead><tr><th>Companhia</th><th>Ida</th><th class="num">Preço</th><th>Diferença</th></tr></thead><tbody>${options}</tbody></table>` : `<div class="empty">Ainda sem preço: o voo é checado logo depois de salvo e depois uma vez por dia.</div>`}
+    </section>
+    <section class="panel">
+      <div class="history-head">
+        <h2>Histórico de preços</h2>
+        <div class="seg periods" role="group" aria-label="Período">
+          ${PERIODS.map((p) => `<button type="button" class="period${p.key === period ? " on" : ""}" data-period="${p.key}"
+            aria-pressed="${p.key === period}">${p.label}</button>`).join("")}
+        </div>
+      </div>
+      ${flightHistoryStats(f, level)}
+      <div class="chart-narrow">${chartSvg(inPeriod(f.history, period, now), "Menor preço do dia", FLIGHT_CHART)}</div>
+    </section>`;
+}
+
+const FLIGHT_CHART = {
+  bestHint: "",
+  note: "Um ponto por dia, preço total da viagem.",
+  label: "Gráfico do menor preço de cada dia e do valor médio",
+};
+
+// Menor e maior preço já vistos e o que o Google diz hoje, como no histórico do voo no PC.
+function flightHistoryStats(f, level) {
+  const days = (f.history || []).filter((h) => h.best != null);
+  const pick = (better) => days.reduce((a, b) => (a && better(Number(a.best), Number(b.best)) ? a : b), null);
+  const lowest = pick((a, b) => a <= b);
+  const highest = pick((a, b) => a >= b);
+  const stat = (title, value, hint) => `<div class="stat"><dt class="stat-label">${title}</dt>
+      <dd class="stat-value">${value}</dd><dd class="stat-hint">${hint || "&nbsp;"}</dd></div>`;
+  return `<dl class="stats stats-3">
+      ${stat("Menor preço já visto", lowest ? money(lowest.best) : "—", lowest && day(lowest.d))}
+      ${stat("Maior preço já visto", highest ? money(highest.best) : "—", highest && day(highest.d))}
+      ${stat("Google diz hoje", level || "—", LEVEL_HINTS[f.level])}
+    </dl>`;
+}
+
+function storeTile(s) {
+  return `<li><article class="store${s.enabled ? "" : " store-blocked"}">
+      <span class="avatar" data-hue="${(Number(s.id) * 47) % 360}" aria-hidden="true">${esc((s.name || "?").slice(0, 1).toUpperCase())}</span>
+      <div class="store-info"><h3>${esc(s.name)}</h3><p>${esc(s.domain)}</p></div>
+    </article></li>`;
+}
+
+export function storesScreen(snapshot) {
+  const head = `
+    <header class="page-head"><div><h1>Lojas</h1>
+      <p>Lojas bloqueadas não são consultadas, não aparecem nos produtos e não entram no valor
+        médio. O bloqueio vale para todos os produtos.</p></div></header>`;
+  if (!snapshot) return head;
+  if (!snapshot.stores) return head + OLD_PC;
+  const blocked = snapshot.stores.filter((s) => !s.enabled);
+  const allowed = snapshot.stores.filter((s) => s.enabled);
+  const grid = (list, none) =>
+    list.length ? `<ul class="store-grid">${list.map(storeTile).join("")}</ul>` : `<div class="empty">${none}</div>`;
+  return `${head}
+    <div class="list-head"><h2>Bloqueadas</h2><span class="count">${blocked.length}</span></div>
+    ${grid(blocked, "Nenhuma loja bloqueada.")}
+    <div class="list-head"><h2>Liberadas</h2><span class="count">${allowed.length}</span></div>
+    ${grid(allowed, "Nenhuma loja liberada.")}`;
+}
+
+// Dias até a lixeira apagar de vez, contados como no PC (dias inteiros desde que entrou).
+const daysLeft = (trashedAt, days, now) => Math.max(0, days - Math.floor((now - trashedAt) / 86400));
+
+function trashRow({ thumb, title, sub, left }) {
+  return `<li><article class="row-card row-trash is-off">
+      ${thumb}
+      <div class="row-info"><h3>${esc(title)}</h3><p class="sub">${sub}</p></div>
+      <div class="row-stats"><div class="stat">
+        <span class="stat-label">Apaga em</span>
+        <span class="stat-value">${plural(left, "dia", "dias")}</span>
+      </div></div>
+    </article></li>`;
+}
+
+export function trashScreen(snapshot, now = Date.now() / 1000) {
+  const days = snapshot?.trash?.days || 30;
+  const head = `
+    <header class="page-head"><div><h1>Lixeira</h1>
+      <p>Produtos e voos aqui não são monitorados e são apagados de vez depois de ${days} dias.</p></div></header>`;
+  if (!snapshot) return head;
+  if (!snapshot.trash) return head + OLD_PC;
+  const { products = [], flights = [] } = snapshot.trash;
+  if (!products.length && !flights.length) return `${head}<div class="empty">A lixeira está vazia.</div>`;
+  const rows = [
+    ...products.map((p) => trashRow({
+      thumb: `<div class="thumb">${safeUrl(p.image) ? `<img src="${esc(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span aria-hidden="true">📦</span>`}</div>`,
+      title: p.title,
+      sub: `Na lixeira desde ${when(p.trashed_at)}`,
+      left: daysLeft(p.trashed_at, days, now),
+    })),
+    ...flights.map((f) => trashRow({
+      thumb: `<div class="thumb thumb-plane">${icon("plane", 26)}</div>`,
+      title: f.title,
+      sub: `Voo · na lixeira desde ${when(f.trashed_at)}`,
+      left: daysLeft(f.trashed_at, days, now),
+    })),
+  ];
+  return `${head}<ul class="rows">${rows.join("")}</ul>`;
 }

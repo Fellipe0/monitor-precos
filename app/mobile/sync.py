@@ -55,8 +55,8 @@ UNKNOWN_REQUEST = (
 def mailbox_payload(data: dict) -> dict:
     """A lista para a caixa postal, enxugada se passar do tamanho que os relays aceitam.
 
-    Primeiro tira o histórico do gráfico; se ainda passar, deixa só as 3 ofertas mais
-    baratas de cada produto.
+    Primeiro tira o histórico dos gráficos (produtos e voos); se ainda passar, deixa só as 3
+    ofertas mais baratas de cada produto e as 3 opções mais baratas de cada voo.
 
     Args:
         data: Lista montada por snapshot.build().
@@ -67,11 +67,16 @@ def mailbox_payload(data: dict) -> dict:
     payload = {"t": "snapshot", "data": data}
     if len(crypto.encrypt(b"\0" * 32, payload)) <= MAILBOX_LIMIT:
         return payload
-    slim = {**data, "products": [{**p, "history": []} for p in data["products"]]}
+    slim = {
+        **data,
+        "products": [{**p, "history": []} for p in data["products"]],
+        "flights": [{**f, "history": []} for f in data.get("flights", [])],
+    }
     payload = {"t": "snapshot", "data": slim, "partial": True}
     if len(crypto.encrypt(b"\0" * 32, payload)) <= MAILBOX_LIMIT:
         return payload
     slim["products"] = [{**p, "offers": p["offers"][:3]} for p in slim["products"]]
+    slim["flights"] = [{**f, "options": f["options"][:3]} for f in slim["flights"]]
     return payload
 
 

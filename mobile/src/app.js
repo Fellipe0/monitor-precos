@@ -53,9 +53,11 @@ function render() {
   const route = location.hash;
   $("nav").innerHTML = views.nav(route);
   const snapshot = store.snapshot;
-  if (route.startsWith("#/p/")) {
+  if (route.startsWith("#/p/") || route.startsWith("#/v/")) {
     const id = Number(route.slice(4));
-    main.innerHTML = views.productScreen(snapshot?.products.find((p) => p.id === id), Date.now() / 1000, period);
+    main.innerHTML = route.startsWith("#/p/")
+      ? views.productScreen(snapshot?.products.find((p) => p.id === id), Date.now() / 1000, period)
+      : views.flightScreen(snapshot?.flights?.find((f) => f.id === id), Date.now() / 1000, period);
     main.querySelectorAll("[data-period]").forEach((b) => {
       b.onclick = () => {
         period = b.dataset.period;
@@ -63,6 +65,14 @@ function render() {
       };
     });
     main.querySelectorAll("[data-chart]").forEach(wireChart);
+  } else if (route === "#/voos") {
+    main.innerHTML = views.flightsScreen(snapshot);
+  } else if (route === "#/lojas") {
+    main.innerHTML = views.storesScreen(snapshot);
+    // A cor de cada loja, como no PC: por script, porque a página não aceita estilo inline.
+    main.querySelectorAll("[data-hue]").forEach((el) => el.style.setProperty("--hue", el.dataset.hue));
+  } else if (route === "#/lixeira") {
+    main.innerHTML = views.trashScreen(snapshot);
   } else if (route.startsWith("#/add")) {
     adding.kind = route === "#/add/voo" ? "flight" : "product";
     // Novidade do PC (lista, sinal de vida) redesenha a tela: o formulário que já está aberto
@@ -396,6 +406,6 @@ export async function boot() {
   setInterval(render, 30_000);
   setInterval(tick, Math.min(DIRECT_RETRY_MS, REFRESH_MS));
   navigator.serviceWorker?.addEventListener("message", (e) => {
-    if (e.data?.open) location.hash = `#/p/${e.data.open}`;
+    if (typeof e.data?.route === "string" && e.data.route.startsWith("#/")) location.hash = e.data.route;
   });
 }
