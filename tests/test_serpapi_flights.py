@@ -150,7 +150,9 @@ def test_fetch_counts_every_search_in_the_shared_quota(session: Session, api: li
     assert reading.price == Decimal("6990")
     assert api[0]["engine"] == "google_flights"
     assert api[1]["departure_token"] == "TOKEN-IB"
-    assert serpapi.usage_this_month(session) == len(api) == 2  # a volta veio sem lojas
+    # a volta veio sem lojas no Brasil e foi repetida como EUA: 3 buscas
+    assert serpapi.usage_this_month(session) == len(api) == 3
+    assert api[2]["gl"] == "us" and api[2]["departure_token"] == "TOKEN-IB"
 
 
 def test_search_waits_for_the_slow_flight_search() -> None:

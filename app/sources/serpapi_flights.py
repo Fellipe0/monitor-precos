@@ -13,6 +13,8 @@ para todas as pessoas, em reais; com as lojas, é o da loja mais barata.
 """
 
 import logging
+import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
@@ -26,6 +28,10 @@ from app.sources.base import SourceDisabled
 log = logging.getLogger(__name__)
 
 TOP_OPTIONS = 3
+# Brasil primeiro (é onde aparecem as agências brasileiras); se o Google do Brasil voltar vazio
+# ("Fully empty", visto com GYN → MCZ em 2027 para um voo que existe), repete como EUA, com o
+# preço ainda em reais, e segue assim nas etapas seguintes da mesma checagem.
+REGIONS = ({"gl": "br", "hl": "pt-br"}, {"gl": "us", "hl": "en"})
 TOKENS = ("departure_token", "booking_token")
 SEARCHES_ROUND_TRIP = 3
 SEARCHES_ONE_WAY = 2
@@ -60,11 +66,12 @@ class Reading:
     google_url: str | None = None
 
 
-def params(flight: Flight) -> dict:
+def params(flight: Flight, region: dict | None = None) -> dict:
     """Parâmetros da busca do voo no Google Voos.
 
     Args:
         flight: Voo monitorado.
+        region: País e idioma do Google (gl, hl); padrão: Brasil em português.
 
     Returns:
         Os parâmetros, sem a chave.
@@ -84,8 +91,7 @@ def params(flight: Flight) -> dict:
         "infants_on_lap": flight.infants,
         "stops": "1" if flight.nonstop else "0",  # 1 = só direto; 0 = qualquer
         "currency": "BRL",
-        "gl": "br",
-        "hl": "pt-br",
+        **(region or REGIONS[0]),
         # Sem deep_search nem sort_by: com qualquer um deles o Google Voos devolveu a busca
         # vazia (8 adultos, só direto). O preço das agências vem das lojas (booking_options).
     }
@@ -215,16 +221,70 @@ def _store(option: dict) -> dict | None:
     }
 
 
-def _sellers(
-    session: Session, flight: Flight, option: dict
-) -> tuple[list[dict], dict | None, str | None]:
+class _Search:
+    """As buscas de uma checagem, com o Google do Brasil e, se ele voltar vazio, o dos EUA.
+
+    Attributes:
+        session: Sessão do banco.
+        flight: Voo monitorado.
+        region: Índice em REGIONS do Google em uso.
+    """
+
+    def __init__(self, session: Session, flight: Flight) -> None:
+        """Começa com o Google do Brasil.
+
+        Args:
+            session: Sessão do banco.
+            flight: Voo monitorado.
+        """
+        self.session, self.flight, self.region = session, flight, 0
+
+    def call(self, extra: dict, full: Callable[[dict], bool]) -> dict:
+        """Faz a busca; vazia, repete com o próximo Google (1 busca a mais) e fica nele.
+
+        Args:
+            extra: Parâmetros além dos do voo (tokens).
+            full: Diz se a resposta trouxe o que a etapa precisa.
+
+        Returns:
+            A resposta da SerpApi ({} quando veio vazia).
+        """
+        data = serpapi.call(self.session, params(self.flight, REGIONS[self.region]) | extra)
+        if full(data) or self.region == len(REGIONS) - 1:
+            return data
+        self.region += 1
+        log.info(
+            "Google Voos (%s) voltou vazio para o voo %s; repetindo como %s.",
+            REGIONS[self.region - 1]["gl"],
+            self.flight.id,
+            REGIONS[self.region]["gl"],
+        )
+        return serpapi.call(self.session, params(self.flight, REGIONS[self.region]) | extra)
+
+
+def _local_link(url: str | None) -> str | None:
+    """O link do Google Voos aberto como Brasil, em português (o tfs é o mesmo em todo país).
+
+    Args:
+        url: Link que a SerpApi devolveu.
+
+    Returns:
+        O link com hl=pt-br e gl=br, ou None.
+    """
+    if not url:
+        return url
+    for key, value in REGIONS[0].items():
+        url = re.sub(rf"([?&]){key}=[^&]*", rf"\g<1>{key}={value}", url)
+    return url
+
+
+def _sellers(search: _Search, option: dict) -> tuple[list[dict], dict | None, str | None]:
     """Busca as lojas que vendem o voo (1 busca em só ida, 2 em ida e volta).
 
     Em ida e volta, a volta usada é a mais barata para essa ida.
 
     Args:
-        session: Sessão do banco.
-        flight: Voo monitorado.
+        search: As buscas da checagem.
         option: Opção de ida com departure_token ou booking_token.
 
     Returns:
@@ -238,23 +298,23 @@ def _sellers(
     returning = None
     token = option.get("booking_token")
     if token is None:
-        returns = [
-            i
-            for i in _flights(
-                serpapi.call(
-                    session, params(flight) | {"departure_token": option["departure_token"]}
-                )
-            )
-            if i.get("booking_token")
-        ]
+        data = search.call(
+            {"departure_token": option["departure_token"]},
+            lambda d: any(i.get("booking_token") for i in _flights(d)),
+        )
+        returns = [i for i in _flights(data) if i.get("booking_token")]
         if not returns:
             raise _NoReturn
         returning = public(_option(returns[0]))
         token = returns[0]["booking_token"]
-    data = serpapi.call(session, params(flight) | {"booking_token": token})
+    data = search.call({"booking_token": token}, lambda d: bool(d.get("booking_options")))
     stores = [s for s in map(_store, data.get("booking_options", [])) if s is not None]
     stores.sort(key=lambda s: Decimal(s["price"]))
-    return stores, returning, (data.get("search_metadata") or {}).get("google_flights_url")
+    return (
+        stores,
+        returning,
+        _local_link((data.get("search_metadata") or {}).get("google_flights_url")),
+    )
 
 
 def parse(data: dict) -> Reading:
@@ -282,24 +342,23 @@ def parse(data: dict) -> Reading:
     return reading
 
 
-def _add_sellers(session: Session, flight: Flight, reading: Reading) -> None:
+def _add_sellers(search: _Search, reading: Reading) -> None:
     """Põe as lojas do voo mais barato na leitura; se falharem, fica o preço da lista.
 
     Args:
-        session: Sessão do banco.
-        flight: Voo monitorado.
+        search: As buscas da checagem.
         reading: Leitura com as opções; muda no lugar.
     """
     best = reading.options[0] if reading.options else {}
     if not any(best.get(token) for token in TOKENS):
         return
     try:
-        stores, returning, url = _sellers(session, flight, best)
+        stores, returning, url = _sellers(search, best)
     except _NoReturn:
         best["sellers"], best["returning"] = [], None
         return
     except Exception as exc:  # cota, rede, resposta estranha: o preço da lista basta
-        log.warning("Lojas do voo %s não vieram: %s", flight.id, exc)
+        log.warning("Lojas do voo %s não vieram: %s", search.flight.id, exc)
         return
     best["sellers"], best["returning"] = stores, returning
     if stores and Decimal(stores[0]["price"]) <= Decimal(best["price"]):
@@ -328,6 +387,8 @@ def fetch(session: Session, flight: Flight) -> Reading:
     """
     if not serpapi.enabled(session):
         raise SourceDisabled("Nenhuma chave da SerpApi cadastrada")
-    reading = parse(serpapi.call(session, params(flight)))
-    _add_sellers(session, flight, reading)
+    search = _Search(session, flight)
+    reading = parse(search.call({}, lambda d: bool(_flights(d))))
+    reading.google_url = _local_link(reading.google_url)
+    _add_sellers(search, reading)
     return reading
