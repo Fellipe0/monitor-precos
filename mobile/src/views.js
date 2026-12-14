@@ -44,6 +44,38 @@ const pct1 = (value) => `${Number(value).toFixed(1).replace(".", ",")}%`;
 const alertPrice = (p) =>
   p.reference && p.threshold ? (Number(p.reference) * (1 - Number(p.threshold) / 100)).toFixed(2) : null;
 
+// Ações (app.js liga os botões pelo data-act): o que a pessoa faz fica guardado para o PC e a
+// tela já mostra o resultado, com a marca "Aguardando o PC".
+const PENDING = `<span class="tag tag-pending">Aguardando o PC</span>`;
+const actOn = (target, item) =>
+  `data-target="${target}" data-id="${Number(item.id)}" data-title="${esc(item.title ?? item.name ?? "")}"`;
+
+function statusSwitch(target, item) {
+  const on = item.status === "monitoring";
+  return `<button type="button" class="switch" role="switch" aria-checked="${on}"
+      aria-label="Monitorar ${esc(item.title)}" data-act="${on ? "pause" : "monitor"}" ${actOn(target, item)}>
+      <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+      <span class="switch-label">${on ? "Monitorando" : "Pausado"}</span></button>`;
+}
+
+// Botões da página do produto ou do voo, como os do PC (sem "Checar agora" nem apagar de vez).
+function heroActions(target, item, extra = "") {
+  const active = item.status === "monitoring" || item.status === "paused";
+  return `<div class="hero-actions">
+      ${extra}
+      ${item.status === "purchased" ? `<button type="button" class="btn btn-ghost" data-act="monitor" ${actOn(target, item)}>Voltar a monitorar</button>` : ""}
+      ${active ? `<button type="button" class="btn btn-ghost" data-act="purchased" ${actOn(target, item)}
+        data-confirm="O monitoramento termina e as vagas ficam livres. O histórico fica.">Comprei</button>` : ""}
+      <form class="threshold" data-act="threshold" ${actOn(target, item)}>
+        <label for="pct">Alertar com</label>
+        <input id="pct" name="pct" type="number" step="0.5" min="0.5" max="89" required value="${esc(item.threshold ?? "")}">
+        <span>% abaixo</span>
+        <button type="submit" class="btn btn-ghost btn-sm">Salvar</button>
+      </form>
+      <button type="button" class="btn btn-ghost btn-danger-text push-right" data-act="trash" ${actOn(target, item)}>${icon("trash", 16)} Lixeira</button>
+    </div>`;
+}
+
 // Menu de baixo do PC, com as abas que existem no celular (Ajustes no lugar de Aparelhos).
 export function nav(route) {
   const flights = route.startsWith("#/voos") || route.startsWith("#/v/") || route === "#/add/voo";
@@ -110,7 +142,7 @@ function productRow(p) {
       <div class="row-info">
         <h3><a class="stretched" href="#/p/${Number(p.id)}">${esc(p.title)}</a></h3>
         <p class="sub">${stores} ${stores === 1 ? "loja" : "lojas"}${checked ? ` · verificado ${when(checked)}` : ""}
-          ${p.status === "purchased" ? `<span class="tag tag-purchased">Comprado</span>` : ""}</p>
+          ${p.status === "purchased" ? `<span class="tag tag-purchased">Comprado</span>` : ""}${p.pending ? PENDING : ""}</p>
       </div>
       <div class="row-stats">
         <div class="stat stat-best">
@@ -128,11 +160,19 @@ function productRow(p) {
 }
 
 // Cadastros feitos no celular que o PC ainda não recebeu (ou recusou).
+function queueThumb(i) {
+  const what = i.kind === "action" ? i.target : i.kind;
+  if (what === "flight") return `<div class="thumb thumb-plane">${icon("plane", 26)}</div>`;
+  if (what === "store") return `<div class="thumb">${icon("store", 24)}</div>`;
+  return `<div class="thumb"><span aria-hidden="true">📦</span></div>`;
+}
+
 function queueSection(queue) {
-  if (!queue?.length) return "";
+  queue = (queue || []).filter((i) => !i.done); // o PC já fez: só falta a lista nova chegar
+  if (!queue.length) return "";
   const items = queue
     .map((i) => `<li><article class="row-card queue-item${i.error ? " refused" : ""}">
-        <div class="thumb${i.kind === "flight" ? " thumb-plane" : ""}">${i.kind === "flight" ? icon("plane", 26) : `<span aria-hidden="true">📦</span>`}</div>
+        ${queueThumb(i)}
         <div class="row-info">
           <h3>${esc(label(i))}</h3>
           <p class="sub">Guardado ${when(i.at)}${i.kind === "flight" ? ` · ${esc(flightWhen(i))}` : ""}</p>
@@ -140,7 +180,7 @@ function queueSection(queue) {
           ${i.note ? `<p class="note">${esc(i.note)}</p>` : ""}
         </div>
         <div class="row-actions">
-          ${i.error ? `<button type="button" class="btn btn-ghost btn-sm" data-edit="${esc(i.req)}">Corrigir</button>` : ""}
+          ${i.error && i.kind !== "action" ? `<button type="button" class="btn btn-ghost btn-sm" data-edit="${esc(i.req)}">Corrigir</button>` : ""}
           <button type="button" class="icon-btn" data-remove="${esc(i.req)}" title="Remover"
             aria-label="Remover ${esc(label(i))}">${icon("trash", 18)}</button>
         </div>
@@ -148,7 +188,7 @@ function queueSection(queue) {
     .join("");
   return `<section class="queue">
       <div class="list-head"><h2>Aguardando o PC</h2><span class="slots">${queue.length}</span></div>
-      <p class="note queue-note">Cadastrados aqui. Vão para o PC assim que ele estiver ligado, com o
+      <p class="note queue-note">Feitos aqui. Vão para o PC assim que ele estiver ligado, com o
         Price Monitor aberto, mesmo com este app fechado.</p>
       <ul class="rows">${items}</ul>
     </section>`;
@@ -211,8 +251,11 @@ export function productScreen(product, now = Date.now() / 1000, period = "all") 
       <div class="hero-body">
         <div class="hero-title">
           <h1>${esc(product.title)}</h1>
-          <span class="tag tag-${esc(product.status)}">${esc(STATUS[product.status] || product.status)}</span>
+          ${product.status === "monitoring" || product.status === "paused"
+            ? statusSwitch("product", product)
+            : `<span class="tag tag-${esc(product.status)}">${esc(STATUS[product.status] || product.status)}</span>`}
         </div>
+        ${product.pending ? `<p class="sub">${PENDING}</p>` : ""}
         <dl class="stats">
           <div class="stat stat-best">
             <dt class="stat-label">Menor preço</dt>
@@ -235,7 +278,7 @@ export function productScreen(product, now = Date.now() / 1000, period = "all") 
             <dd class="stat-hint">${product.threshold ? `${pct1(product.threshold)} abaixo do valor médio` : "&nbsp;"}</dd>
           </div>
         </dl>
-        ${bestUrl ? `<div class="hero-actions"><a class="btn btn-primary" href="${esc(bestUrl)}" target="_blank" rel="noopener noreferrer">Abrir loja ↗</a></div>` : ""}
+        ${heroActions("product", product, bestUrl ? `<a class="btn btn-primary" href="${esc(bestUrl)}" target="_blank" rel="noopener noreferrer">Abrir loja ↗</a>` : "")}
       </div>
     </section>
     <section class="panel">
@@ -408,7 +451,7 @@ function flightRow(f) {
       <div class="row-info">
         <h3><a class="stretched" href="#/v/${Number(f.id)}">${esc(f.title)}</a></h3>
         <p class="sub">${flightDates(f)} · ${esc(f.people)}${f.nonstop ? " · só direto" : ""}${
-          f.status === "monitoring" && f.checked_at ? ` · verificado ${when(f.checked_at)}` : ""} ${flightTag(f)}</p>
+          f.status === "monitoring" && f.checked_at ? ` · verificado ${when(f.checked_at)}` : ""} ${flightTag(f)}${f.pending ? PENDING : ""}</p>
       </div>
       <div class="row-stats">
         <div class="stat stat-best">
@@ -466,7 +509,7 @@ export function flightScreen(f, now = Date.now() / 1000, period = "all") {
       <div class="hero-body">
         <div class="hero-title">
           <h1>${esc(f.title)}</h1>
-          ${f.status === "monitoring" ? `<span class="tag tag-monitoring">Monitorando</span>` : flightTag(f)}
+          ${f.status === "monitoring" || f.status === "paused" ? statusSwitch("flight", f) : flightTag(f)}
         </div>
         <p class="sub">
           <span>Ida ${day(f.outbound)}${f.return_date ? ` · volta ${day(f.return_date)}` : " · só ida"}</span>
@@ -474,6 +517,7 @@ export function flightScreen(f, now = Date.now() / 1000, period = "all") {
           <span class="muted">${esc(f.route || "")}</span>
           ${f.nonstop ? `<span class="tag tag-direct">só direto</span>` : ""}
           ${google}
+          ${f.pending ? PENDING : ""}
         </p>
         <dl class="stats">
           <div class="stat stat-best">
@@ -500,6 +544,7 @@ export function flightScreen(f, now = Date.now() / 1000, period = "all") {
         ${f.price != null && f.error ? `<p class="note warn">Última checagem: ${esc(f.error)}</p>` : ""}
         <p class="note">Preço total da viagem para ${esc(f.people)}${f.return_date ? ", ida e volta" : ""}, como o
           Google Voos mostra. Checado 1 vez por dia pelo PC.</p>
+        ${heroActions("flight", f)}
       </div>
     </section>
     <section class="panel">
@@ -544,7 +589,11 @@ function flightHistoryStats(f, level) {
 function storeTile(s) {
   return `<li><article class="store${s.enabled ? "" : " store-blocked"}">
       <span class="avatar" data-hue="${(Number(s.id) * 47) % 360}" aria-hidden="true">${esc((s.name || "?").slice(0, 1).toUpperCase())}</span>
-      <div class="store-info"><h3>${esc(s.name)}</h3><p>${esc(s.domain)}</p></div>
+      <div class="store-info"><h3>${esc(s.name)}</h3><p>${esc(s.domain)}${s.pending ? ` ${PENDING}` : ""}</p></div>
+      ${s.enabled
+        ? `<button type="button" class="btn btn-ghost btn-sm" data-act="block" ${actOn("store", s)}
+            data-confirm="Ela some de todos os produtos, deixa de ser consultada e sai do valor médio.">Bloquear</button>`
+        : `<button type="button" class="btn btn-ghost btn-sm" data-act="unblock" ${actOn("store", s)}>Desbloquear</button>`}
     </article></li>`;
 }
 
@@ -569,14 +618,17 @@ export function storesScreen(snapshot) {
 // Dias até a lixeira apagar de vez, contados como no PC (dias inteiros desde que entrou).
 const daysLeft = (trashedAt, days, now) => Math.max(0, days - Math.floor((now - trashedAt) / 86400));
 
-function trashRow({ thumb, title, sub, left }) {
+function trashRow({ target, item, thumb, sub, left }) {
   return `<li><article class="row-card row-trash is-off">
       ${thumb}
-      <div class="row-info"><h3>${esc(title)}</h3><p class="sub">${sub}</p></div>
+      <div class="row-info"><h3>${esc(item.title)}</h3><p class="sub">${sub}${item.pending ? ` ${PENDING}` : ""}</p></div>
       <div class="row-stats"><div class="stat">
         <span class="stat-label">Apaga em</span>
         <span class="stat-value">${plural(left, "dia", "dias")}</span>
       </div></div>
+      <div class="row-actions">
+        <button type="button" class="btn btn-ghost" data-act="restore" ${actOn(target, item)}>Restaurar</button>
+      </div>
     </article></li>`;
 }
 
@@ -591,14 +643,16 @@ export function trashScreen(snapshot, now = Date.now() / 1000) {
   if (!products.length && !flights.length) return `${head}<div class="empty">A lixeira está vazia.</div>`;
   const rows = [
     ...products.map((p) => trashRow({
+      target: "product",
+      item: p,
       thumb: `<div class="thumb">${safeUrl(p.image) ? `<img src="${esc(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span aria-hidden="true">📦</span>`}</div>`,
-      title: p.title,
       sub: `Na lixeira desde ${when(p.trashed_at)}`,
       left: daysLeft(p.trashed_at, days, now),
     })),
     ...flights.map((f) => trashRow({
+      target: "flight",
+      item: f,
       thumb: `<div class="thumb thumb-plane">${icon("plane", 26)}</div>`,
-      title: f.title,
       sub: `Voo · na lixeira desde ${when(f.trashed_at)}`,
       left: daysLeft(f.trashed_at, days, now),
     })),

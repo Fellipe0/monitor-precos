@@ -32,7 +32,7 @@ import websockets
 
 from app import db
 from app.config import LOCAL_HOSTS, settings
-from app.mobile import crypto, devices, requests, snapshot, tunnel
+from app.mobile import actions, crypto, devices, requests, snapshot, tunnel
 from app.services import adding, discovery, flights
 
 log = logging.getLogger(__name__)
@@ -472,7 +472,7 @@ class Sync:
             except crypto.DecryptError:
                 return
             devices.seen(session, phone.pubkey)
-        if message.get("t") == "add" and message.get("kind") == "flight":
+        if message.get("t") == "add" and message.get("kind") in ("flight", "action"):
             asyncio.ensure_future(self._request(phone, message.get("req"), message))
         elif message.get("t") == "add" and isinstance(message.get("url"), str):
             item = {"kind": "product", "url": message["url"], "title": message.get("title")}
@@ -519,7 +519,7 @@ class Sync:
         Args:
             phone: Celular que pediu.
             req: Id do pedido; sem id (versão antiga do celular), nada é guardado.
-            item: O cadastro: "kind" ("product" ou "flight") e os campos dele.
+            item: O pedido: "kind" ("product", "flight" ou "action") e os campos dele.
         """
         key = (phone.device_id, req) if isinstance(req, str) else None
         if key is not None and key in self._working:
@@ -551,8 +551,9 @@ class Sync:
 
         Produto: o PC lê o link (rede, em outra thread) e salva; a busca nas outras lojas roda
         em segundo plano. Voo: salva como o formulário da aba Voos e faz a 1ª checagem em
-        segundo plano. Tipo desconhecido fica para uma versão do PC que o entenda: a resposta
-        pede para o celular guardar e tentar depois ("retry").
+        segundo plano. Ação (pausar, lixeira, alerta, loja): faz como o botão do PC. Tipo
+        desconhecido fica para uma versão do PC que o entenda: a resposta pede para o celular
+        guardar e tentar depois ("retry").
 
         Args:
             phone: Celular que pediu.
@@ -563,6 +564,12 @@ class Sync:
         """
         kind = item.get("kind", "product")
         loop = asyncio.get_running_loop()
+        if kind == "action":
+            try:
+                return await loop.run_in_executor(None, _act, item)
+            except Exception:
+                log.exception("Falha na ação que veio do %s", phone.name)
+                return {"ok": False, "error": "O PC não conseguiu fazer isto."}
         if kind == "flight":
             try:
                 answer = await loop.run_in_executor(None, _add_flight, item)
@@ -750,6 +757,19 @@ def _add_product(url: str, title: str | None) -> "adding.Added":
     """
     with db.new_session() as session:
         return adding.add_from_link(session, url, title)
+
+
+def _act(item: dict) -> dict:
+    """Faz a ação do celular numa sessão própria (roda fora do loop).
+
+    Args:
+        item: A ação, como vem do celular.
+
+    Returns:
+        A resposta para o celular.
+    """
+    with db.new_session() as session:
+        return actions.apply(session, item)
 
 
 def _add_flight(item: dict) -> dict:

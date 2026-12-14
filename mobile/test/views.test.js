@@ -428,3 +428,63 @@ describe("escape", () => {
     expect(esc(`<a href="x">'&`)).toBe("&lt;a href=&quot;x&quot;&gt;&#39;&amp;");
   });
 });
+
+describe("ações nas telas", () => {
+  const acts = (html) => [...html.matchAll(/data-act="([^"]+)"/g)].map((m) => m[1]);
+
+  it("produto monitorado: pausar, comprei, gatilho do alerta e lixeira", () => {
+    const html = productScreen(product);
+    expect(acts(html)).toEqual(["pause", "purchased", "threshold", "trash"]);
+    expect(html).toContain('data-target="product" data-id="3"');
+    expect(html).toContain('role="switch" aria-checked="true"');
+    expect(html).toMatch(/id="pct"[^>]*value="5"/);
+  });
+
+  it("produto pausado volta a monitorar pelo mesmo botão", () => {
+    const html = productScreen({ ...product, status: "paused" });
+    expect(acts(html)[0]).toBe("monitor");
+    expect(html).toContain('aria-checked="false"');
+  });
+
+  it("produto comprado só pode voltar a ser monitorado", () => {
+    expect(acts(productScreen({ ...product, status: "purchased" }))).toEqual(["monitor", "threshold", "trash"]);
+  });
+
+  it("mudança guardada para o PC aparece marcada", () => {
+    expect(productScreen({ ...product, pending: true })).toContain("Aguardando o PC");
+    expect(productScreen(product)).not.toContain("Aguardando o PC");
+  });
+
+  it("voo: as mesmas ações; encerrado só tem alerta e lixeira", () => {
+    expect(acts(flightScreen(flight))).toEqual(["pause", "purchased", "threshold", "trash"]);
+    expect(flightScreen(flight)).toContain('data-target="flight" data-id="4"');
+    expect(acts(flightScreen({ ...flight, status: "ended" }))).toEqual(["threshold", "trash"]);
+    expect(flightScreen({ ...flight, pending: true })).toContain("Aguardando o PC");
+  });
+
+  it("lixeira tem o restaurar de cada item, sem apagar de vez", () => {
+    const html = trashScreen({ trash: { days: 30, products: [{ id: 1, title: "A", trashed_at: 0 }], flights: [{ id: 2, title: "B", trashed_at: 0 }] } }, 0);
+    expect(acts(html)).toEqual(["restore", "restore"]);
+    expect(html).toContain('data-target="flight" data-id="2"');
+    expect(html).not.toContain("Apagar");
+  });
+
+  it("loja liberada pode ser bloqueada e a bloqueada, desbloqueada", () => {
+    const html = storesScreen({ stores: [{ id: 1, name: "A", domain: "a", enabled: true }, { id: 2, name: "B", domain: "b", enabled: false, pending: true }] });
+    expect(acts(html)).toEqual(["unblock", "block"]);
+    expect(html).toContain("Aguardando o PC");
+  });
+
+  it("ação esperando o PC aparece na fila sem o Corrigir; a que ele já fez, não aparece", () => {
+    const queue = [
+      { req: "a", kind: "action", target: "product", id: 3, do: "pause", title: "Cooktop", at: 1 },
+      { req: "b", kind: "action", target: "product", id: 4, do: "trash", title: "Fone", at: 1, error: "Sem vaga" },
+      { req: "c", kind: "action", target: "store", id: 1, do: "block", title: "Kabum", at: 1, done: true },
+    ];
+    const html = listScreen({ products: [] }, { queue });
+    expect(html).toContain("Pausar: Cooktop");
+    expect(html).toContain("Sem vaga");
+    expect(html).not.toContain("data-edit");
+    expect(html).not.toContain("Kabum");
+  });
+});

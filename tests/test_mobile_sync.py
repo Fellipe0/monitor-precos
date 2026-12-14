@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import json
+from decimal import Decimal
 
 import pytest
 from mobile_relay import FakeRelay, Phone, wait_for
@@ -12,6 +13,7 @@ from sqlmodel import Session, SQLModel
 from app import db
 from app.config import settings
 from app.mobile import crypto, devices, sync
+from app.models import Product, ProductStatus
 from app.services import adding
 from helpers import make_offer, make_product
 
@@ -625,6 +627,73 @@ def test_a_flight_sent_directly_by_the_phone_is_added(
 
     reply = wait_for(lambda: [a for a in phone.answers() if a.get("req") == "v2"])[0]
     assert reply["ok"] is True and reply["already"] is False
+
+
+def test_actions_saved_on_the_phone_are_done_by_the_pc_in_order(
+    session: Session, service: sync.Sync, relay: FakeRelay
+) -> None:
+    """Ações guardadas no celular (pausar, lixeira, alerta) são feitas pelo PC, na ordem."""
+    product = make_product(session, title="Cooktop")
+    other = make_product(session, title="Fone")
+    service.start()
+    phone = _pair(service, relay)
+
+    phone.queue([
+        {"req": "a1", "kind": "action", "target": "product", "id": product.id, "do": "pause"},
+        {"req": "a2", "kind": "action", "target": "product", "id": product.id, "do": "monitor"},
+        {"req": "a3", "kind": "action", "target": "product", "id": other.id, "do": "trash"},
+    ])  # fmt: skip
+
+    done = wait_for(lambda: (d := _done(phone)) and {"a1", "a2", "a3"} <= d.keys() and d)
+    assert all(done[r]["ok"] for r in ("a1", "a2", "a3"))
+    assert done["a3"]["title"] == "Fone"
+    session.expire_all()
+    assert session.get(Product, product.id).status == ProductStatus.monitoring
+    assert session.get(Product, other.id).status == ProductStatus.trashed
+
+
+def test_action_sent_directly_by_the_phone_is_done(
+    session: Session, service: sync.Sync, relay: FakeRelay
+) -> None:
+    """Ação mandada direto (PC ligado) também é feita, e o celular recebe a resposta."""
+    product = make_product(session)
+    service.start()
+    phone = _pair(service, relay)
+
+    phone.signal({"t": "add", "req": "a9", "kind": "action", "target": "product",
+                  "id": product.id, "do": "threshold", "pct": "8"})  # fmt: skip
+
+    reply = wait_for(lambda: [a for a in phone.answers() if a.get("req") == "a9"])[0]
+    assert reply["ok"] is True
+    session.expire_all()
+    assert session.get(Product, product.id).alert_threshold_pct == Decimal("8")
+
+
+def test_action_that_breaks_on_the_pc_gets_an_answer(
+    session: Session, service: sync.Sync, relay: FakeRelay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ação que quebra no PC volta com o recado de erro, sem derrubar a sincronização."""
+
+    def boom(session: Session, item: dict) -> dict:
+        """Falha como um erro inesperado do banco.
+
+        Args:
+            session: Sessão do banco.
+            item: A ação.
+
+        Raises:
+            RuntimeError: Sempre.
+        """
+        raise RuntimeError("banco travado")
+
+    monkeypatch.setattr(sync.actions, "apply", boom)
+    service.start()
+    phone = _pair(service, relay)
+
+    phone.queue([{"req": "b1", "kind": "action", "target": "product", "id": 1, "do": "pause"}])
+
+    answer = wait_for(lambda: _done(phone).get("b1"))
+    assert answer == {"req": "b1", "ok": False, "error": "O PC não conseguiu fazer isto."}
 
 
 def test_queue_signed_by_another_key_is_ignored(

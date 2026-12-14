@@ -510,6 +510,15 @@ Não tem servidor do projeto nem conta: cada PC é o servidor dos próprios celu
   `flights.add_from_phone`: as regras do formulário da aba Voos, sem duplicar o mesmo voo, e a
   1ª checagem em segundo plano. Com o PC ligado, a tela
   espera a resposta por até 90 s; com ele desligado, guarda e volta para a lista na hora.
+- **Ações com o PC desligado** (`app/mobile/actions.py`). Pausar, voltar a monitorar, Comprei,
+  lixeira, restaurar e gatilho do alerta (produto e voo) e bloquear ou desbloquear loja entram
+  na mesma fila como `{kind: "action", target, id, do, pct?}`. O PC faz o mesmo que o botão da
+  tela dele (mesmas regras de vaga, data do voo e faixa do gatilho); apagar de vez não existe no
+  celular. Ação nova sobre a mesma coisa toma o lugar da que ainda espera (pausar e depois
+  voltar a monitorar fica só a última; o gatilho é à parte). A tela do celular aplica as ações
+  guardadas por cima da lista do PC (`withPending`), com a marca "Aguardando o PC"; feita pelo
+  PC, a ação vale sem a marca até a lista nova chegar, e aí sai da fila. Ação que este PC não
+  conhece responde `retry`.
 - **PC desligado.** O celular considera o PC ligado se o último sinal de vida tem menos de 12
   minutos. Fora disso, mostra a lista salva (localStorage) com o aviso de que os preços não estão
   sendo atualizados. Sem internet, o service worker abre o app do cache.

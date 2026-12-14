@@ -234,12 +234,35 @@ async function main() {
   check(/Voo São Paulo \(GRU, CGH\) ⇄ Lisboa/.test(await phone.locator(".queue").innerText()), "voo também fica aguardando o PC");
   await phone.screenshot({ path: join(work, "aguardando-pc.png"), fullPage: true });
 
+  // 6d. Ações com o PC desligado: pausar um produto, bloquear uma loja e restaurar da lixeira.
+  // A tela já mostra o resultado, marcado como aguardando o PC.
+  await phone.locator(".products .row-card a", { hasText: "Cooktop de indução 4 bocas" }).click();
+  await phone.locator(".hero [role=switch]").click();
+  await phone.locator(".hero .tag-pending").waitFor({ timeout: 5000 });
+  check((await phone.locator(".hero [role=switch]").getAttribute("aria-checked")) === "false", "pausar no celular já mostra pausado");
+  await phone.screenshot({ path: join(work, "acao-pausar.png"), fullPage: true });
+  await phone.locator("#nav a[href='#/lojas']").click();
+  phone.once("dialog", (d) => d.accept());
+  await phone.locator(".store", { hasText: "Casas Bahia" }).getByRole("button", { name: "Bloquear" }).click();
+  await phone.locator(".store-blocked", { hasText: "Casas Bahia" }).waitFor({ timeout: 5000 });
+  check(/Aguardando o PC/.test(await phone.locator(".store-blocked", { hasText: "Casas Bahia" }).innerText()), "loja bloqueada no celular aguarda o PC");
+  await phone.screenshot({ path: join(work, "acao-loja.png"), fullPage: true });
+  await phone.locator("#nav a[href='#/lixeira']").click();
+  await phone.locator(".row-trash", { hasText: "Mouse velho" }).getByRole("button", { name: "Restaurar" }).click();
+  const restored = await phone.waitForFunction(() => !/Mouse velho/.test(document.querySelector("main").innerText), null, { timeout: 5000 })
+    .then(() => true, () => false);
+  check(restored, "restaurar no celular já tira da lixeira");
+  await phone.locator("#nav a[href='#/']").click();
+  await phone.locator(".queue").waitFor();
+  check((await phone.locator(".queue li").count()) === 5, "ações também ficam em Aguardando o PC");
+  await phone.screenshot({ path: join(work, "acoes-aguardando.png"), fullPage: true });
+
   // 7. Sem internet no celular: abre do cache, com o que está esperando o PC.
   await phoneCtx.setOffline(true);
   await phone.reload();
   check((await phone.locator(".products .row-card").count()) === 3, "abre sem internet, com a lista salva");
   check(/Sem internet/.test(await phone.locator(".status").innerText()), "status diz que está sem internet");
-  check((await phone.locator(".queue li").count()) === 2, "cadastros guardados continuam lá sem internet");
+  check((await phone.locator(".queue li").count()) === 5, "cadastros e ações guardados continuam lá sem internet");
 
   // 8. O PC liga de novo, com o app do celular fechado: ele pega o cadastro guardado nos relays.
   await phoneCtx.setOffline(false);
@@ -254,6 +277,17 @@ async function main() {
   check(((await pcPage.locator("main").innerText()).match(/Ventilador de teto/g) || []).length === 1, "cadastrado uma vez só");
   await pcPage.goto("/voos");
   check(/São Paulo ⇄ Lisboa/.test(await pcPage.locator("main").innerText()), "PC cadastra o voo guardado no celular");
+  const actionsDone = await pcPage.waitForFunction(async () => {
+    const stores = await (await fetch("/stores")).text();
+    const trash = await (await fetch("/trash")).text();
+    const list = await (await fetch("/")).text();
+    return /store-blocked[\s\S]*Casas Bahia/.test(stores.split("Liberadas")[0]) && !/Mouse velho/.test(trash)
+      && /Mouse velho/.test(list);
+  }, null, { timeout: 30000, polling: 1000 }).then(() => true, () => false);
+  check(actionsDone, "PC faz as ações guardadas no celular: bloqueia a loja e restaura da lixeira");
+  await pcPage.goto("/");
+  const cooktop = pcPage.locator(".row-card", { hasText: "Cooktop de indução 4 bocas" });
+  check((await cooktop.getAttribute("class")).includes("is-off"), "PC pausa o produto pausado no celular");
   await pcPage.goto("/");
   // Ao abrir o app do celular, a resposta do PC tira o item da fila e avisa.
   const phoneAgain = await phoneCtx.newPage();
@@ -284,15 +318,17 @@ async function main() {
   await phoneAgain.screenshot({ path: join(work, "voo.png"), fullPage: true });
   await phoneAgain.locator("#nav a[href='#/lojas']").click();
   await phoneAgain.locator(".store-grid").first().waitFor();
-  const blockedText = await phoneAgain.locator(".store-blocked").innerText();
-  check(/Magalu/.test(blockedText), "Lojas mostra a loja bloqueada no PC");
+  const blockedText = await phoneAgain.locator(".store-grid").first().innerText();
+  check(/Magalu/.test(blockedText) && /Casas Bahia/.test(blockedText), "Lojas mostra as lojas bloqueadas no PC");
+  check(!/Aguardando o PC/.test(blockedText), "loja bloqueada pelo PC deixa de aguardar");
   const hue = await phoneAgain.locator(".store .avatar").first().evaluate((el) => el.style.getPropertyValue("--hue"));
   check(hue !== "", "cada loja com a sua cor, como no PC");
   await phoneAgain.screenshot({ path: join(work, "lojas.png"), fullPage: true });
   await phoneAgain.locator("#nav a[href='#/lixeira']").click();
   await phoneAgain.locator(".row-trash").first().waitFor();
   check(/Fone antigo/.test(await phoneAgain.locator("main").innerText()), "Lixeira mostra o produto da lixeira do PC");
-  check(/28 dias/.test(await phoneAgain.locator(".row-trash").innerText()), "Lixeira diz em quantos dias apaga");
+  check(/28 dias/.test(await phoneAgain.locator(".row-trash", { hasText: "Fone antigo" }).innerText()), "Lixeira diz em quantos dias apaga");
+  check(!/Mouse velho/.test(await phoneAgain.locator("main").innerText()), "o restaurado no celular saiu da lixeira do PC");
   await phoneAgain.screenshot({ path: join(work, "lixeira.png"), fullPage: true });
   await phoneAgain.goto(appUrl + "#/settings");
   await phoneAgain.locator(".settings").waitFor();

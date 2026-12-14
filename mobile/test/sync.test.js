@@ -364,3 +364,32 @@ describe("o que fica salvo", () => {
     expect([store.pairing, store.snapshot, store.lastBeat, store.queue]).toEqual([null, null, 0, []]);
   });
 });
+
+describe("ações feitas no celular", () => {
+  async function pcReply(sync, payload) {
+    const content = await crypto.encrypt(secret, payload);
+    return crypto.signEvent(pcKey, KIND_SIGNAL, [["p", crypto.publicKey(sync.pairing.me)]], content);
+  }
+
+  it("ficam guardadas na hora e também vão direto para o PC", async () => {
+    const { relay, sync, store } = await started();
+    const answer = await sync.act({ target: "product", id: 3, do: "pause", title: "Cooktop" });
+    expect(answer.queued).toBe(true);
+    expect(store.queue).toMatchObject([{ kind: "action", target: "product", id: 3, do: "pause" }]);
+    const sent = await crypto.decrypt(secret, relay.published.at(-1).content);
+    expect(sent).toMatchObject({ t: "add", kind: "action", target: "product", id: 3, do: "pause" });
+    expect(sent.at).toBeUndefined();
+  });
+
+  it("feita pelo PC, sai da fila quando chega a lista nova", async () => {
+    const { relay, sync, store } = await started();
+    await sync.act({ target: "product", id: 3, do: "pause" });
+    const req = store.queue[0].req;
+    relay.deliver(await pcReply(sync, { t: "added", req, ok: true, title: "Cooktop" }));
+    await tick();
+    expect(store.queue).toMatchObject([{ req, done: true }]);
+    relay.deliver(await fromPc(KIND_STORED, "snapshot", { t: "snapshot", data: { generated_at: 10, products: [] } }));
+    await tick();
+    expect(store.queue).toEqual([]);
+  });
+});

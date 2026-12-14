@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { enqueue, label, newItem, remove, sendable, settle } from "../src/queue.js";
+import { dropDone, enqueue, label, newItem, remove, sendable, settle, withPending } from "../src/queue.js";
 
 const product = (url, extra = {}) => newItem({ kind: "product", url, title: null, ...extra }, 100);
 
@@ -92,5 +92,106 @@ describe("voo na fila", () => {
   it("produto e voo nunca são o mesmo cadastro", () => {
     const first = enqueue([], flight());
     expect(enqueue(first.queue, product("https://loja.com/a")).duplicate).toBe(false);
+  });
+});
+
+const action = (fields, at = 100) => newItem({ kind: "action", ...fields }, at);
+
+describe("ações guardadas para o PC", () => {
+  const pause = { target: "product", id: 3, do: "pause", title: "Cooktop" };
+
+  it("a mesma ação duas vezes vira uma só", () => {
+    const first = enqueue([], action(pause));
+    const again = enqueue(first.queue, action(pause));
+    expect(again.duplicate).toBe(true);
+    expect(again.queue).toHaveLength(1);
+  });
+
+  it("a ação mais nova sobre a mesma coisa toma o lugar da anterior", () => {
+    const first = enqueue([], action(pause));
+    const back = enqueue(first.queue, action({ ...pause, do: "monitor" }));
+    expect(back.duplicate).toBe(false);
+    expect(back.queue.map((i) => i.do)).toEqual(["monitor"]);
+  });
+
+  it("alerta e situação do mesmo produto convivem; produtos diferentes também", () => {
+    let q = enqueue([], action(pause)).queue;
+    q = enqueue(q, action({ ...pause, do: "threshold", pct: "8" })).queue;
+    q = enqueue(q, action({ ...pause, id: 4 })).queue;
+    q = enqueue(q, action({ ...pause, target: "flight" })).queue;
+    expect(q).toHaveLength(4);
+  });
+
+  it("gatilho novo do alerta troca o anterior", () => {
+    let q = enqueue([], action({ ...pause, do: "threshold", pct: "8" })).queue;
+    q = enqueue(q, action({ ...pause, do: "threshold", pct: "9" })).queue;
+    expect(q.map((i) => i.pct)).toEqual(["9"]);
+  });
+
+  it("feita pelo PC, fica marcada até a lista nova chegar, e não vai de novo", () => {
+    const { queue } = enqueue([], action(pause));
+    const { queue: after } = settle(queue, { req: queue[0].req, ok: true });
+    expect(after[0].done).toBe(true);
+    expect(sendable(after)).toEqual([]);
+    expect(dropDone(after)).toEqual([]);
+  });
+
+  it("nome da ação na fila diz o que vai ser feito e em quê", () => {
+    expect(label(action(pause))).toBe("Pausar: Cooktop");
+    expect(label(action({ ...pause, do: "threshold", pct: "7.5" }))).toBe("Alertar com 7,5% abaixo: Cooktop");
+    expect(label(action({ target: "store", id: 1, do: "block", title: "Kabum" }))).toBe("Bloquear loja: Kabum");
+    expect(label(action({ ...pause, do: "trash" }))).toBe("Mover para a lixeira: Cooktop");
+  });
+});
+
+describe("a tela com o que está guardado", () => {
+  const snapshot = {
+    products: [
+      { id: 3, title: "Cooktop", image: "https://img/c.jpg", status: "monitoring", reference: "100.00", threshold: "5" },
+      { id: 4, title: "Fone", status: "paused" },
+    ],
+    flights: [{ id: 7, title: "Rio → Salvador", status: "monitoring", reference: "900.00", threshold: "5", alert_price: "855.00" }],
+    stores: [{ id: 1, name: "Kabum", enabled: true }],
+    trash: { days: 30, products: [{ id: 9, title: "Velho", image: null, trashed_at: 50 }], flights: [] },
+  };
+
+  it("sem nada guardado, é a lista do PC", () => {
+    expect(withPending(snapshot, [])).toBe(snapshot);
+  });
+
+  it("pausar, alerta e bloquear aparecem na hora, marcados como aguardando o PC", () => {
+    const q = [
+      action({ target: "product", id: 3, do: "pause" }),
+      action({ target: "flight", id: 7, do: "threshold", pct: "10" }),
+      action({ target: "store", id: 1, do: "block" }),
+    ];
+    const view = withPending(snapshot, q);
+    expect(view.products[0]).toMatchObject({ status: "paused", pending: true });
+    expect(view.flights[0]).toMatchObject({ threshold: "10", alert_price: "810.00", pending: true });
+    expect(view.stores[0]).toMatchObject({ enabled: false, pending: true });
+    expect(snapshot.products[0].status).toBe("monitoring"); // a lista do PC não muda
+  });
+
+  it("lixeira tira da lista e põe na lixeira; restaurar tira da lixeira", () => {
+    const q = [action({ target: "product", id: 3, do: "trash" }, 200), action({ target: "product", id: 9, do: "restore" })];
+    const view = withPending(snapshot, q);
+    expect(view.products.map((p) => p.id)).toEqual([4]);
+    expect(view.trash.products).toEqual([{ id: 3, title: "Cooktop", image: "https://img/c.jpg", trashed_at: 200, pending: true }]);
+  });
+
+  it("ação que o PC já fez continua valendo até a lista nova, sem a marca de aguardando", () => {
+    const q = [{ ...action({ target: "store", id: 1, do: "block" }), done: true }];
+    const view = withPending(snapshot, q);
+    expect(view.stores[0].enabled).toBe(false);
+    expect(view.stores[0].pending).toBeFalsy();
+  });
+
+  it("ação recusada pelo PC não muda a tela", () => {
+    const q = [{ ...action({ target: "product", id: 3, do: "pause" }), error: "Sem vaga" }];
+    expect(withPending(snapshot, q).products[0].status).toBe("monitoring");
+  });
+
+  it("antes da primeira lista do PC, nada para mostrar", () => {
+    expect(withPending(null, [action({ target: "product", id: 3, do: "pause" })])).toBe(null);
   });
 });

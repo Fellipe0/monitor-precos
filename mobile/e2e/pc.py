@@ -53,7 +53,7 @@ now = datetime.now(UTC)
 def _seed() -> None:
     """Semeia o banco na primeira vez.
 
-    Lojas (uma bloqueada), chave de mentira, dois produtos com histórico, um na lixeira e
+    Lojas (uma bloqueada), chave de mentira, dois produtos com histórico, dois na lixeira e
     um voo com preço e histórico.
     """
     with db.new_session() as session:
@@ -81,6 +81,14 @@ def _seed() -> None:
                     session.add(PriceSnapshot(offer_id=offer.id, price_cash=Decimal(price),
                                               captured_at=now - timedelta(days=days)))  # fmt: skip
                 session.commit()
+        session.add(
+            Product(
+                title="Mouse velho",
+                source_url="https://www.kabum.com.br/p/3",
+                status=ProductStatus.trashed,
+                trashed_at=now - timedelta(days=1),
+            )
+        )
         session.add(
             Product(
                 title="Fone antigo",
