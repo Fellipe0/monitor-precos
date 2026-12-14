@@ -22,7 +22,7 @@ from app.models import Flight, FlightAlert, FlightQuote, FlightStatus, utcnow
 from app.money import CENTS, brl
 from app.services import airports, notifier, products
 from app.services.products import SLOTS_PER_FLIGHT, LimitReachedError
-from app.sources import serpapi_flights
+from app.sources import serpapi, serpapi_flights
 from app.sources.base import SourceDisabled
 from app.sources.serpapi import QuotaExceededError
 
@@ -34,7 +34,10 @@ MAX_PEOPLE = 9
 # O Google Voos mostra voos até uns 11 meses à frente.
 MAX_DAYS_AHEAD = 330
 TRASH_DAYS = products.TRASH_DAYS
-NO_FLIGHTS = "Nenhum voo com preço para essas datas."
+NO_FLIGHTS = (
+    "O Google Voos não mostrou voos nesta checagem (acontece às vezes); "
+    "o preço guardado continua e o app tenta de novo na próxima."
+)
 FULL = (
     f"Não cabem as {SLOTS_PER_FLIGHT} vagas do voo. Pause um produto ou voo, ou adicione outra "
     "chave da SerpApi."
@@ -526,6 +529,26 @@ def check(
     """
     notify = notify or _notify_pc
     now = now or utcnow()
+    try:
+        return _check(session, flight, notify, now)
+    finally:
+        # busca repetida em menos de 1 h vem do cache da SerpApi e não gasta: o contador
+        # local conta todas, então acerta com o uso real da conta (account.json é de graça)
+        serpapi.sync_usage(session)
+
+
+def _check(session: Session, flight: Flight, notify: Notify, now: datetime) -> int:
+    """Faz a checagem do voo (ver check()).
+
+    Args:
+        session: Sessão do banco.
+        flight: Voo.
+        notify: Função que mostra a notificação no PC.
+        now: Momento da checagem.
+
+    Returns:
+        Quantos alertas disparou (0 ou 1).
+    """
     try:
         reading = serpapi_flights.fetch(session, flight)
     except (SourceDisabled, QuotaExceededError) as exc:

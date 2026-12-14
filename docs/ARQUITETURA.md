@@ -392,7 +392,7 @@ recusa abrir a página (`PageReadingBlocked`), e:
   As verificações de 6 em 6h leem a loja direto e não gastam cota.
 - A cota é contada +1 antes de cada chamada em `api_usage`, uma linha por chave e mês
   (`provider = "serpapi:<id da chave>"`; na dúvida, sobra cota). Depois de
-  cada busca e ao abrir o app, o contador é acertado com o uso real da conta
+  cada checagem (de produto ou de voo) e ao abrir o app, o contador é acertado com o uso real da conta
   (`GET https://serpapi.com/account.json`, campo `this_month_usage`; essa consulta não gasta
   busca). Busca repetida em 1h vem do cache da SerpApi e não conta. Sem rede, fica a contagem
   local. Ao atingir o limite, levanta `QuotaExceededError`, logada, sem derrubar o app. Sem
