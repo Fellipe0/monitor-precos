@@ -340,6 +340,8 @@ def test_flight_page_shows_the_stores_instead_of_the_flights(
     page = client.get(f"/voos/{flight.id}").text
     assert "Lojas de hoje" in page
     assert "Voos de hoje" not in page
+    assert "<th>Loja</th><th>Companhia</th>" in page  # quem vende e a companhia do voo
+    assert page.count('data-label="Companhia">Azul<') == len(SELLERS)
     assert "<details" not in page
     assert page.index("maxmilhas") < page.index("Gotogate") < page.index("companhia aérea")
     assert "R$ 21.748,00" in page and "R$ 47.772,00" in page
@@ -351,12 +353,17 @@ def test_flight_page_shows_the_stores_instead_of_the_flights(
     assert serpapi.usage_this_month(session) == 0
 
 
-def test_flight_page_without_stores_keeps_the_flights(client: TestClient, session: Session) -> None:
-    """Checagem de antes desta versão (sem lojas) continua com "Voos de hoje"."""
+def test_flight_page_without_stores_lists_the_airline_as_the_store(
+    client: TestClient, session: Session
+) -> None:
+    """Sem a lista de lojas, cada voo aparece em "Lojas de hoje" vendido pela própria companhia."""
     flight = saved(session)
     page = client.get(f"/voos/{flight.id}").text
-    assert "Voos de hoje" in page
-    assert "Lojas de hoje" not in page
+    assert "Lojas de hoje" in page
+    assert "Voos de hoje" not in page
+    assert "<th>Loja</th><th>Companhia</th>" in page
+    assert '<td class="cell-head"><strong>Azul</strong>' in page  # a loja é a própria Azul
+    assert "AD 2524" in page
 
 
 def test_flight_page_says_when_google_showed_no_stores(
@@ -365,7 +372,7 @@ def test_flight_page_says_when_google_showed_no_stores(
     """Checagem que buscou as lojas e não veio nenhuma avisa na tela, em vez de só sumir."""
     flight = saved(session, sellers=[], returning=None)
     page = client.get(f"/voos/{flight.id}").text
-    assert "Voos de hoje" in page
+    assert "Lojas de hoje" in page
     assert "O Google Voos não mostrou lojas para este voo" in page
 
 

@@ -202,7 +202,8 @@ def test_flight_page_shows_numbers_options_chart_and_google_link(
     page = client.get(f"/voos/{flight.id}").text
     assert "São Paulo ⇄ Lisboa" in page
     assert "2 adultos" in page
-    assert "Voos de hoje" in page
+    assert "Lojas de hoje" in page and "Voos de hoje" not in page
+    assert "<th>Loja</th><th>Companhia</th>" in page
     assert "TP 82" in page and "21:55" in page
     assert "R$ 7.900,00–R$ 9.600,00" in page
     assert "Preço baixo" in page

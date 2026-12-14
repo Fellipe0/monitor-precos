@@ -323,6 +323,8 @@ describe("página do voo", () => {
     const html = flightScreen(withStores, 1_800_000_000);
     expect(html).toContain("Lojas de hoje");
     expect(html).not.toContain("Voos de hoje");
+    expect(html).toContain("<th>Loja</th><th>Companhia</th>");
+    expect(html.match(/data-label="Companhia">TAP</g)).toHaveLength(3);
     expect(html.indexOf("maxmilhas")).toBeLessThan(html.indexOf("&lt;Gotogate&gt;"));
     expect(html).toContain("companhia aérea");
     expect(html).toContain("ida e volta separadas");
@@ -334,9 +336,12 @@ describe("página do voo", () => {
     expect(flightScreen(withStores, 1_800_000_000, "all", "stores")).toContain("line line-s2");
   });
 
-  it("checagem sem lojas continua com Voos de hoje e sem o botão Por loja", () => {
+  it("checagem sem lojas mostra cada voo em Lojas de hoje vendido pela companhia, sem Por loja", () => {
     const html = flightScreen(flight, 1_800_000_000);
-    expect(html).toContain("Voos de hoje");
+    expect(html).toContain("Lojas de hoje");
+    expect(html).not.toContain("Voos de hoje");
+    expect(html).toContain("<th>Loja</th><th>Companhia</th>");
+    expect(html).toContain('<td class="cell-head"><strong>TAP</strong></td>');
     expect(html).not.toContain("Por loja");
   });
 
