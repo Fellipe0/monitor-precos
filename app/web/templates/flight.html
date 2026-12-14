@@ -205,8 +205,34 @@
   {% if charts %}
     {% set chart_note = "Um ponto por dia, preço total da viagem." %}
     {% set best_hint = "" %}
+    {% if store_charts %}
+    <div class="segmented chart-views" role="group" aria-label="O que o gráfico mostra">
+      <button type="button" class="btn btn-ghost btn-sm" data-show-view="lowest" aria-pressed="true">Menor preço e média</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-show-view="stores" aria-pressed="false">Por loja</button>
+    </div>
+    {% endif %}
+    <div data-view="lowest">
     {% set chart_label = "Gráfico do menor preço de cada dia e do valor médio; use as setas para ver cada dia" %}
     {% for c in charts %}{% include "partials/chart.html" %}{% endfor %}
+    </div>
+    {% if store_charts %}
+    <div data-view="stores" hidden>
+    {% set chart_label = "Gráfico do preço de cada loja e do valor médio; use as setas para ver cada dia" %}
+    {% for c in store_charts %}{% include "partials/chart.html" %}{% endfor %}
+    </div>
+    <script>
+      (function () {
+        const panel = document.currentScript.closest(".history");
+        const buttons = panel.querySelectorAll("[data-show-view]");
+        buttons.forEach((button) => button.addEventListener("click", () => {
+          buttons.forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+          panel.querySelectorAll("[data-view]").forEach((view) => {
+            view.hidden = view.dataset.view !== button.dataset.showView;
+          });
+        }));
+      })();
+    </script>
+    {% endif %}
   {% else %}
     {{ ui.empty("Ainda sem preços.") }}
   {% endif %}

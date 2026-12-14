@@ -70,6 +70,7 @@ def chart(
     best_name: str | None,
     size: str = "wide",
     extra: list[dict] | None = None,
+    best_line: bool = True,
 ) -> dict | None:
     """Monta o gráfico SVG: o valor médio e a loja mais barata hoje no mesmo eixo.
 
@@ -82,6 +83,8 @@ def chart(
         best_name: Nome da loja dessa oferta.
         size: "wide" (PC) ou "narrow" (celular).
         extra: Linhas a mais: {"key", "name", "values"}, um valor (ou None) por dia.
+        best_line: False tira a linha da loja mais barata (as linhas a mais já a mostram);
+            o rótulo do fim passa para a 1ª linha a mais.
 
     Returns:
         Medidas, linhas, grade, rótulos e pontos do gráfico; None sem dias para desenhar.
@@ -93,6 +96,9 @@ def chart(
          "values": [d.prices.get(best.id) if best else None for d in days]},
         {"key": "avg", "name": "Valor médio", "values": [d.reference for d in days]},
     ] + [dict(s) for s in extra or []]  # fmt: skip
+    if not best_line:
+        series = series[1:]
+    labeled = {"best", "avg"} if best_line or not extra else {"avg", extra[0]["key"]}
     values = [v for s in series for v in s["values"] if v is not None]
     low, high = min(values), max(values)
     if low == high:
@@ -124,7 +130,7 @@ def chart(
                 continue
             parts.append(f"{'L' if pen_down else 'M'}{x:.1f},{y(value)}")
             pen_down, end = True, {"x": round(x, 1), "y": y(value), "label": _short_brl(value)}
-        if end is not None and s["key"] not in ("best", "avg"):
+        if end is not None and s["key"] not in labeled:
             end["label"] = None
         s["path"], s["end"] = " ".join(parts), end
     ends = [s["end"] for s in series if s["end"] and s["end"]["label"]]

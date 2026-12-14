@@ -455,8 +455,9 @@ Aba própria (`app/web/flights.py`, `app/services/flights.py`), com a mesma idei
   "Lojas de hoje" (o voo, a volta usada e cada loja com a diferença para o valor médio) no
   lugar de "Voos de hoje", sem gastar busca; checagem sem lojas continua com "Voos de hoje".
   O histórico de cada loja sai dessas checagens guardadas (`flights.store_history`, o menor
-  preço do dia de cada loja) e entra no gráfico do voo como uma linha por loja (até 8, cores
-  `.key-s1` a `.key-s8`), junto do menor preço do dia e do valor médio. Os tokens não vão para o celular
+  preço do dia de cada loja). O gráfico do voo abre com o menor preço do dia e o valor médio;
+  o botão "Por loja" troca para uma linha por loja (até 8, cores `.key-s1` a `.key-s8`) e o
+  valor médio, sem a linha do menor preço (a loja mais barata já é ela). Os tokens não vão para o celular
   (`serpapi_flights.public`).
 - Aeroportos: lista embutida em `app/data/airports.csv` (OurAirports, regerada por
   `scripts/refresh_airports.py`), buscada por cidade, nome ou código, sem rede. Cidade com mais

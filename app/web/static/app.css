@@ -950,3 +950,7 @@ tr.inactive td { color: var(--muted); }
 @container content (min-width: 760px) {
   .best-row td { background: color-mix(in srgb, var(--down) 7%, transparent); }
 }
+
+/* Gráfico do voo: "Menor preço e média" ou "Por loja". */
+.chart-views { display: inline-flex; gap: var(--s2); margin-top: var(--s4); }
+.chart-views [aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }

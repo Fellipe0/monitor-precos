@@ -237,7 +237,15 @@ def flight_page(
             list(flights.store_history(session, flight).items())[:STORE_LINES], start=1
         )
     ]
-    charts = [history.chart(points, best, label, size, extra=extra) for size in ("wide", "narrow")]
+    charts = [history.chart(points, best, label, size) for size in ("wide", "narrow")]
+    store_charts = (
+        [
+            history.chart(points, best, label, size, extra=extra, best_line=False)
+            for size in ("wide", "narrow")
+        ]
+        if extra
+        else []
+    )
     alerts = session.exec(
         select(FlightAlert)
         .where(FlightAlert.flight_id == flight.id)
@@ -254,6 +262,7 @@ def flight_page(
         "options": [o | {"deviation": _deviation(Decimal(o["price"]), reference)} for o in saved],
         "sellers": [s | {"deviation": _deviation(Decimal(s["price"]), reference)} for s in stores],
         "charts": [c for c in charts if c],
+        "store_charts": [c for c in store_charts if c],
         "lowest": min(days, key=lambda d: d.price) if days else None,
         "highest": max(days, key=lambda d: d.price) if days else None,
         "alerts": alerts,

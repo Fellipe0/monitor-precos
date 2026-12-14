@@ -409,20 +409,51 @@ def test_store_history_has_each_store_day_by_day(session: Session) -> None:
     assert stores["Azul"][today - timedelta(days=1)] == Decimal("46000")
 
 
-def test_flight_chart_has_a_line_per_store_and_the_average(
+def test_flight_chart_opens_with_lowest_and_average_and_can_show_each_store(
     client: TestClient, session: Session
 ) -> None:
-    """O gráfico do voo tem o valor médio e uma linha para cada loja."""
+    """O gráfico abre com o menor preço e o valor médio; "Por loja" mostra uma linha por loja."""
     flight = make_flight(session, typical_price_low=Decimal("40000"),
                          typical_price_high=Decimal("50000"))  # fmt: skip
     quote_on(session, flight, 1, [("maxmilhas", "23000"), ("Azul", "47772")])
     quote_on(session, flight, 0, [("maxmilhas", "21748"), ("Azul", "47772")])
     page = client.get(f"/voos/{flight.id}").text
-    assert "Valor médio" in page
-    assert 'class="line line-s1"' in page and 'class="line line-s2"' in page
-    legend = page[page.index('class="legend"') :]
-    assert legend.index("maxmilhas") < legend.index("Azul")
-    assert '"name": "maxmilhas"' in page  # cada loja no detalhe de cada dia
+    lowest = page[page.index('data-view="lowest"') : page.index('data-view="stores"')]
+    stores = page[page.index('data-view="stores"') :]
+    assert 'class="line line-best"' in lowest and 'class="line line-avg"' in lowest
+    assert "line-s1" not in lowest
+    assert 'data-view="stores" hidden' in page
+    assert 'class="line line-s1"' in stores and 'class="line line-s2"' in stores
+    assert "line-best" not in stores  # a loja mais barata já é o menor preço
+    assert stores.index("maxmilhas") < stores.index("Azul")
+    assert "Por loja" in page and "Menor preço e média" in page
+
+
+def test_flight_chart_without_stores_has_no_toggle(client: TestClient, session: Session) -> None:
+    """Sem lojas guardadas, o gráfico é só o do menor preço, sem a opção "Por loja"."""
+    flight = make_flight(session)
+    quote_on(session, flight, 0, [])
+    page = client.get(f"/voos/{flight.id}").text
+    assert 'class="line line-best"' in page
+    assert "Por loja" not in page
+
+
+def test_chart_without_best_line_labels_the_first_extra() -> None:
+    """Sem a linha do menor preço, a 1ª linha a mais (a loja mais barata) ganha o rótulo."""
+    from types import SimpleNamespace
+
+    from app.services import history
+
+    day = utcnow().date()
+    days = [SimpleNamespace(day=day, prices={}, reference=Decimal("12"))]
+    extra = [
+        {"key": "s1", "name": "maxmilhas", "values": [Decimal("9")]},
+        {"key": "s2", "name": "Azul", "values": [Decimal("11")]},
+    ]
+    chart = history.chart(days, None, None, "wide", extra=extra, best_line=False)
+    assert [s["key"] for s in chart["series"]] == ["avg", "s1", "s2"]
+    assert chart["series"][1]["end"]["label"] == "R$ 9"
+    assert chart["series"][2]["end"]["label"] is None
 
 
 def test_chart_extra_lines_have_no_end_label() -> None:
