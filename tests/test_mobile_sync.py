@@ -555,20 +555,44 @@ def test_a_request_already_answered_is_not_redone_after_the_pc_restarts(
         again.stop()
 
 
-def test_a_flight_from_the_phone_waits_for_a_pc_that_tracks_flights(
+def test_a_flight_saved_on_the_phone_is_added_and_checked_by_the_pc(
     session: Session, service: sync.Sync, relay: FakeRelay, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Voo guardado no celular volta com o aviso de que este PC ainda não cadastra voos."""
+    """Voo guardado no celular é cadastrado pelo PC, que já faz a 1ª checagem."""
     calls = _fake_add(monkeypatch)
+    checked: list[int] = []
+    monkeypatch.setattr(sync.flights, "check", lambda s, flight: checked.append(flight.id))
+    service.start()
+    phone = _pair(service, relay)
+    flight = {
+        "req": "v1", "kind": "flight", "origin": "São Paulo (GRU, CGH)", "destination": "Lisboa",
+        "outbound": "2027-03-12", "return_date": None, "adults": 1, "children": 0, "infants": 0,
+        "nonstop": False,
+    }  # fmt: skip
+
+    phone.queue([flight])
+
+    answer = wait_for(lambda: _done(phone).get("v1"))
+    assert answer["ok"] is True and answer["title"] == "São Paulo → Lisboa"
+    wait_for(lambda: checked == [answer["id"]])
+    assert calls == []
+
+
+def test_a_flight_sent_directly_by_the_phone_is_added(
+    session: Session, service: sync.Sync, relay: FakeRelay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Voo mandado direto (PC ligado) também é cadastrado."""
+    monkeypatch.setattr(sync.flights, "check", lambda s, flight: None)
     service.start()
     phone = _pair(service, relay)
 
-    phone.queue([{"req": "v1", "kind": "flight", "origin": "GRU", "destination": "LIS"}])
+    phone.signal({
+        "t": "add", "req": "v2", "kind": "flight", "origin": "GRU", "destination": "LIS",
+        "outbound": "2027-03-12", "return_date": "2027-03-20", "adults": 2,
+    })  # fmt: skip
 
-    answer = wait_for(lambda: _done(phone).get("v1"))
-    assert answer["ok"] is False and "voos" in answer["error"]
-    assert answer["retry"] is True  # fica guardado no celular para tentar depois
-    assert calls == []
+    reply = wait_for(lambda: [a for a in phone.answers() if a.get("req") == "v2"])[0]
+    assert reply["ok"] is True and reply["already"] is False
 
 
 def test_queue_signed_by_another_key_is_ignored(
@@ -608,7 +632,7 @@ def test_unknown_or_broken_queue_items_never_become_products(
 
     done = wait_for(lambda: len(_done(phone)) == 2 and _done(phone))
     assert done["h1"]["retry"] is True and "Atualize" in done["h1"]["error"]
-    assert done["p1"]["retry"] is True
+    assert done["p1"]["retry"] is True  # produto sem link
     assert calls == []
 
 

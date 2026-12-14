@@ -33,7 +33,7 @@ import websockets
 from app import db
 from app.config import LOCAL_HOSTS, settings
 from app.mobile import crypto, devices, requests, snapshot, tunnel
-from app.services import adding, discovery
+from app.services import adding, discovery, flights
 
 log = logging.getLogger(__name__)
 
@@ -46,10 +46,6 @@ PAGE_TIMEOUT = 180  # "Adicionar" lê a página da loja: pode demorar
 # Do PC principal, não de quem usa de longe: a atualização dele, o diagnóstico e a ligação dele
 # com outro PC.
 NOT_FOR_OTHER_PCS = ("/update", "/debug", "/client")
-NO_FLIGHTS = (
-    "Este PC ainda não cadastra voos. Atualize o Price Monitor no PC; o voo fica guardado no "
-    "celular até lá."
-)
 UNKNOWN_REQUEST = (
     "Este PC não reconhece este cadastro. Atualize o Price Monitor no PC; o pedido fica "
     "guardado no celular até lá."
@@ -471,7 +467,9 @@ class Sync:
             except crypto.DecryptError:
                 return
             devices.seen(session, phone.pubkey)
-        if message.get("t") == "add" and isinstance(message.get("url"), str):
+        if message.get("t") == "add" and message.get("kind") == "flight":
+            asyncio.ensure_future(self._request(phone, message.get("req"), message))
+        elif message.get("t") == "add" and isinstance(message.get("url"), str):
             item = {"kind": "product", "url": message["url"], "title": message.get("title")}
             asyncio.ensure_future(self._request(phone, message.get("req"), item))
         elif message.get("t") == "offer" and isinstance(message.get("sdp"), str):
@@ -547,8 +545,9 @@ class Sync:
         """Faz o cadastro pedido pelo celular.
 
         Produto: o PC lê o link (rede, em outra thread) e salva; a busca nas outras lojas roda
-        em segundo plano. Voo e tipos desconhecidos ficam para uma versão do PC que os
-        entenda: a resposta pede para o celular guardar e tentar depois ("retry").
+        em segundo plano. Voo: salva como o formulário da aba Voos e faz a 1ª checagem em
+        segundo plano. Tipo desconhecido fica para uma versão do PC que o entenda: a resposta
+        pede para o celular guardar e tentar depois ("retry").
 
         Args:
             phone: Celular que pediu.
@@ -558,12 +557,19 @@ class Sync:
             A resposta para o celular.
         """
         kind = item.get("kind", "product")
+        loop = asyncio.get_running_loop()
         if kind == "flight":
-            return {"ok": False, "error": NO_FLIGHTS, "retry": True}
+            try:
+                answer = await loop.run_in_executor(None, _add_flight, item)
+            except Exception:
+                log.exception("Falha ao adicionar o voo que veio do %s", phone.name)
+                return {"ok": False, "error": "O PC não conseguiu salvar este voo."}
+            if answer["ok"] and not answer["already"]:
+                threading.Thread(target=_check_flight, args=(answer["id"],), daemon=True).start()
+            return answer
         if kind != "product" or not isinstance(item.get("url"), str):
             return {"ok": False, "error": UNKNOWN_REQUEST, "retry": True}
         title = item.get("title") if isinstance(item.get("title"), str) else None
-        loop = asyncio.get_running_loop()
         try:
             result = await loop.run_in_executor(None, _add_product, item["url"], title)
         except Exception:
@@ -739,6 +745,34 @@ def _add_product(url: str, title: str | None) -> "adding.Added":
     """
     with db.new_session() as session:
         return adding.add_from_link(session, url, title)
+
+
+def _add_flight(item: dict) -> dict:
+    """Cadastra o voo do celular numa sessão própria (roda fora do loop).
+
+    Args:
+        item: Campos do voo, como vêm do celular.
+
+    Returns:
+        A resposta para o celular.
+    """
+    with db.new_session() as session:
+        return flights.add_from_phone(session, item)
+
+
+def _check_flight(flight_id: int) -> None:
+    """Faz a 1ª checagem do voo novo no Google Voos, como o formulário do PC faz.
+
+    Args:
+        flight_id: Voo recém-cadastrado.
+    """
+    with db.new_session() as session:
+        flight = session.get(flights.Flight, flight_id)
+        if flight is not None:
+            try:
+                flights.check(session, flight)
+            except Exception:
+                log.exception("Falha na 1ª checagem do voo %s", flight_id)
 
 
 service = Sync()
