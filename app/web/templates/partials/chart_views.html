@@ -1,0 +1,31 @@
+{# Gráfico do histórico com a opção "Por loja". Quem inclui define charts (menor preço e
+   média), store_charts (uma linha por loja e a média; vazio sem lojas), chart_note,
+   best_hint, chart_label e store_chart_label. #}
+{% if store_charts %}
+<div class="chart-views" role="group" aria-label="O que o gráfico mostra">
+  <button type="button" class="btn btn-ghost btn-sm" data-show-view="lowest" aria-pressed="true">Menor preço e média</button>
+  <button type="button" class="btn btn-ghost btn-sm" data-show-view="stores" aria-pressed="false">Por loja</button>
+</div>
+{% endif %}
+<div data-view="lowest">
+{% for c in charts %}{% include "partials/chart.html" %}{% endfor %}
+</div>
+{% if store_charts %}
+<div data-view="stores" hidden>
+{% with chart_label = store_chart_label %}
+{% for c in store_charts %}{% include "partials/chart.html" %}{% endfor %}
+{% endwith %}
+</div>
+<script>
+  (function () {
+    const panel = document.currentScript.parentElement;
+    const buttons = panel.querySelectorAll("[data-show-view]");
+    buttons.forEach((button) => button.addEventListener("click", () => {
+      buttons.forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+      panel.querySelectorAll("[data-view]").forEach((view) => {
+        view.hidden = view.dataset.view !== button.dataset.showView;
+      });
+    }));
+  })();
+</script>
+{% endif %}

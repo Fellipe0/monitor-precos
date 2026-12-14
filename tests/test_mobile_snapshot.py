@@ -90,8 +90,8 @@ def test_product_without_prices_still_shows_up(session):
 def test_history_is_the_same_chart_as_the_pc(session):
     """O histórico do celular é o mesmo gráfico do PC.
 
-    Valor médio e a loja mais barata hoje, com o preço que valia nela em cada dia: as
-    mesmas duas linhas do gráfico da página do produto no PC.
+    O menor preço de cada dia e o valor médio (o gráfico que abre) e, para o "Por loja", o
+    preço de cada loja em cada dia, na mesma ordem das linhas do PC.
     """
     product = make_product(session)
     today = utcnow()
@@ -105,18 +105,25 @@ def test_history_is_the_same_chart_as_the_pc(session):
     item = mobile_snapshot.build(session)["products"][0]
     pc = history.build(session, product, None, "all")
 
-    assert item["chart_store"] == pc["best_store"] == "Kabum"
+    assert item["chart_store"] == "Menor preço do dia"
     pc_lines = {s["key"]: s["values"] for s in pc["chart"]["series"]}
     assert [h["d"] for h in item["history"]] == [
         (today - timedelta(days=n)).date().isoformat() for n in (2, 1, 0)
     ]
     assert [h["best"] for h in item["history"]] == [str(v) for v in pc_lines["best"]]
     assert [h["avg"] for h in item["history"]] == [str(v) for v in pc_lines["avg"]]
-    assert [h["best"] for h in item["history"]] == ["100.00", "90.00", "90.00"]
+    assert [h["best"] for h in item["history"]] == ["80.00", "80.00", "90.00"]
+    stores = {s["key"]: s for s in pc["store_chart"]["series"]}
+    assert (
+        item["chart_stores"] == [stores["s1"]["name"], stores["s2"]["name"]] == ["Kabum", "Amazon"]
+    )
+    assert [h["s"] for h in item["history"]] == [
+        ["100.00", "80.00"], ["90.00", "80.00"], ["90.00", "130.00"],
+    ]  # fmt: skip
 
 
-def test_history_day_without_price_in_the_cheapest_store_has_no_point(session):
-    """Dia sem preço na loja mais barata fica sem ponto no gráfico."""
+def test_history_lowest_comes_from_any_store_and_a_missing_store_has_no_point(session):
+    """O menor preço do dia vem de qualquer loja; loja sem preço naquele dia fica sem ponto."""
     product = make_product(session)
     today = utcnow()
     old = make_offer(session, product, "amazon", price="120.00", checked_at=today - timedelta(3))
@@ -125,7 +132,8 @@ def test_history_day_without_price_in_the_cheapest_store_has_no_point(session):
 
     history_ = mobile_snapshot.build(session)["products"][0]["history"]
 
-    assert history_[0]["best"] is None  # a Kabum ainda não existia
+    assert history_[0]["best"] == "120.00"  # a Kabum ainda não existia: vale a Amazon
+    assert history_[0]["s"] == [None, "120.00"]  # Kabum (mais barata hoje) primeiro
     assert history_[-1]["best"] == "100.00"
 
 
@@ -217,6 +225,7 @@ def test_flights_go_to_the_phone_with_numbers_options_and_chart(session):
     _quote(session, flight, "8800", 1)
     option = {"airline": "TAP", "numbers": "TP 82", "departure": "21:55", "price": "8550"}
     _quote(session, flight, "8550", 0, [option | {"departure_token": "TOKEN-TAP"}])
+    option = option | {"sellers": []}  # checagem sem lojas
 
     item = mobile_snapshot.build(session)["flights"][0]
 
@@ -313,3 +322,31 @@ def test_trash_goes_to_the_phone_newest_first(session):
         }
     ]
     assert trash["days"] == 30
+
+
+def test_flight_goes_to_the_phone_with_todays_stores_and_their_history(session):
+    """O voo leva as lojas de hoje (com a diferença para o valor médio) e o histórico delas."""
+    flight = make_flight(session, reference_price=Decimal("25000.00"),
+                         last_price=Decimal("21748.00"))  # fmt: skip
+    sellers = [{"name": "maxmilhas", "price": "21748", "airline": False, "separate": False},
+               {"name": "Azul", "price": "47772", "airline": True, "separate": False}]  # fmt: skip
+    yesterday = [{"name": "maxmilhas", "price": "23000", "airline": False, "separate": False}]
+    option = {"airline": "Azul", "numbers": "AD 2524", "price": "21748"}
+    _quote(session, flight, "23000", 1, [option | {"sellers": yesterday, "departure_token": "T"}])
+    _quote(
+        session,
+        flight,
+        "21748",
+        0,
+        [option | {"sellers": sellers, "returning": {"numbers": "AD 2525"}}],
+    )
+
+    item = mobile_snapshot.build(session)["flights"][0]
+
+    best = item["options"][0]
+    assert [(s["name"], s["deviation"]) for s in best["sellers"]] == [
+        ("maxmilhas", "-13.0"), ("Azul", "91.1"),
+    ]  # fmt: skip
+    assert best["returning"] == {"numbers": "AD 2525"}
+    assert item["chart_stores"] == ["maxmilhas", "Azul"]
+    assert [h["s"] for h in item["history"]] == [["23000", None], ["21748", "47772"]]

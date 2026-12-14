@@ -227,7 +227,15 @@ export function listScreen(snapshot, { alertsBanner, notice, queue } = {}) {
     <div class="product-list products">${list}</div>${lastCheck}`;
 }
 
-export function productScreen(product, now = Date.now() / 1000, period = "all") {
+// "Menor preço e média" ou "Por loja", como os botões acima do gráfico no PC. Sem lojas no
+// histórico (PC antigo), não há botão e o gráfico é o do menor preço.
+function chartViews(stores, view) {
+  if (!stores?.length) return "";
+  const button = (key, label) => `<button type="button" class="btn btn-ghost btn-sm" data-chart-view="${key}" aria-pressed="${view === key}">${label}</button>`;
+  return `<div class="chart-views" role="group" aria-label="O que o gráfico mostra">${button("lowest", "Menor preço e média")}${button("stores", "Por loja")}</div>`;
+}
+
+export function productScreen(product, now = Date.now() / 1000, period = "all", view = "lowest") {
   if (!product) return `<a href="#/" class="back">← Produtos</a><div class="empty">Produto não encontrado.</div>`;
   const best = product.best;
   const alert = alertPrice(product);
@@ -293,7 +301,9 @@ export function productScreen(product, now = Date.now() / 1000, period = "all") 
             aria-pressed="${p.key === period}">${p.label}</button>`).join("")}
         </div>
       </div>
-      <div class="chart-narrow">${chartSvg(inPeriod(product.history, period, now), product.chart_store || best?.store)}</div>
+      ${chartViews(product.chart_stores, view)}
+      <div class="chart-narrow">${chartSvg(inPeriod(product.history, period, now), product.chart_store || best?.store, undefined,
+        view === "stores" ? product.chart_stores : null)}</div>
     </section>`;
 }
 
@@ -487,7 +497,7 @@ export function flightsScreen(snapshot) {
     ${ended.length ? `<div class="list-head"><h2>Encerrados</h2><span class="slots">não gastam vaga</span></div>${rows(ended)}` : ""}`;
 }
 
-export function flightScreen(f, now = Date.now() / 1000, period = "all") {
+export function flightScreen(f, now = Date.now() / 1000, period = "all", view = "lowest") {
   if (!f) return `<a href="#/voos" class="back">← Voos</a><div class="empty">Voo não encontrado.</div>`;
   const url = safeUrl(f.url);
   const google = url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">abrir no Google Voos ↗</a>` : "";
@@ -502,6 +512,8 @@ export function flightScreen(f, now = Date.now() / 1000, period = "all") {
       </tr>`)
     .join("");
   const level = LEVELS[f.level];
+  const best = (f.options || [])[0];
+  const sellers = best?.sellers || [];
   return `
     <a href="#/voos" class="back">← Voos</a>
     <section class="panel hero">
@@ -547,11 +559,11 @@ export function flightScreen(f, now = Date.now() / 1000, period = "all") {
         ${heroActions("flight", f)}
       </div>
     </section>
-    <section class="panel">
+    ${sellers.length ? storesToday(f, best, sellers, now, stops) : `<section class="panel">
       <div class="offers-head"><h2>Voos de hoje <span class="muted small">do menor para o maior preço${
         f.checked_at ? `, checado ${ago(f.checked_at, now)}` : ""}</span></h2></div>
       ${options ? `<table class="table-stack flight-options"><thead><tr><th>Companhia</th><th>Ida</th><th class="num">Preço</th><th>Diferença</th></tr></thead><tbody>${options}</tbody></table>` : `<div class="empty">Ainda sem preço: o voo é checado logo depois de salvo e depois uma vez por dia.</div>`}
-    </section>
+    </section>`}
     <section class="panel">
       <div class="history-head">
         <h2>Histórico de preços</h2>
@@ -561,7 +573,36 @@ export function flightScreen(f, now = Date.now() / 1000, period = "all") {
         </div>
       </div>
       ${flightHistoryStats(f, level)}
-      <div class="chart-narrow">${chartSvg(inPeriod(f.history, period, now), "Menor preço do dia", FLIGHT_CHART)}</div>
+      ${chartViews(f.chart_stores, view)}
+      <div class="chart-narrow">${chartSvg(inPeriod(f.history, period, now), "Menor preço do dia", FLIGHT_CHART,
+        view === "stores" ? f.chart_stores : null)}</div>
+    </section>`;
+}
+
+// As lojas que vendem o voo mais barato, no lugar de "Voos de hoje", como no PC.
+function storesToday(f, best, sellers, now, stops) {
+  const back = best.returning;
+  const rows = sellers
+    .map((s, i) => `<tr${i === 0 ? ' class="best-row"' : ""}>
+        <td class="cell-head"><strong>${esc(s.name)}</strong>${s.airline ? ' <span class="tag">companhia aérea</span>' : ""}${
+          s.separate ? ' <small class="muted">ida e volta separadas</small>' : ""}</td>
+        <td class="num price" data-label="Preço">${money(s.price)}</td>
+        <td data-label="Diferença">${deviation(s.deviation) || "—"}</td>
+      </tr>`)
+    .join("");
+  return `<section class="panel">
+      <div class="offers-head"><h2>Lojas de hoje <span class="muted small">do menor para o maior preço${
+        f.checked_at ? `, checado ${ago(f.checked_at, now)}` : ""}</span></h2></div>
+      <p class="flight-legs">
+        <span class="airline"><strong>${esc(best.airline)}</strong><small>${esc(best.numbers || "")}</small></span>
+        <span class="legs"><span>Ida ${esc(best.departure || "")} → ${esc(best.arrival || "")}</span>
+          <span class="muted">${esc(best.route || "")} · ${esc(best.duration || "")} · ${stops(best.stops)}</span></span>
+        ${back ? `<span class="legs"><span>Volta ${esc(back.departure || "")} → ${esc(back.arrival || "")}</span>
+          <span class="muted">${esc(back.numbers || "")}${back.route ? ` · ${esc(back.route)}` : ""}</span></span>` : ""}
+      </p>
+      <table class="table-stack sellers"><thead><tr><th>Loja</th><th class="num">Preço</th><th>Diferença</th></tr></thead><tbody>${rows}</tbody></table>
+      <p class="note">Opções de reserva do Google Voos para este voo, com o preço total para todas as pessoas.
+        O menor preço e o alerta usam a loja mais barata.</p>
     </section>`;
 }
 

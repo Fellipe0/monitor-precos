@@ -37,18 +37,19 @@
     <div class="stat">
       <dt class="stat-label">Loja mais barata hoje</dt>
       <dd class="stat-value">{{ hist.best_store or "—" }}</dd>
-      <dd class="stat-hint">é a linha azul do gráfico</dd>
+      <dd class="stat-hint">pagando parcelado</dd>
     </div>
   </dl>
 
   {% if hist.chart %}
   {# Dois desenhos do mesmo gráfico: o CSS mostra o estreito no celular e o largo no resto. #}
   {% set chart_note = "Um ponto por dia, pagando parcelado." %}
-  {% set best_hint = "mais barata hoje" %}
-  {% set chart_label = "Gráfico do valor médio e do preço da " ~ (hist.best_store or "loja mais barata") ~ " por dia; use as setas para ver cada dia" %}
-  {% for c in [hist.chart, hist.chart_narrow] %}
-  {% include "partials/chart.html" %}
-  {% endfor %}
+  {% set best_hint = "" %}
+  {% set chart_label = "Gráfico do menor preço de cada dia e do valor médio; use as setas para ver cada dia" %}
+  {% set store_chart_label = "Gráfico do preço de cada loja e do valor médio; use as setas para ver cada dia" %}
+  {% set charts = [hist.chart, hist.chart_narrow] %}
+  {% set store_charts = [hist.store_chart, hist.store_chart_narrow] if hist.store_chart else [] %}
+  {% include "partials/chart_views.html" %}
   {% else %}
     {{ ui.empty("Ainda sem preços neste período.") }}
   {% endif %}

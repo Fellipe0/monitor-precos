@@ -52,15 +52,31 @@ def test_valor_medio_day_by_day(session):
     assert pricing.compute_reference(session, product.id) == Decimal("1083.33")
 
 
-def test_chart_has_the_average_and_todays_cheapest_store(session):
-    """O gráfico tem o valor médio e a loja mais barata hoje."""
+def test_chart_opens_with_the_lowest_price_of_each_day_and_the_average(session):
+    """O gráfico abre com o menor preço de cada dia (entre as lojas) e o valor médio."""
     product, *_ = setup(session)
     data = history.build(session, product, None, "all")
     assert data["best_store"] == "Amazon"
     best, avg = data["chart"]["series"]
-    assert (best["key"], avg["key"]) == ("best", "avg")
+    assert (best["key"], best["name"], avg["key"]) == ("best", "Menor preço do dia", "avg")
+    assert [r["rows"][0]["value"] for r in data["chart"]["points"]] == [
+        "R$ 1.000,00", "R$ 1.000,00", "R$ 900,00",
+    ]  # fmt: skip
     assert best["end"]["label"] == "R$ 900" and avg["end"]["label"] == "R$ 1.083,33"
     assert len(data["chart"]["points"]) == 3 and best["path"].count("L") == 2
+
+
+def test_by_store_chart_has_a_line_per_store_and_the_average(session):
+    """O "Por loja" tem uma linha por loja (a mais barata hoje primeiro) e o valor médio."""
+    product, *_ = setup(session)
+    data = history.build(session, product, None, "all")
+    series = data["store_chart"]["series"]
+    assert [(s["key"], s["name"]) for s in series] == [
+        ("avg", "Valor médio"), ("s1", "Amazon"), ("s2", "Magalu"),
+    ]  # fmt: skip
+    assert series[1]["end"]["label"] == "R$ 900"
+    assert series[2]["end"]["label"] is None
+    assert data["store_chart_narrow"]["size"] == "narrow"
 
 
 def test_site_history_lists_only_changes(session):
@@ -96,5 +112,10 @@ def test_history_route_filters_by_store(client, session):
     table = html.split("Por site")[1]
     assert "Amazon" in table and "Magalu" not in table
     assert 'class="line line-best"' in html and 'class="line line-avg"' in html
+    lowest = html[html.index('data-view="lowest"') : html.index('data-view="stores"')]
+    assert "line-s1" not in lowest
+    assert 'data-view="stores" hidden' in html
+    assert "Por loja" in html and "Menor preço e média" in html
+    assert 'class="line line-s1"' in html and 'class="line line-s2"' in html
     page = client.get(f"/products/{product.id}").text
     assert "Histórico de preços" in page and "Menor preço já visto" in page

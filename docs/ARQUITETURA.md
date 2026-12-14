@@ -141,8 +141,10 @@ produtos").
 Histórico de preços (`app/services/history.py`, seção no fim da página do produto, filtrada
 por `GET /products/{id}/history?period=7|30|all&store=<id>`):
 
-- Gráfico (SVG desenhado no servidor, sem biblioteca): duas linhas no mesmo eixo de R$, o
-  valor médio acumulado de cada dia e o preço da loja mais barata hoje em cada dia. Linha
+- Gráfico (SVG desenhado no servidor, sem biblioteca), data no eixo X e preço no Y. Abre com
+  duas linhas: o menor preço de cada dia entre as lojas e o valor médio acumulado. O botão
+  "Por loja" (`partials/chart_views.html`, o mesmo do voo) troca para o valor médio e uma
+  linha por loja (`history.store_lines`, até 8, a mais barata hoje primeiro). Linha
   cruzada e caixa com os valores ao passar o mouse (ou setas, com o gráfico em foco). Cores
   validadas pelo `validate_palette.js` no claro e no escuro.
 - Por média: um dia por linha (`pricing.daily_history`, a mesma conta do valor médio).
@@ -457,7 +459,11 @@ Aba própria (`app/web/flights.py`, `app/services/flights.py`), com a mesma idei
   O histórico de cada loja sai dessas checagens guardadas (`flights.store_history`, o menor
   preço do dia de cada loja). O gráfico do voo abre com o menor preço do dia e o valor médio;
   o botão "Por loja" troca para uma linha por loja (até 8, cores `.key-s1` a `.key-s8`) e o
-  valor médio, sem a linha do menor preço (a loja mais barata já é ela). Os tokens não vão para o celular
+  valor médio, sem a linha do menor preço (a loja mais barata já é ela).
+- Celular: o pacote leva, por produto e voo, `chart_stores` (as lojas do "Por loja") e, em
+  cada dia do histórico, `s` (o preço de cada uma); o voo leva as lojas de hoje com a
+  diferença para o valor médio. `mobile/src/chart.js` desenha os dois gráficos como o PC
+  (`tests/fixtures/mobile/chart.json` tem um caso "por_loja"). Os tokens não vão para o celular
   (`serpapi_flights.public`).
 - Aeroportos: lista embutida em `app/data/airports.csv` (OurAirports, regerada por
   `scripts/refresh_airports.py`), buscada por cidade, nome ou código, sem rede. Cidade com mais
