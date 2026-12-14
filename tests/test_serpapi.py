@@ -9,14 +9,10 @@ import pytest
 from app.config import settings
 from app.models import SerpApiKey
 from app.services import products
-from app.sources import serpapi_shopping
+from app.sources import serpapi, serpapi_shopping
 from app.sources.base import SourceDisabled
-from app.sources.serpapi_shopping import (
-    InvalidKeyError,
-    QuotaExceededError,
-    search,
-    usage_this_month,
-)
+from app.sources.serpapi import InvalidKeyError, QuotaExceededError, usage_this_month
+from app.sources.serpapi_shopping import search
 from helpers import FIXTURES, store
 
 
@@ -105,7 +101,7 @@ def api(session, monkeypatch, cache_hits, refused):
         return httpx.Response(200, json=body)
 
     monkeypatch.setattr(
-        serpapi_shopping, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler))
+        serpapi, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler))
     )
     return calls
 
@@ -201,8 +197,8 @@ def test_counter_keeps_local_count_without_network(session, api, monkeypatch):
 
         return httpx.Client(transport=httpx.MockTransport(fail))
 
-    monkeypatch.setattr(serpapi_shopping, "_client", offline)
-    assert serpapi_shopping.sync_usage(session) is None
+    monkeypatch.setattr(serpapi, "_client", offline)
+    assert serpapi.sync_usage(session) is None
     assert usage_this_month(session) == 2
 
 
@@ -225,12 +221,12 @@ def test_uses_first_key_until_its_quota_then_the_next(session, api, monkeypatch)
     """Usa a primeira chave até a cota e passa para a próxima."""
     add_keys(session, "chave-teste-0002")
     monkeypatch.setattr(settings, "serpapi_monthly_limit", 2)
-    assert serpapi_shopping.monthly_limit(session) == 4  # a cota soma as chaves
+    assert serpapi.monthly_limit(session) == 4  # a cota soma as chaves
     search(session, "Gigabyte RTX 4060")
     search(session, "Gigabyte RTX 4060")
     assert [c["api_key"] for c in api] == ["chave-teste-0001"] * 2 + ["chave-teste-0002"] * 2
     assert usage_this_month(session) == 4
-    assert [r["state"] for r in serpapi_shopping.key_status(session)] == ["esgotada"] * 2
+    assert [r["state"] for r in serpapi.key_status(session)] == ["esgotada"] * 2
     with pytest.raises(QuotaExceededError, match="4/4"):
         search(session, "Gigabyte RTX 4060")
 
@@ -241,7 +237,7 @@ def test_key_out_of_searches_passes_to_the_next(session, api, refused):
     refused.add("chave-teste-0001")  # a conta acabou antes do limite do app
     search(session, "Gigabyte RTX 4060")
     assert {c["api_key"] for c in api} == {"chave-teste-0002"}
-    states = [r["state"] for r in serpapi_shopping.key_status(session)]
+    states = [r["state"] for r in serpapi.key_status(session)]
     assert states == ["esgotada", "em uso"]
 
 
@@ -255,14 +251,14 @@ def test_each_key_opens_more_product_slots(session):
 def test_add_key_checks_format_duplicates_and_serpapi(session, api, refused):
     """Adicionar chave confere formato, repetição e a SerpApi."""
     with pytest.raises(InvalidKeyError, match="não parece"):
-        serpapi_shopping.add_key(session, "abc 123")
+        serpapi.add_key(session, "abc 123")
     with pytest.raises(InvalidKeyError, match="já está"):
-        serpapi_shopping.add_key(session, "  chave-teste-0001 ")
+        serpapi.add_key(session, "  chave-teste-0001 ")
     refused.add("chave-recusada-99")
     with pytest.raises(InvalidKeyError, match="recusou"):
-        serpapi_shopping.add_key(session, "chave-recusada-99")
-    assert serpapi_shopping.add_key(session, "chave-nova-000042") is True
-    keys = [k.key for k in serpapi_shopping.keys(session)]
+        serpapi.add_key(session, "chave-recusada-99")
+    assert serpapi.add_key(session, "chave-nova-000042") is True
+    keys = [k.key for k in serpapi.keys(session)]
     assert keys == ["chave-teste-0001", "chave-nova-000042"]
 
 
@@ -289,25 +285,25 @@ def test_add_key_without_network_saves_unchecked(session, monkeypatch):
 
         return httpx.Client(transport=httpx.MockTransport(fail))
 
-    monkeypatch.setattr(serpapi_shopping, "_client", offline)
-    assert serpapi_shopping.add_key(session, "chave-sem-rede-01") is False
-    assert serpapi_shopping.enabled(session)
+    monkeypatch.setattr(serpapi, "_client", offline)
+    assert serpapi.add_key(session, "chave-sem-rede-01") is False
+    assert serpapi.enabled(session)
 
 
 def test_replace_keeps_place_and_remove_drops_count(session, api):
     """Trocar mantém o lugar na fila; remover apaga a contagem."""
     search(session, "Gigabyte RTX 4060")
-    first = serpapi_shopping.keys(session)[0]
-    serpapi_shopping.replace_key(session, first, "chave-trocada-0001")
-    assert serpapi_shopping.keys(session)[0].id == first.id
+    first = serpapi.keys(session)[0]
+    serpapi.replace_key(session, first, "chave-trocada-0001")
+    assert serpapi.keys(session)[0].id == first.id
     assert usage_this_month(session) == 0  # conta nova: o uso vem da SerpApi
-    serpapi_shopping.remove_key(session, first)
-    assert not serpapi_shopping.enabled(session) and usage_this_month(session) == 0
+    serpapi.remove_key(session, first)
+    assert not serpapi.enabled(session) and usage_this_month(session) == 0
 
 
 def test_choose_says_which_google_products_to_open(session, api, monkeypatch):
     """`choose` decide quais produtos do Google abrir."""
-    original = serpapi_shopping._call
+    original = serpapi.call
 
     def with_pack_first(session, params):
         """Põe um pack no topo da lista do Google Shopping.
@@ -326,7 +322,7 @@ def test_choose_says_which_google_products_to_open(session, api, monkeypatch):
             data["shopping_results"].insert(0, pack)
         return data
 
-    monkeypatch.setattr(serpapi_shopping, "_call", with_pack_first)
+    monkeypatch.setattr(serpapi, "call", with_pack_first)
     search(session, "Gigabyte RTX 4060")
     assert api[1]["page_token"] == "TOKEN-PACK"  # sem escolha: o primeiro com várias lojas
     cards = []
@@ -368,7 +364,7 @@ def google(session, monkeypatch):
         return httpx.Response(200, json={"organic_results": state["results"]})
 
     monkeypatch.setattr(
-        serpapi_shopping, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler))
+        serpapi, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler))
     )
     return state
 

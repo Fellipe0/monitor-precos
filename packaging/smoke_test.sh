@@ -34,6 +34,10 @@ mobile="$(curl -fsS "$URL/mobile/selftest")" || fail "/mobile/selftest não resp
 grep -q '"ok":true' <<<"$mobile" || fail "app do celular sem o que precisa: $mobile"
 page="$(curl -fsS "$URL/devices")" || fail "tela Aparelhos não abriu"
 grep -q "Adicionar aparelho" <<<"$page" || fail "tela Aparelhos sem o botão Adicionar aparelho"
+voos="$(curl -fsS "$URL/voos")" || fail "aba Voos não abriu"
+grep -q "Monitorar um voo" <<<"$voos" || fail "aba Voos sem o formulário"
+aeroportos="$(curl -fsS "$URL/voos/aeroportos?q=guarulhos")" || fail "busca de aeroportos não respondeu"
+grep -q "GRU" <<<"$aeroportos" || fail "lista de aeroportos fora do app instalado"
 qr="$(curl -fsS -X POST "$URL/mobile/pair")" || fail "Adicionar aparelho não respondeu"
 grep -q "<svg" <<<"$qr" || fail "Adicionar aparelho sem QR code"
 

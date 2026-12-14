@@ -5,6 +5,8 @@ import sys
 import types
 from decimal import Decimal
 
+import pytest
+
 from app.services import notifier
 
 ARGS = ("Mouse", "Kabum", Decimal("90"), Decimal("100"), Decimal("10"), "https://loja/x")
@@ -99,3 +101,39 @@ def test_system_notification_failure_is_only_logged(monkeypatch, caplog):
     monkeypatch.setattr(notifier.subprocess, "run", fail)
     notifier.show("t", "b")
     assert "Notificação do sistema falhou" in caplog.text
+
+
+def test_toast_button_text_can_change(monkeypatch: pytest.MonkeyPatch) -> None:
+    """O aviso de voo mostra o botão "Abrir no Google Voos"."""
+    calls = []
+    fake = types.ModuleType("win11toast")
+    fake.toast = lambda *a, **k: calls.append((a, k))
+    monkeypatch.setitem(sys.modules, "win11toast", fake)
+    notifier._show_toast("t", "b", "https://www.google.com/travel/flights", "Abrir no Google Voos")
+    assert calls[0][1]["button"]["content"] == "Abrir no Google Voos"
+
+
+def test_flight_notice_on_windows_passes_its_button(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No Windows, o texto do botão chega ao toast."""
+    started = []
+
+    class FakeThread:
+        """Thread falsa que só registra o que seria iniciado."""
+
+        def __init__(self, target, args, daemon):
+            """Registra a tarefa da thread.
+
+            Args:
+                target: Função da thread.
+                args: Argumentos da função.
+                daemon: Se a thread seria daemon.
+            """
+            started.append(args)
+
+        def start(self):
+            """Não inicia nada."""
+
+    monkeypatch.setattr(notifier.sys, "platform", "win32")
+    monkeypatch.setattr(notifier.threading, "Thread", FakeThread)
+    notifier.notify(*ARGS, button="Abrir no Google Voos")
+    assert started[0][3] == "Abrir no Google Voos"

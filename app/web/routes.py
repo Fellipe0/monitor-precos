@@ -16,6 +16,8 @@ from app.db import get_session
 from app.mobile import tunnel
 from app.models import (
     Alert,
+    Flight,
+    FlightStatus,
     MatchStatus,
     Offer,
     Product,
@@ -28,6 +30,7 @@ from app.money import brl, parse_price
 from app.services import (
     adding,
     discovery,
+    flights,
     history,
     listing,
     notifier,
@@ -36,10 +39,10 @@ from app.services import (
     updater,
 )
 from app.services.products import MONITORING_PER_KEY, LimitReachedError
-from app.sources import canonical_url, ensure_store, page_readable, serpapi_shopping
+from app.sources import canonical_url, ensure_store, page_readable, serpapi
 from app.sources.base import ProductData
 from app.sources.fetcher import InvalidUrlError, validate_url
-from app.sources.serpapi_shopping import InvalidKeyError
+from app.sources.serpapi import InvalidKeyError
 
 TEMPLATES = Path(__file__).parent / "templates"
 log = logging.getLogger(__name__)
@@ -66,6 +69,18 @@ MESSAGES = {
     "packs_on": "Packs aceitos: a busca também traz ofertas em pack, pelo preço por unidade.",
     "packs_off": "A busca não traz mais pack novo. Os que já estão continuam sendo monitorados.",
     "device_removed": "Aparelho removido: ele perdeu o acesso a este PC.",
+    "flight_created": "Voo salvo e checado no Google Voos. Ele é checado de novo uma vez por dia.",
+    "flight_checked": "Voo checado agora no Google Voos.",
+    "flight_monitoring": "Monitoramento do voo ligado.",
+    "flight_paused": "Monitoramento do voo pausado.",
+    "flight_purchased": "Marcado como comprado: o monitoramento deste voo terminou.",
+    "flight_trashed": "Voo movido para a lixeira. Ele é apagado de vez em 30 dias.",
+    "flight_restored": "Voo restaurado, com o monitoramento pausado.",
+    "flight_deleted": "Voo apagado para sempre.",
+    "flight_threshold": "Limiar de alerta do voo atualizado.",
+    "flight_full": "Não cabem as 4 vagas do voo. Pause um produto ou voo, ou adicione outra chave "
+    "da SerpApi.",
+    "flight_past": "A data da ida deste voo já passou: ele não volta a ser monitorado.",
 }
 STATUS_LABELS = {
     ProductStatus.monitoring: "Monitorando",
@@ -114,10 +129,14 @@ def _header(request: Request) -> dict:
     # Página pedida por outro PC: a atualização deste PC não é assunto dele.
     remote = tunnel.REMOTE_HEADER in request.headers
     with db.new_session() as session:
-        used = serpapi_shopping.usage_this_month(session)
-        limit = serpapi_shopping.monthly_limit(session)
+        used = serpapi.usage_this_month(session)
+        limit = serpapi.monthly_limit(session)
         max_monitoring = products.max_monitoring(session)
         monitoring = _count(session, ProductStatus.monitoring)
+        used_slots = products.used_slots(session)
+        flights_count = session.exec(
+            select(func.count()).select_from(Flight).where(Flight.status == FlightStatus.monitoring)
+        ).one()
         trash = _count(session, ProductStatus.trashed)
         blocked = session.exec(
             select(func.count()).select_from(Store).where(col(Store.enabled).is_(False))
@@ -126,7 +145,10 @@ def _header(request: Request) -> dict:
         "max_monitoring": max_monitoring,
         "per_key_products": products.MONITORING_PER_KEY,
         "monitoring_count": monitoring,
-        "monitoring_full": monitoring >= max_monitoring,
+        "monitoring_full": used_slots >= max_monitoring,
+        "used_slots": used_slots,
+        "flights_count": flights_count,
+        "slots_per_flight": products.SLOTS_PER_FLIGHT,
         "trash_count": trash,
         "blocked_count": blocked,
         "serpapi_on": limit > 0,
@@ -233,7 +255,18 @@ def trash_page(request: Request, session: Session = Depends(get_session)):
         .order_by(col(Product.trashed_at).desc())
     ).all()
     cards = [listing.card(session, p, stores) for p in rows]
-    return templates.TemplateResponse(request, "trash.html", {"cards": cards})
+    trashed_flights = session.exec(
+        select(Flight)
+        .where(Flight.status == FlightStatus.trashed)
+        .order_by(col(Flight.trashed_at).desc())
+    ).all()
+    flight_cards = [
+        {"flight": f, "title": flights.title(f), "days_left": flights.days_left(f)}
+        for f in trashed_flights
+    ]
+    return templates.TemplateResponse(
+        request, "trash.html", {"cards": cards, "flight_cards": flight_cards}
+    )
 
 
 @router.post("/preview")
@@ -306,7 +339,7 @@ def create_product(
         raise HTTPException(400, str(exc)) from exc
     if not title.strip():
         raise HTTPException(400, "Digite o nome do produto.")
-    if _count(session, ProductStatus.monitoring) >= products.max_monitoring(session):
+    if not products.has_room(session):
         return RedirectResponse("/?msg=full", status_code=303)
     data = ProductData(
         title=title, url=url, store_domain="", brand=brand, model=model, gtin=gtin,
@@ -852,7 +885,7 @@ def _keys_panel(
         request,
         "partials/serpapi_keys.html",
         {
-            "keys": serpapi_shopping.key_status(session),
+            "keys": serpapi.key_status(session),
             "per_key_limit": settings.serpapi_monthly_limit,
             "per_key_products": MONITORING_PER_KEY,
             "notice": notice,
@@ -939,7 +972,7 @@ def add_serpapi_key(request: Request, key: str = Form(""), session: Session = De
         A modal de chaves, com o aviso ou o erro.
     """
     try:
-        checked = serpapi_shopping.add_key(session, key)
+        checked = serpapi.add_key(session, key)
     except InvalidKeyError as exc:
         return _keys_panel(request, session, error=str(exc), error_for="new")
     return _keys_changed(_keys_panel(request, session, notice=_saved(checked, "Chave adicionada.")))
@@ -962,7 +995,7 @@ def add_required_serpapi_key(
         HX-Refresh para recarregar a página, ou a modal com o erro.
     """
     try:
-        serpapi_shopping.add_key(session, key)
+        serpapi.add_key(session, key)
     except InvalidKeyError as exc:
         return templates.TemplateResponse(
             request, "partials/serpapi_required.html", {"error": str(exc)}
@@ -990,7 +1023,7 @@ def replace_serpapi_key(
     """
     current = _key_or_404(session, key_id)
     try:
-        checked = serpapi_shopping.replace_key(session, current, key)
+        checked = serpapi.replace_key(session, current, key)
     except InvalidKeyError as exc:
         return _keys_panel(request, session, error=str(exc), error_for=str(key_id))
     return _keys_changed(_keys_panel(request, session, notice=_saved(checked, "Chave trocada.")))
@@ -1011,7 +1044,7 @@ def remove_serpapi_key(request: Request, key_id: int, session: Session = Depends
     Raises:
         HTTPException: 404 se a chave não existe.
     """
-    serpapi_shopping.remove_key(session, _key_or_404(session, key_id))
+    serpapi.remove_key(session, _key_or_404(session, key_id))
     return _keys_changed(_keys_panel(request, session, notice="Chave removida."))
 
 

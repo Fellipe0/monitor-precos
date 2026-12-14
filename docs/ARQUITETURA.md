@@ -426,9 +426,36 @@ o app aberto (sobe e para com o servidor).
 - Links são guardados sem rastreio (`canonical_url`: sem querystring; Amazon vira `/dp/ASIN`),
   para o mesmo produto não entrar duas vezes.
 - No app instalado, `update_check` procura versão nova ao abrir e a cada 30 minutos.
+- `check_flights` de hora em hora (a 1ª em 2 minutos depois de abrir): encerra voos com a ida
+  no passado e checa os que não foram checados nas últimas 24 h. Não roda no "Outro PC".
 - Recuperação: ao abrir o app, se a última verificação tem mais de `CHECK_INTERVAL_HOURS`, roda
   `check_all` em 1 minuto; se a última redescoberta tem mais de 7 dias, roda em 5 minutos. Na
   primeira subida a semana só começa a contar (o cadastro já buscou ofertas).
+
+## Voos
+
+Aba própria (`app/web/flights.py`, `app/services/flights.py`), com a mesma ideia dos produtos.
+
+- Fonte: `app/sources/serpapi_flights.py`, engine `google_flights` da SerpApi, com as mesmas
+  chaves e a mesma cota (`app/sources/serpapi.py`). 1 busca por checagem; repetir em menos de
+  1 h vem do cache da SerpApi e não gasta. Tudo em reais (`currency=BRL`, `gl=br`).
+- Aeroportos: lista embutida em `app/data/airports.csv` (OurAirports, regerada por
+  `scripts/refresh_airports.py`), buscada por cidade, nome ou código, sem rede. Cidade com mais
+  de um aeroporto vira um lugar só ("São Paulo (CGH, GRU)") e a busca manda os códigos juntos.
+- Tabelas: `flights` (rota, datas, pessoas, só direto, situação, valor médio, faixa do Google),
+  `flight_quotes` (uma por checagem: menor preço e as 3 opções mais baratas em JSON) e
+  `flight_alerts`.
+- Vagas: cada voo em `monitoring` ocupa `SLOTS_PER_FLIGHT` = 4 vagas de produto
+  (`products.used_slots`). Checado 1 vez por dia, gasta ~31 buscas por mês.
+- Valor médio: um ponto por dia (o menor preço do dia); o meio da faixa normal do Google
+  (`price_insights.typical_price_range`) entra como o primeiro dia. Alerta quando o preço fica
+  `alert_threshold_pct` (padrão 5%) abaixo do valor médio de antes da checagem; o mesmo voo só
+  alerta de novo em 24 h, a não ser que o preço caia mais. O aviso no PC abre a busca no Google
+  Voos; nos celulares vai como alerta sem produto.
+- Ida e volta: o preço da lista é o da viagem inteira. Os detalhes da volta pediriam mais 1
+  busca (`departure_token`), então só a ida é detalhada e a volta se escolhe no Google Voos.
+- Situações: monitorando, pausado, comprado, encerrado (a data da ida passou; não volta) e
+  lixeira (30 dias, como os produtos).
 
 ## App do celular
 

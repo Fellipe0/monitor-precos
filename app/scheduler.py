@@ -1,7 +1,7 @@
 """Agendador (APScheduler em threads) das tarefas periódicas.
 
-Verificação a cada N horas, redescoberta semanal e limpeza diária da lixeira; no app
-instalado, procura versão nova.
+Verificação a cada N horas, redescoberta semanal, voos de hora em hora (cada voo é checado
+uma vez por dia) e limpeza diária da lixeira; no app instalado, procura versão nova.
 
 A última execução fica em data/scheduler_state.json para recuperar o atraso quando o PC
 passou um tempo desligado.
@@ -16,7 +16,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from app import db
 from app.config import FROZEN, settings
 from app.models import utcnow
-from app.services import monitor, products, updater
+from app.services import flights, monitor, products, updater
 
 log = logging.getLogger(__name__)
 
@@ -93,10 +93,19 @@ def run_weekly_rediscovery() -> None:
     log.info("Redescoberta semanal concluída")
 
 
+def run_check_flights() -> None:
+    """Tarefa: checa os voos que passaram de 1 dia sem checagem."""
+    if _using_main_pc():
+        return
+    if checked := flights.check_due():
+        log.info("Voos checados: %d", checked)
+
+
 def run_purge_trash() -> None:
-    """Tarefa: apaga de vez o que está na lixeira há 30 dias."""
+    """Tarefa: apaga de vez o que está na lixeira há 30 dias (produtos e voos)."""
     with db.new_session() as session:
         products.purge_expired(session)
+        flights.purge_expired(session)
 
 
 def last_check() -> datetime | None:
@@ -119,6 +128,11 @@ def start() -> None:
                       id="check_all", replace_existing=True)  # fmt: skip
     scheduler.add_job(run_weekly_rediscovery, "interval", weeks=1,
                       id="weekly_rediscovery", replace_existing=True)  # fmt: skip
+    # Voos: de hora em hora vê quais passaram de 1 dia sem checagem. Começa 2 minutos depois de
+    # abrir, para não disputar com a abertura do app.
+    scheduler.add_job(run_check_flights, "interval", hours=1,
+                      next_run_time=utcnow() + timedelta(minutes=2),
+                      id="check_flights", replace_existing=True)  # fmt: skip
     # Lixeira: apaga o que passou de 30 dias, ao abrir o app e depois uma vez por dia.
     scheduler.add_job(run_purge_trash, "interval", days=1, next_run_time=utcnow(),
                       id="purge_trash", replace_existing=True)  # fmt: skip

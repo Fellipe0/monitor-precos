@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% import "partials/ui.html" as ui with context %}
+{% block title %}Voos · Price Monitor{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Voos</h1>
+    <p>Diga de onde, para onde, quando e quem vai: o app olha o Google Voos todo dia e avisa quando o preço fica bem abaixo do valor médio.</p>
+  </div>
+</header>
+
+<section class="panel add">
+  <h2>Monitorar um voo</h2>
+  <form class="flight-form" hx-post="/voos" hx-target="#flight-error" hx-indicator="#flight-loading"
+        hx-disabled-elt="find button[type='submit']">
+    <div class="seg" role="radiogroup" aria-label="Tipo de viagem">
+      <label><input type="radio" name="trip" value="round" checked> Ida e volta</label>
+      <label><input type="radio" name="trip" value="oneway"> Só ida</label>
+    </div>
+
+    <div class="fields">
+      <div class="route-pair">
+        <label class="field"><span>Origem</span>
+          <input type="text" name="origin" id="origin" list="airports-origin" required autocomplete="off"
+                 placeholder="Cidade ou aeroporto" hx-get="/voos/aeroportos" hx-params="origin"
+                 hx-trigger="input changed delay:150ms" hx-target="#airports-origin" hx-sync="this:replace"></label>
+        <datalist id="airports-origin"></datalist>
+        <button type="button" class="swap" id="swap-route" title="Trocar origem e destino"
+                aria-label="Trocar origem e destino">⇄</button>
+        <label class="field"><span>Destino</span>
+          <input type="text" name="destination" id="destination" list="airports-destination" required
+                 autocomplete="off" placeholder="Cidade ou aeroporto" hx-get="/voos/aeroportos"
+                 hx-params="destination" hx-trigger="input changed delay:150ms"
+                 hx-target="#airports-destination" hx-sync="this:replace"></label>
+        <datalist id="airports-destination"></datalist>
+      </div>
+      <div class="dates">
+        <label class="field"><span>Ida</span>
+          <input type="date" name="outbound" min="{{ today }}" required></label>
+        <label class="field field-return"><span>Volta</span>
+          <input type="date" name="return_date" min="{{ today }}"></label>
+      </div>
+      <div class="field">
+        <span>Pessoas</span>
+        <details class="pax-picker" id="pax">
+          <summary class="fake-input"><span id="pax-text">1 adulto</span>{{ ui.icon("chevron", 16) }}</summary>
+          <div class="popover" role="group" aria-label="Pessoas">
+            {% for name, label, hint, value, low in [("adults", "Adultos", "12 anos ou mais", 1, 1), ("children", "Crianças", "2 a 11 anos", 0, 0), ("infants", "Bebês no colo", "menos de 2 anos", 0, 0)] %}
+            <div class="pax">
+              <div>{{ label }}<small>{{ hint }}</small></div>
+              <div class="stepper">
+                <button type="button" data-step="-1" data-for="{{ name }}" aria-label="Menos {{ label|lower }}">−</button>
+                <input type="number" name="{{ name }}" id="{{ name }}" value="{{ value }}" min="{{ low }}" max="9" readonly
+                       aria-label="{{ label }}">
+                <button type="button" data-step="1" data-for="{{ name }}" aria-label="Mais {{ label|lower }}">+</button>
+              </div>
+            </div>
+            {% endfor %}
+            <button type="button" class="btn btn-primary btn-sm" id="pax-done">Pronto</button>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <div class="form-foot">
+      <label class="check"><input type="checkbox" name="nonstop" value="true"> Só voo direto</label>
+      <span class="cost">Ocupa <strong>{{ slots_per_flight }} vagas</strong> · sobram {{ max_monitoring - used_slots }} de {{ max_monitoring }}</span>
+      <button type="submit" class="btn btn-primary">Monitorar voo</button>
+    </div>
+    {{ ui.spinner("flight-loading", "Buscando no Google Voos…") }}
+    <div id="flight-error"></div>
+  </form>
+</section>
+
+<div class="product-list">
+  <div class="list-head">
+    <h2>Monitorando</h2>
+    <span class="slots" title="Cada voo checado todo dia gasta umas 30 buscas da SerpApi no mês, o mesmo que {{ slots_per_flight }} produtos">
+      {{ active|length }} {{ "voo" if active|length == 1 else "voos" }} · {{ active|length * slots_per_flight }} vagas</span>
+  </div>
+  {% if active %}
+    <ul class="rows">{% for card in active %}<li>{% include "partials/flight_row.html" %}</li>{% endfor %}</ul>
+  {% else %}
+    {{ ui.empty("Nenhum voo sendo monitorado. Preencha o formulário acima.") }}
+  {% endif %}
+
+  {% if inactive %}
+  <div class="list-head"><h2>Sem monitorar</h2><span class="slots">não gastam vaga</span></div>
+  <ul class="rows">{% for card in inactive %}<li>{% include "partials/flight_row.html" %}</li>{% endfor %}</ul>
+  {% endif %}
+
+  {% if ended %}
+  <div class="list-head"><h2>Encerrados</h2><span class="slots">não gastam vaga</span></div>
+  <ul class="rows">{% for card in ended %}<li>{% include "partials/flight_row.html" %}</li>{% endfor %}</ul>
+  {% endif %}
+</div>
+
+<script>
+(() => {
+  // Trocar origem e destino.
+  document.getElementById("swap-route").addEventListener("click", () => {
+    const a = document.getElementById("origin"), b = document.getElementById("destination");
+    [a.value, b.value] = [b.value, a.value];
+  });
+  // Pessoas: + e −, o texto do campo e o "Pronto" que fecha.
+  const pax = document.getElementById("pax");
+  const text = document.getElementById("pax-text");
+  const words = { adults: ["adulto", "adultos"], children: ["criança", "crianças"], infants: ["bebê", "bebês"] };
+  function describe() {
+    const parts = [];
+    for (const [name, [one, many]] of Object.entries(words)) {
+      const n = Number(document.getElementById(name).value);
+      if (n || name === "adults") parts.push(`${n} ${n === 1 ? one : many}`);
+    }
+    text.textContent = parts.join(", ");
+  }
+  pax.addEventListener("click", (e) => {
+    const button = e.target.closest("[data-step]");
+    if (!button) return;
+    const input = document.getElementById(button.dataset.for);
+    const total = ["adults", "children", "infants"].reduce((s, n) => s + Number(document.getElementById(n).value), 0);
+    const step = Number(button.dataset.step);
+    const next = Number(input.value) + step;
+    if (next < Number(input.min) || (step > 0 && total >= 9)) return;
+    input.value = next;
+    describe();
+  });
+  document.getElementById("pax-done").addEventListener("click", () => { pax.open = false; });
+})();
+</script>
+{% endblock %}

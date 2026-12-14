@@ -13,6 +13,9 @@ própria, no seu navegador, e marca o produto como **comprado**.
   PC que fica ligado servindo os outros, há o [modo servidor](#modo-servidor-sem-janela).
 - Precisa de uma chave grátis da [SerpApi](#serpapi-google-shopping), que é por onde o app
   procura o produto nas outras lojas.
+- Também monitora **voos**: origem, destino, datas, pessoas e se quer só voo direto. O app olha
+  o Google Voos uma vez por dia e avisa quando o preço fica bem abaixo do normal (veja
+  [Voos](#voos)).
 - Tem app de celular (Android e iPhone) para ver a lista e os preços fora de casa, receber os
   alertas e adicionar produtos: você lê um QR code da tela do PC e pronto. Sem conta e sem servidor nosso.
 
@@ -111,6 +114,24 @@ de preço baixo chegam no celular como notificação (no iPhone, só com o app n
 Funciona fora de casa, no 4G: o PC fala com o celular direto (WebRTC) quando dá, e deixa a lista
 cifrada numa caixa postal em relays Nostr públicos para quando não dá.
 
+## Voos
+
+Na aba **Voos**, escolha ida e volta ou só ida, a origem e o destino (digite a cidade: "São
+Paulo" já traz todos os aeroportos dela; a lista de aeroportos vem dentro do app e funciona sem
+internet), as datas, as pessoas (adultos, crianças e bebês no colo) e, se quiser, **Só voo
+direto**. Ao salvar, o app já busca o voo no Google Voos (pela mesma chave da SerpApi) e
+depois busca de novo uma vez por dia. A mesma ideia dos produtos:
+
+- **Menor preço**: o menor preço total da viagem para todas as pessoas, como o Google Voos
+  mostra (em ida e volta, a viagem inteira), com as 3 melhores opções do dia (companhia, voo,
+  horários da ida, escalas e duração).
+- **Valor médio**: a média do menor preço de cada dia, começando pela faixa de preço normal que
+  o Google informa para a viagem.
+- **Alerta**: quando o preço fica 5% (ou o que você escolher) abaixo do valor médio, no PC e no
+  celular, com o botão **Abrir no Google Voos**.
+- Cada voo monitorado gasta umas 30 buscas da SerpApi por mês e por isso **ocupa 4 vagas** de
+  produto. No dia seguinte ao da ida, o voo é encerrado e para de gastar busca.
+
 O menu mostra quantos produtos estão sendo monitorados, as lojas bloqueadas, os itens na
 lixeira, se a SerpApi está ligada (tag verde "API ligada" ou vermelha "API desligada"), as
 buscas usadas no mês e a hora da última verificação. Sem nenhuma chave da SerpApi, o app abre com
@@ -128,9 +149,9 @@ ou escuro do sistema.
 
 ## Limites e escolhas
 
-- **No máximo 23 produtos monitorados por chave da SerpApi**, para caber nas 250 buscas por
-  mês do plano grátis. Com 2 chaves são 46. Pausar, marcar como comprado ou
-  mandar para a lixeira libera vaga.
+- **No máximo 23 vagas por chave da SerpApi**, para caber nas 250 buscas por mês do plano
+  grátis: cada produto monitorado ocupa 1 vaga e cada voo, 4. Com 2 chaves são 46. Pausar,
+  marcar como comprado ou mandar para a lixeira libera vaga.
 - **Lojas que bloqueiam leitura automática** (Magalu, Casas Bahia e o Mercado Livre sem API)
   não são contornadas. O app não abre a página delas: o preço vem do Google Shopping e é
   atualizado na busca semanal (as lojas já conhecidas, semana sim, semana não), então o alerta

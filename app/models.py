@@ -1,6 +1,6 @@
 """Tabelas do SQLite (SQLModel). Dinheiro sempre em Decimal, guardado como texto exato."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import StrEnum
 
@@ -407,3 +407,135 @@ class MobileDevice(SQLModel, table=True):
     expires_at: datetime | None = None  # QR code sem leitura até aqui é descartado
     paired_at: datetime | None = None
     last_seen_at: datetime | None = None
+
+
+class FlightStatus(StrEnum):
+    """Situação do voo na lista.
+
+    Attributes:
+        monitoring: Checado todo dia; ocupa 4 vagas.
+        paused: Fora do monitoramento, mas na lista.
+        purchased: Marcado como comprado.
+        ended: A data da ida passou; não é mais checado.
+        trashed: Na lixeira; apagado de vez depois de 30 dias.
+    """
+
+    monitoring = "monitoring"
+    paused = "paused"
+    purchased = "purchased"
+    ended = "ended"
+    trashed = "trashed"
+
+
+class Flight(SQLModel, table=True):
+    """Voo monitorado: a rota nas datas, para as pessoas, pelo Google Voos.
+
+    O preço que conta é o menor do dia, total da viagem para todas as pessoas (ida e volta,
+    quando é ida e volta), como o Google Voos mostra.
+
+    Attributes:
+        id: Chave primária.
+        origin: Códigos IATA de saída, separados por vírgula ("GRU,CGH").
+        origin_name: Nome da cidade de saída.
+        destination: Códigos IATA de chegada, separados por vírgula.
+        destination_name: Nome da cidade de chegada.
+        outbound_date: Dia da ida.
+        return_date: Dia da volta; None quando é só ida.
+        adults: Adultos (12 anos ou mais).
+        children: Crianças (2 a 11 anos).
+        infants: Bebês no colo (menos de 2 anos).
+        nonstop: Só voo direto.
+        status: Situação na lista.
+        reference_price: Valor médio dos menores preços de cada dia; o alerta compara com ele.
+        reference_updated_at: Quando o valor médio foi recalculado.
+        typical_price_low: Início da faixa de preço normal do Google para a viagem.
+        typical_price_high: Fim dessa faixa.
+        price_level: O que o Google diz do preço de hoje: "low", "typical" ou "high".
+        alert_threshold_pct: Quanto abaixo do valor médio (%) o preço precisa ficar.
+        last_price: Menor preço da última checagem.
+        last_checked_at: Quando foi checado pela última vez.
+        last_error: Erro da última checagem que falhou.
+        google_flights_url: A busca no Google Voos, para o botão de abrir.
+        created_at: Quando foi cadastrado.
+        purchased_at: Quando foi marcado como comprado.
+        trashed_at: Quando foi para a lixeira.
+    """
+
+    __tablename__ = "flights"
+
+    id: int | None = Field(default=None, primary_key=True)
+    origin: str
+    origin_name: str
+    destination: str
+    destination_name: str
+    outbound_date: date
+    return_date: date | None = None
+    adults: int = 1
+    children: int = 0
+    infants: int = 0
+    nonstop: bool = False
+    status: FlightStatus = FlightStatus.monitoring
+    reference_price: Decimal | None = Field(default=None, sa_type=DecimalText)
+    reference_updated_at: datetime | None = None
+    typical_price_low: Decimal | None = Field(default=None, sa_type=DecimalText)
+    typical_price_high: Decimal | None = Field(default=None, sa_type=DecimalText)
+    price_level: str | None = None
+    alert_threshold_pct: Decimal = Field(
+        default_factory=lambda: settings.default_alert_threshold_pct, sa_type=DecimalText
+    )
+    last_price: Decimal | None = Field(default=None, sa_type=DecimalText)
+    last_checked_at: datetime | None = None
+    last_error: str | None = None
+    google_flights_url: str | None = None
+    created_at: datetime = Field(default_factory=utcnow)
+    purchased_at: datetime | None = None
+    trashed_at: datetime | None = None
+
+
+class FlightQuote(SQLModel, table=True):
+    """Uma checagem do voo: o menor preço e as melhores opções daquele momento.
+
+    Attributes:
+        id: Chave primária.
+        flight_id: Voo checado.
+        price: Menor preço, total da viagem.
+        airline: Companhia da opção mais barata.
+        summary: Resumo da opção mais barata ("TAP · direto").
+        options: JSON com as melhores opções (companhia, voos, horários, escalas, preço).
+        price_level: O que o Google disse do preço: "low", "typical" ou "high".
+        captured_at: Quando foi checado.
+    """
+
+    __tablename__ = "flight_quotes"
+    __table_args__ = (Index("ix_flight_quotes_flight_captured", "flight_id", "captured_at"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    flight_id: int = Field(foreign_key="flights.id")
+    price: Decimal = Field(sa_type=DecimalText)
+    airline: str
+    summary: str
+    options: str = "[]"
+    price_level: str | None = None
+    captured_at: datetime = Field(default_factory=utcnow)
+
+
+class FlightAlert(SQLModel, table=True):
+    """Alerta de voo barato enviado.
+
+    Attributes:
+        id: Chave primária.
+        flight_id: Voo.
+        price: Preço que disparou o alerta.
+        reference_price: Valor médio na hora do alerta.
+        summary: Opção que ficou barata ("TAP · direto").
+        sent_at: Quando foi enviado.
+    """
+
+    __tablename__ = "flight_alerts"
+
+    id: int | None = Field(default=None, primary_key=True)
+    flight_id: int = Field(foreign_key="flights.id", index=True)
+    price: Decimal = Field(sa_type=DecimalText)
+    reference_price: Decimal = Field(sa_type=DecimalText)
+    summary: str
+    sent_at: datetime = Field(default_factory=utcnow)
