@@ -12,7 +12,7 @@ from sqlmodel import Session, select
 from app.models import Flight, FlightAlert, FlightQuote, FlightStatus, SerpApiKey
 from app.services import flights, products
 from app.services.products import LimitReachedError
-from app.sources import serpapi_flights
+from app.sources import serpapi, serpapi_flights
 from app.sources.serpapi import QuotaExceededError
 from app.sources.serpapi_flights import Reading
 from helpers import make_flight, make_product
@@ -255,8 +255,24 @@ def test_reading_without_flights_keeps_the_last_price(
     google.append(reading(None))
     flights.check(session, flight, notify=lambda *a: None, now=NOW)
     assert flight.last_price == Decimal("8000")
-    assert flight.last_error == "Nenhum voo com preço para essas datas."
+    assert flight.last_error == (
+        "O Google Voos não mostrou voos nesta checagem (acontece às vezes); "
+        "o preço guardado continua e o app tenta de novo na próxima."
+    )
     assert flight.last_checked_at == NOW  # não tenta de novo antes de 1 dia
+
+
+def test_check_corrects_the_counter_with_the_real_use_of_the_account(
+    session: Session, google: list[Reading | Exception], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Depois da checagem, o contador vira o uso real da conta: busca do cache não gasta."""
+    session.add(SerpApiKey(key="chave-um-0000001"))
+    session.commit()
+    monkeypatch.setattr(serpapi, "account_usage", lambda key: 121)
+    flight = make_flight(session)
+    google.append(reading(None))
+    flights.check(session, flight, notify=lambda *a: None, now=NOW)
+    assert serpapi.usage_this_month(session) == 121
 
 
 def test_quota_or_missing_key_does_not_break_the_check(
@@ -574,3 +590,42 @@ def test_flight_from_the_phone_without_room_answers_the_list_is_full(session: Se
     answer = flights.add_from_phone(session, phone(), today=TODAY)
 
     assert answer["ok"] is False and "vagas" in answer["error"]
+
+
+def test_empty_search_tries_again_once_two_hours_later(
+    session: Session, google: list[Reading | Exception]
+) -> None:
+    """Busca vazia agenda nova tentativa em 2 h (fora do cache de 1 h da SerpApi), uma vez só."""
+    flight = make_flight(session, last_checked_at=NOW - timedelta(days=2))
+    google.extend([reading(None), reading(None)])
+    flights.check(session, flight, notify=lambda *a: None, now=NOW)
+    assert flight.retry_at == NOW + flights.RETRY_EMPTY_AFTER
+    assert flight not in flights.due(session, NOW + timedelta(hours=1))
+    assert flight in flights.due(session, NOW + flights.RETRY_EMPTY_AFTER)
+    flights.check(session, flight, notify=lambda *a: None, now=NOW + flights.RETRY_EMPTY_AFTER)
+    assert flight.retry_at is None  # vazia de novo: só amanhã, para não gastar à toa
+    assert flight not in flights.due(session, NOW + timedelta(hours=5))
+
+
+def test_search_with_price_clears_the_retry(
+    session: Session, google: list[Reading | Exception]
+) -> None:
+    """Quando a nova tentativa traz preço, ela some e o voo volta ao ritmo de 1 vez por dia."""
+    flight = make_flight(session)
+    google.extend([reading(None), reading("8000")])
+    flights.check(session, flight, notify=lambda *a: None, now=NOW)
+    flights.check(session, flight, notify=lambda *a: None, now=NOW + flights.RETRY_EMPTY_AFTER)
+    assert flight.retry_at is None
+    assert flight.last_price == Decimal("8000")
+
+
+def test_empty_search_after_another_empty_day_tries_again(
+    session: Session, google: list[Reading | Exception]
+) -> None:
+    """Num dia novo, a primeira busca vazia ganha de novo a sua tentativa extra."""
+    flight = make_flight(
+        session, last_error=flights.NO_FLIGHTS, last_checked_at=NOW - timedelta(days=1)
+    )
+    google.append(reading(None))
+    flights.check(session, flight, notify=lambda *a: None, now=NOW)
+    assert flight.retry_at == NOW + flights.RETRY_EMPTY_AFTER

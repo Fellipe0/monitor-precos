@@ -114,11 +114,12 @@
   </p>
   <div class="table-wrap">
   <table class="table-stack">
-    <thead><tr><th>Loja</th><th class="num">Preço</th><th>Diferença</th></tr></thead>
+    <thead><tr><th>Loja</th><th>Companhia</th><th class="num">Preço</th><th>Diferença</th></tr></thead>
     <tbody>
     {% for s in sellers %}
       <tr class="{{ 'best-row' if loop.first }}">
         <td class="cell-head"><strong>{{ s.name }}</strong>{% if s.airline %} <span class="tag">companhia aérea</span>{% endif %}{% if s.separate %} <small class="muted">ida e volta separadas</small>{% endif %}</td>
+        <td data-label="Companhia">{{ best.airline }}</td>
         <td class="num price" data-label="Preço">{{ s.price|brl }}</td>
         <td data-label="Diferença">{{ ui.deviation(s.deviation) or "—" }}</td>
       </tr>
@@ -133,7 +134,7 @@
 {% else %}
 <section class="panel">
   <div class="offers-head">
-    <h2>Voos de hoje <span class="muted small">do menor para o maior preço{% if quote %}, checado em {{ quote.captured_at|localtime }}{% endif %}</span></h2>
+    <h2>Lojas de hoje <span class="muted small">do menor para o maior preço{% if quote %}, checado em {{ quote.captured_at|localtime }}{% endif %}</span></h2>
   </div>
   {% if no_sellers %}
   <p class="note warn">O Google Voos não mostrou lojas para este voo na última checagem, então o preço é o da lista
@@ -143,11 +144,13 @@
   {% if options %}
   <div class="table-wrap">
   <table class="table-stack">
-    <thead><tr><th>Companhia</th><th>Ida</th><th class="num">Preço</th><th>Diferença</th></tr></thead>
+    <thead><tr><th>Loja</th><th>Companhia</th><th>Ida</th><th class="num">Preço</th><th>Diferença</th></tr></thead>
     <tbody>
+    {# sem a lista de lojas do Google, quem vende cada voo é a própria companhia #}
     {% for o in options %}
       <tr class="{{ 'best-row' if loop.first }}">
-        <td class="cell-head"><span class="airline"><strong>{{ o.airline }}</strong><small>{{ o.numbers }}</small></span></td>
+        <td class="cell-head"><strong>{{ o.airline }}</strong></td>
+        <td data-label="Companhia"><span class="airline"><strong>{{ o.airline }}</strong><small>{{ o.numbers }}</small></span></td>
         <td data-label="Ida"><span class="legs"><span>{{ o.departure }} → {{ o.arrival }}</span>
           <span class="muted">{{ o.route }} · {{ o.duration }} · {{ "direto" if o.stops == 0 else (o.stops ~ (" parada" if o.stops == 1 else " paradas")) }}</span></span></td>
         <td class="num price" data-label="Preço">{{ o.price|brl }}</td>

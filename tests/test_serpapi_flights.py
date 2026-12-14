@@ -150,7 +150,9 @@ def test_fetch_counts_every_search_in_the_shared_quota(session: Session, api: li
     assert reading.price == Decimal("6990")
     assert api[0]["engine"] == "google_flights"
     assert api[1]["departure_token"] == "TOKEN-IB"
-    assert serpapi.usage_this_month(session) == len(api) == 2  # a volta veio sem lojas
+    # a volta veio sem lojas no Brasil e foi repetida como EUA: 3 buscas
+    assert serpapi.usage_this_month(session) == len(api) == 3
+    assert api[2]["gl"] == "us" and api[2]["departure_token"] == "TOKEN-IB"
 
 
 def test_search_waits_for_the_slow_flight_search() -> None:
@@ -163,3 +165,33 @@ def test_fetch_without_key_is_refused(session: Session) -> None:
     """Sem chave da SerpApi não dá para checar voo."""
     with pytest.raises(SourceDisabled):
         serpapi_flights.fetch(session, flight())
+
+
+def test_each_search_is_logged_with_its_id_and_what_came_back(
+    session: Session, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """O log guarda o id da busca na SerpApi e o que veio nela, sem a chave, mesmo com erro.
+
+    Com o id dá para abrir a busca depois no histórico da SerpApi, de graça, e conferir se
+    veio algo que o app não leu.
+    """
+    session.add(SerpApiKey(key="chave-teste-0001"))
+    session.commit()
+    empty = {
+        "search_metadata": {"id": "6a1b2c3d", "status": "Success"},
+        "search_parameters": {"engine": "google_flights"},
+        "error": "Google Flights hasn't returned any results for this query.",
+    }
+    monkeypatch.setattr(
+        serpapi,
+        "_client",
+        lambda: httpx.Client(
+            transport=httpx.MockTransport(lambda r: httpx.Response(200, json=empty))
+        ),
+    )
+    caplog.set_level("INFO", logger="app.sources.serpapi")
+    assert serpapi_flights.fetch(session, flight()).price is None
+    text = caplog.text
+    assert "6a1b2c3d" in text
+    assert "error" in text and "search_metadata" in text  # os campos que vieram
+    assert "chave-teste-0001" not in text

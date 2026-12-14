@@ -198,6 +198,15 @@ def call(session: Session, params: dict) -> dict:
             continue
         response.raise_for_status()
         data = response.json()
+        meta = data.get("search_metadata") or {}
+        # o id abre a busca depois no histórico da SerpApi, de graça (sem a chave no log)
+        log.info(
+            "SerpApi %s: busca %s (%s), campos: %s",
+            params.get("engine"),
+            meta.get("id", "?"),
+            meta.get("status", "?"),
+            ", ".join(sorted(data)),
+        )
         if data.get("error"):
             log.info("SerpApi respondeu sem resultados: %s", data["error"])
             return {}

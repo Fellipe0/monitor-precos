@@ -504,8 +504,10 @@ export function flightScreen(f, now = Date.now() / 1000, period = "all", view = 
   const google = url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">abrir no Google Voos ↗</a>` : "";
   const stops = (n) => (n === 0 ? "direto" : plural(Number(n), "parada", "paradas"));
   const options = (f.options || [])
+    // sem a lista de lojas do Google, quem vende cada voo é a própria companhia, como no PC
     .map((o, i) => `<tr${i === 0 ? ' class="best-row"' : ""}>
-        <td class="cell-head"><span class="airline"><strong>${esc(o.airline)}</strong><small>${esc(o.numbers || "")}</small></span></td>
+        <td class="cell-head"><strong>${esc(o.airline)}</strong></td>
+        <td data-label="Companhia"><span class="airline"><strong>${esc(o.airline)}</strong><small>${esc(o.numbers || "")}</small></span></td>
         <td data-label="Ida"><span class="legs"><span>${esc(o.departure || "")} → ${esc(o.arrival || "")}</span>
           <span class="muted">${esc(o.route || "")} · ${esc(o.duration || "")} · ${stops(o.stops)}</span></span></td>
         <td class="num price" data-label="Preço">${money(o.price)}</td>
@@ -561,9 +563,9 @@ export function flightScreen(f, now = Date.now() / 1000, period = "all", view = 
       </div>
     </section>
     ${sellers.length ? storesToday(f, best, sellers, now, stops) : `<section class="panel">
-      <div class="offers-head"><h2>Voos de hoje <span class="muted small">do menor para o maior preço${
+      <div class="offers-head"><h2>Lojas de hoje <span class="muted small">do menor para o maior preço${
         f.checked_at ? `, checado ${ago(f.checked_at, now)}` : ""}</span></h2></div>
-      ${options ? `<table class="table-stack flight-options"><thead><tr><th>Companhia</th><th>Ida</th><th class="num">Preço</th><th>Diferença</th></tr></thead><tbody>${options}</tbody></table>` : `<div class="empty">Ainda sem preço: o voo é checado logo depois de salvo e depois uma vez por dia.</div>`}
+      ${options ? `<table class="table-stack flight-options"><thead><tr><th>Loja</th><th>Companhia</th><th>Ida</th><th class="num">Preço</th><th>Diferença</th></tr></thead><tbody>${options}</tbody></table>` : `<div class="empty">Ainda sem preço: o voo é checado logo depois de salvo e depois uma vez por dia.</div>`}
     </section>`}
     <section class="panel">
       <div class="history-head">
@@ -580,13 +582,14 @@ export function flightScreen(f, now = Date.now() / 1000, period = "all", view = 
     </section>`;
 }
 
-// As lojas que vendem o voo mais barato, no lugar de "Voos de hoje", como no PC.
+// As lojas que vendem o voo mais barato, cada uma com a companhia do voo, como no PC.
 function storesToday(f, best, sellers, now, stops) {
   const back = best.returning;
   const rows = sellers
     .map((s, i) => `<tr${i === 0 ? ' class="best-row"' : ""}>
         <td class="cell-head"><strong>${esc(s.name)}</strong>${s.airline ? ' <span class="tag">companhia aérea</span>' : ""}${
           s.separate ? ' <small class="muted">ida e volta separadas</small>' : ""}</td>
+        <td data-label="Companhia">${esc(best.airline)}</td>
         <td class="num price" data-label="Preço">${money(s.price)}</td>
         <td data-label="Diferença">${deviation(s.deviation) || "—"}</td>
       </tr>`)
@@ -601,7 +604,7 @@ function storesToday(f, best, sellers, now, stops) {
         ${back ? `<span class="legs"><span>Volta ${esc(back.departure || "")} → ${esc(back.arrival || "")}</span>
           <span class="muted">${esc(back.numbers || "")}${back.route ? ` · ${esc(back.route)}` : ""}</span></span>` : ""}
       </p>
-      <table class="table-stack sellers"><thead><tr><th>Loja</th><th class="num">Preço</th><th>Diferença</th></tr></thead><tbody>${rows}</tbody></table>
+      <table class="table-stack sellers"><thead><tr><th>Loja</th><th>Companhia</th><th class="num">Preço</th><th>Diferença</th></tr></thead><tbody>${rows}</tbody></table>
       <p class="note">Opções de reserva do Google Voos para este voo, com o preço total para todas as pessoas.
         O menor preço e o alerta usam a loja mais barata.</p>
     </section>`;

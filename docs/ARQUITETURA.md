@@ -392,7 +392,7 @@ recusa abrir a página (`PageReadingBlocked`), e:
   As verificações de 6 em 6h leem a loja direto e não gastam cota.
 - A cota é contada +1 antes de cada chamada em `api_usage`, uma linha por chave e mês
   (`provider = "serpapi:<id da chave>"`; na dúvida, sobra cota). Depois de
-  cada busca e ao abrir o app, o contador é acertado com o uso real da conta
+  cada checagem (de produto ou de voo) e ao abrir o app, o contador é acertado com o uso real da conta
   (`GET https://serpapi.com/account.json`, campo `this_month_usage`; essa consulta não gasta
   busca). Busca repetida em 1h vem do cache da SerpApi e não conta. Sem rede, fica a contagem
   local. Ao atingir o limite, levanta `QuotaExceededError`, logada, sem derrubar o app. Sem
@@ -454,10 +454,11 @@ Aba própria (`app/web/flights.py`, `app/services/flights.py`), com a mesma idei
   companhia, se são bilhetes separados) e `returning` (a volta usada) na 1ª opção da checagem.
   O preço do dia passa a ser o da loja mais barata, e o resumo ganha o nome dela ("Azul ·
   direto · maxmilhas"). Se essas buscas falharem, fica o preço da lista. A página do voo mostra
-  "Lojas de hoje" (o voo, a volta usada e cada loja com a diferença para o valor médio) no
-  lugar de "Voos de hoje", sem gastar busca; checagem sem lojas continua com "Voos de hoje".
-  Quando a checagem buscou as lojas e o Google não trouxe nenhuma (`sellers` vazio; acontece
-  com 8 adultos, por exemplo), "Voos de hoje" ganha um aviso com o link do Google Voos.
+  "Lojas de hoje" (o voo, a volta usada e cada loja com a companhia do voo e a diferença
+  para o valor médio), sem gastar busca. Sem a lista de lojas (checagem antiga ou o Google não
+  trouxe), "Lojas de hoje" mostra os voos da lista vendidos pela própria companhia (coluna Loja
+  e Companhia); quando a checagem buscou as lojas e não veio nenhuma (`sellers` vazio; acontece
+  com 8 adultos, por exemplo), ganha um aviso com o link do Google Voos.
   O histórico de cada loja sai dessas checagens guardadas (`flights.store_history`, o menor
   preço do dia de cada loja). O gráfico do voo abre com o menor preço do dia e o valor médio;
   o botão "Por loja" troca para uma linha por loja (até 8, cores `.key-s1` a `.key-s8`) e o

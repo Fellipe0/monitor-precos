@@ -268,10 +268,11 @@ def test_stores_failing_keep_the_price_of_the_list(
 def test_round_trip_without_returns_has_no_stores(
     session: Session, full_api: list[dict], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Sem volta na 2ª busca, não há lojas e a 3ª busca não é feita."""
+    """Sem volta no Google do Brasil nem no dos EUA: sem lojas, e a busca delas não é feita."""
     monkeypatch.setitem(RETURNS, "other_flights", [])
     reading = serpapi_flights.fetch(session, trip())
-    assert len(full_api) == 2
+    assert [c.get("gl") for c in full_api] == ["br", "br", "us"]
+    assert "booking_token" not in full_api[-1]
     assert reading.options[0]["sellers"] == []
     assert reading.price == Decimal("47772")
 
@@ -340,6 +341,8 @@ def test_flight_page_shows_the_stores_instead_of_the_flights(
     page = client.get(f"/voos/{flight.id}").text
     assert "Lojas de hoje" in page
     assert "Voos de hoje" not in page
+    assert "<th>Loja</th><th>Companhia</th>" in page  # quem vende e a companhia do voo
+    assert page.count('data-label="Companhia">Azul<') == len(SELLERS)
     assert "<details" not in page
     assert page.index("maxmilhas") < page.index("Gotogate") < page.index("companhia aérea")
     assert "R$ 21.748,00" in page and "R$ 47.772,00" in page
@@ -351,12 +354,17 @@ def test_flight_page_shows_the_stores_instead_of_the_flights(
     assert serpapi.usage_this_month(session) == 0
 
 
-def test_flight_page_without_stores_keeps_the_flights(client: TestClient, session: Session) -> None:
-    """Checagem de antes desta versão (sem lojas) continua com "Voos de hoje"."""
+def test_flight_page_without_stores_lists_the_airline_as_the_store(
+    client: TestClient, session: Session
+) -> None:
+    """Sem a lista de lojas, cada voo aparece em "Lojas de hoje" vendido pela própria companhia."""
     flight = saved(session)
     page = client.get(f"/voos/{flight.id}").text
-    assert "Voos de hoje" in page
-    assert "Lojas de hoje" not in page
+    assert "Lojas de hoje" in page
+    assert "Voos de hoje" not in page
+    assert "<th>Loja</th><th>Companhia</th>" in page
+    assert '<td class="cell-head"><strong>Azul</strong>' in page  # a loja é a própria Azul
+    assert "AD 2524" in page
 
 
 def test_flight_page_says_when_google_showed_no_stores(
@@ -365,7 +373,7 @@ def test_flight_page_says_when_google_showed_no_stores(
     """Checagem que buscou as lojas e não veio nenhuma avisa na tela, em vez de só sumir."""
     flight = saved(session, sellers=[], returning=None)
     page = client.get(f"/voos/{flight.id}").text
-    assert "Voos de hoje" in page
+    assert "Lojas de hoje" in page
     assert "O Google Voos não mostrou lojas para este voo" in page
 
 
@@ -487,3 +495,145 @@ def test_chart_extra_lines_have_no_end_label() -> None:
     assert [s["key"] for s in chart["series"]] == ["best", "avg", "s1"]
     assert chart["series"][2]["end"]["label"] is None
     assert [r["name"] for r in chart["points"][0]["rows"]] == ["Menor", "Valor médio", "maxmilhas"]
+
+
+def test_link_opens_exactly_the_flight_pair_of_the_stores(
+    session: Session, full_api: list[dict], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O link do voo passa a ser a página de compra da ida e volta escolhidas, não a busca geral.
+
+    É a página do Google Voos com as lojas daquela ida e daquela volta, para comprar exatamente
+    o voo que o app mostrou; não gasta busca a mais.
+    """
+    booking = BOOKING | {
+        "search_metadata": {
+            "google_flights_url": "https://www.google.com/travel/flights/booking?tfs=PAR"
+        }
+    }
+    outbounds = OUTBOUNDS | {
+        "search_metadata": {"google_flights_url": "https://www.google.com/travel/flights?tfs=LISTA"}
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        """Responde conforme o token, com o link de cada página.
+
+        Args:
+            request: Requisição feita.
+
+        Returns:
+            A resposta simulada.
+        """
+        params = dict(request.url.params)
+        full_api.append(params)
+        if "booking_token" in params:
+            return httpx.Response(200, json=booking)
+        if "departure_token" in params:
+            return httpx.Response(200, json=RETURNS)
+        return httpx.Response(200, json=outbounds)
+
+    monkeypatch.setattr(
+        serpapi, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    reading = serpapi_flights.fetch(session, trip())
+    assert reading.google_url == "https://www.google.com/travel/flights/booking?tfs=PAR"
+    assert len(full_api) == 3
+
+
+def test_without_stores_the_link_stays_the_search(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Se as lojas não vierem, o link continua sendo a busca do Google Voos."""
+    session.add(SerpApiKey(key="chave-teste-0001"))
+    session.commit()
+    outbounds = OUTBOUNDS | {
+        "search_metadata": {"google_flights_url": "https://www.google.com/travel/flights?tfs=LISTA"}
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        """A lista vem; a volta vem vazia.
+
+        Args:
+            request: Requisição feita.
+
+        Returns:
+            A resposta simulada.
+        """
+        if "departure_token" in dict(request.url.params):
+            return httpx.Response(200, json={"error": "Google Flights hasn't returned any results"})
+        return httpx.Response(200, json=outbounds)
+
+    monkeypatch.setattr(
+        serpapi, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    reading = serpapi_flights.fetch(session, trip())
+    assert reading.google_url == "https://www.google.com/travel/flights?tfs=LISTA"
+    assert reading.price == Decimal("47772")
+
+
+@pytest.fixture
+def br_empty_api(session: Session, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    """SerpApi simulada em que o Google do Brasil volta "Fully empty" e o dos EUA traz tudo.
+
+    Args:
+        session: Sessão do banco.
+        monkeypatch: Fixture do pytest para trocar o cliente HTTP.
+
+    Returns:
+        Lista com os parâmetros de cada busca feita (sem o account.json).
+    """
+    session.add(SerpApiKey(key="chave-teste-0001"))
+    session.commit()
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        """Vazio para gl=br; para gl=us, responde conforme o token.
+
+        Args:
+            request: Requisição feita.
+
+        Returns:
+            A resposta simulada.
+        """
+        params = dict(request.url.params)
+        if "engine" not in params:
+            return httpx.Response(401)  # account.json: fica a contagem local
+        calls.append(params)
+        if params.get("gl") == "br":
+            return httpx.Response(
+                200, json={"error": "Google Flights hasn't returned any results for this query."}
+            )
+        if "booking_token" in params:
+            return httpx.Response(200, json=BOOKING)
+        if "departure_token" in params:
+            return httpx.Response(200, json=RETURNS)
+        return httpx.Response(200, json=OUTBOUNDS)
+
+    monkeypatch.setattr(
+        serpapi, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    return calls
+
+
+def test_empty_search_in_brazil_is_repeated_as_google_us_in_reais(
+    session: Session, br_empty_api: list[dict]
+) -> None:
+    """Brasil vazio: repete como EUA (inglês, preço em reais) e segue nas etapas seguintes assim.
+
+    O Google do Brasil às vezes volta "Fully empty" para um voo que existe; o dos EUA traz.
+    Gasta 1 busca a mais, e só nesse caso.
+    """
+    reading = serpapi_flights.fetch(session, trip())
+    assert [(c["gl"], c["hl"]) for c in br_empty_api] == [
+        ("br", "pt-br"), ("us", "en"), ("us", "en"), ("us", "en"),
+    ]  # fmt: skip
+    assert all(c["currency"] == "BRL" for c in br_empty_api)
+    assert reading.price == Decimal("21748")
+    assert reading.options[0]["sellers"][0]["name"] == "maxmilhas"
+
+
+def test_search_full_in_brazil_never_asks_google_us(session: Session, full_api: list[dict]) -> None:
+    """Com o Brasil trazendo voos, nada muda: 3 buscas, todas como Brasil."""
+    serpapi_flights.fetch(session, trip())
+    searches = [c for c in full_api if c.get("engine")]
+    assert len(searches) == 3
+    assert {c["gl"] for c in searches} == {"br"}

@@ -480,6 +480,7 @@ class Flight(SQLModel, table=True):
         last_price: Menor preço da última checagem.
         last_checked_at: Quando foi checado pela última vez.
         last_error: Erro da última checagem que falhou.
+        retry_at: Nova tentativa marcada depois de uma busca que veio vazia.
         google_flights_url: A busca no Google Voos, para o botão de abrir.
         created_at: Quando foi cadastrado.
         purchased_at: Quando foi marcado como comprado.
@@ -511,6 +512,7 @@ class Flight(SQLModel, table=True):
     last_price: Decimal | None = Field(default=None, sa_type=DecimalText)
     last_checked_at: datetime | None = None
     last_error: str | None = None
+    retry_at: datetime | None = None
     google_flights_url: str | None = None
     created_at: datetime = Field(default_factory=utcnow)
     purchased_at: datetime | None = None
