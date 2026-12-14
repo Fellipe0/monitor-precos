@@ -243,13 +243,8 @@ def flight_page(
         "flight": flight,
         "card": _card(session, flight),
         "quote": quote,
-        "options": [
-            o | {"deviation": _deviation(Decimal(o["price"]), reference)}
-            for o in saved
-        ],
-        "sellers": [
-            s | {"deviation": _deviation(Decimal(s["price"]), reference)} for s in stores
-        ],
+        "options": [o | {"deviation": _deviation(Decimal(o["price"]), reference)} for o in saved],
+        "sellers": [s | {"deviation": _deviation(Decimal(s["price"]), reference)} for s in stores],
         "charts": [c for c in charts if c],
         "lowest": min(days, key=lambda d: d.price) if days else None,
         "highest": max(days, key=lambda d: d.price) if days else None,
