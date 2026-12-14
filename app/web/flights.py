@@ -213,7 +213,7 @@ def add_flight(
 def flight_page(
     flight_id: int, request: Request, session: Session = Depends(get_session)
 ) -> Response:
-    """Página do voo: números, opções de hoje, alertas e histórico.
+    """Página do voo: números, lojas (ou opções) de hoje, alertas e histórico.
 
     Args:
         flight_id: Id do voo.
@@ -237,13 +237,18 @@ def flight_page(
         .limit(10)
     ).all()
     reference = flight.reference_price
+    saved = flights.options(quote)
+    stores = (saved[0].get("sellers") or []) if saved else []
     context = {
         "flight": flight,
         "card": _card(session, flight),
         "quote": quote,
         "options": [
             o | {"deviation": _deviation(Decimal(o["price"]), reference)}
-            for o in flights.options(quote)
+            for o in saved
+        ],
+        "sellers": [
+            s | {"deviation": _deviation(Decimal(s["price"]), reference)} for s in stores
         ],
         "charts": [c for c in charts if c],
         "lowest": min(days, key=lambda d: d.price) if days else None,

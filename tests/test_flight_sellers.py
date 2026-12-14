@@ -327,26 +327,35 @@ SELLERS = [
 ]  # fmt: skip
 
 
-def test_flight_page_lists_every_store_without_spending(
+def test_flight_page_shows_the_stores_instead_of_the_flights(
     client: TestClient, session: Session
 ) -> None:
-    """Clicar no voo mais barato abre a lista das lojas já guardada: nenhuma busca."""
+    """A página do voo mostra as lojas que vendem o voo no lugar de "Voos de hoje", já abertas."""
     returning = {"numbers": "AD 2525", "departure": "08:25", "arrival": "11:00"}
     flight = saved(session, sellers=SELLERS, returning=returning)
+    flight.reference_price = Decimal("23000")
+    session.add(flight)
+    session.commit()
     page = client.get(f"/voos/{flight.id}").text
-    assert "<details" in page
-    assert "3 lojas vendem este voo" in page
+    assert "Lojas de hoje" in page
+    assert "Voos de hoje" not in page
+    assert "<details" not in page
     assert page.index("maxmilhas") < page.index("Gotogate") < page.index("companhia aérea")
-    assert "R$ 21.748,00" in page
+    assert "R$ 21.748,00" in page and "R$ 47.772,00" in page
     assert "ida e volta separadas" in page
-    assert "AD 2525" in page
+    assert "AD 2524" in page and "05:15 → 07:45" in page  # o voo das lojas
+    assert "AD 2525" in page and "08:25 → 11:00" in page  # a volta usada
+    assert "AD 2526" not in page  # os outros voos saem da página
+    assert "−5,4%" in page or "-5,4%" in page  # diferença de cada loja para o valor médio
     assert serpapi.usage_this_month(session) == 0
 
 
-def test_flight_page_without_stores_has_no_list(client: TestClient, session: Session) -> None:
-    """Checagem de antes desta versão (sem lojas) não mostra a lista."""
+def test_flight_page_without_stores_keeps_the_flights(client: TestClient, session: Session) -> None:
+    """Checagem de antes desta versão (sem lojas) continua com "Voos de hoje"."""
     flight = saved(session)
-    assert "lojas vendem este voo" not in client.get(f"/voos/{flight.id}").text
+    page = client.get(f"/voos/{flight.id}").text
+    assert "Voos de hoje" in page
+    assert "Lojas de hoje" not in page
 
 
 def test_check_now_says_how_many_searches_it_spends(client: TestClient, session: Session) -> None:

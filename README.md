@@ -138,8 +138,8 @@ depois busca de novo uma vez por dia. A mesma ideia dos produtos:
 - **Alerta**: quando o preço fica 5% (ou o que você escolher) abaixo do valor médio, no PC e no
   celular, com o botão **Abrir no Google Voos**.
 - **Quem vende**: a checagem traz também todas as lojas (agências e a companhia) que vendem o
-  voo mais barato, com o preço de cada uma. Clique em "lojas vendem este voo" na página do voo
-  para ver a lista; abrir não gasta busca.
+  voo mais barato, com o preço de cada uma. A página do voo mostra essas "Lojas de hoje", da
+  mais barata para a mais cara; o menor preço e o alerta usam a loja mais barata.
 - Cada checagem gasta até 3 buscas da SerpApi (a lista, a volta mais barata e as lojas), umas
   90 por mês por voo, e por isso cada voo **ocupa 11 vagas** de
   produto. No dia seguinte ao da ida, o voo é encerrado e para de gastar busca.

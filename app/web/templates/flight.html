@@ -97,6 +97,40 @@
   </div>
 </section>
 
+{% if sellers %}
+{% set best = options[0] %}
+<section class="panel">
+  <div class="offers-head">
+    <h2>Lojas de hoje <span class="muted small">do menor para o maior preço{% if quote %}, checado em {{ quote.captured_at|localtime }}{% endif %}</span></h2>
+  </div>
+  <p class="flight-legs">
+    <span class="airline"><strong>{{ best.airline }}</strong><small>{{ best.numbers }}</small></span>
+    <span class="legs"><span>Ida {{ best.departure }} → {{ best.arrival }}</span>
+      <span class="muted">{{ best.route }} · {{ best.duration }} · {{ "direto" if best.stops == 0 else (best.stops ~ (" parada" if best.stops == 1 else " paradas")) }}</span></span>
+    {% if best.returning %}
+    <span class="legs"><span>Volta {{ best.returning.departure }} → {{ best.returning.arrival }}</span>
+      <span class="muted">{{ best.returning.numbers }}{% if best.returning.route %} · {{ best.returning.route }}{% endif %}</span></span>
+    {% endif %}
+  </p>
+  <div class="table-wrap">
+  <table class="table-stack">
+    <thead><tr><th>Loja</th><th class="num">Preço</th><th>Diferença</th></tr></thead>
+    <tbody>
+    {% for s in sellers %}
+      <tr class="{{ 'best-row' if loop.first }}">
+        <td class="cell-head"><strong>{{ s.name }}</strong>{% if s.airline %} <span class="tag">companhia aérea</span>{% endif %}{% if s.separate %} <small class="muted">ida e volta separadas</small>{% endif %}</td>
+        <td class="num price" data-label="Preço">{{ s.price|brl }}</td>
+        <td data-label="Diferença">{{ ui.deviation(s.deviation) or "—" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="note">Opções de reserva do Google Voos para este voo{% if f.return_date %}, ida e volta{% endif %}, com o preço
+    total para todas as pessoas. O menor preço e o alerta usam a loja mais barata{% if f.google_flights_url %}:
+    <a href="{{ f.google_flights_url }}" target="_blank" rel="noopener noreferrer">abrir no Google Voos ↗</a>{% endif %}.</p>
+</section>
+{% else %}
 <section class="panel">
   <div class="offers-head">
     <h2>Voos de hoje <span class="muted small">do menor para o maior preço{% if quote %}, checado em {{ quote.captured_at|localtime }}{% endif %}</span></h2>
@@ -118,29 +152,6 @@
     </tbody>
   </table>
   </div>
-  {% set best = options[0] %}
-  {% if best.sellers %}
-  <details class="sellers">
-    <summary><strong>{{ best.sellers|length }} {{ "loja vende" if best.sellers|length == 1 else "lojas vendem" }} este voo</strong>
-      <span class="muted">· a mais barata: {{ best.sellers[0].name }}, {{ best.sellers[0].price|brl }}</span></summary>
-    <div class="table-wrap">
-    <table class="table-stack">
-      <thead><tr><th>Loja</th><th class="num">Preço</th></tr></thead>
-      <tbody>
-      {% for s in best.sellers %}
-        <tr class="{{ 'best-row' if loop.first }}">
-          <td class="cell-head"><strong>{{ s.name }}</strong>{% if s.airline %} <span class="tag">companhia aérea</span>{% endif %}{% if s.separate %} <small class="muted">ida e volta separadas</small>{% endif %}</td>
-          <td class="num price" data-label="Preço">{{ s.price|brl }}</td>
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-    </div>
-    <p class="note">Opções de reserva do Google Voos para o voo {{ best.numbers }}{% if best.returning %}, com a volta
-      mais barata: {{ best.returning.numbers }}, {{ best.returning.departure }} → {{ best.returning.arrival }}{% endif %}.
-      Vêm na checagem; abrir esta lista não gasta busca.</p>
-  </details>
-  {% endif %}
   <p class="note">{% if f.return_date %}O preço é o da viagem inteira; os horários são da ida. A volta você escolhe no
     Google Voos{% else %}Preço total para todas as pessoas{% endif %}{% if f.google_flights_url %}:
     <a href="{{ f.google_flights_url }}" target="_blank" rel="noopener noreferrer">abrir no Google Voos ↗</a>{% endif %}.</p>
@@ -148,6 +159,8 @@
     {{ ui.empty("Ainda sem preço: o voo é checado logo depois de salvo e depois uma vez por dia.") }}
   {% endif %}
 </section>
+
+{% endif %}
 
 <section class="panel">
   <h2>Últimos alertas</h2>
