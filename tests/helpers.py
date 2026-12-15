@@ -1,5 +1,6 @@
 """Atalhos para montar dados de teste."""
 
+import itertools
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -9,6 +10,8 @@ from sqlmodel import Session, select
 from app.models import Flight, MatchStatus, Offer, PriceSnapshot, Product, Store, utcnow
 
 FIXTURES = Path(__file__).parent / "fixtures"
+# o relógio do Windows anda de ~16 ms em ~16 ms: o horário sozinho repete entre duas ofertas
+_serial = itertools.count(1)
 
 
 def store(session: Session, slug: str) -> Store:
@@ -70,10 +73,11 @@ def make_offer(
         A oferta salva.
     """
     checked_at = checked_at or utcnow()
+    unique = f"{slug}-{utcnow().timestamp()}-{next(_serial)}"
     offer = Offer(
         product_id=product.id,
         store_id=store(session, slug).id,
-        url=url or f"https://www.{store(session, slug).domain}/item/{slug}-{utcnow().timestamp()}",
+        url=url or f"https://www.{store(session, slug).domain}/item/{unique}",
         title=fields.pop("title", product.title),
         match_status=status,
         last_price=Decimal(price) if price else None,
