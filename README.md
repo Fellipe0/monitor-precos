@@ -142,6 +142,10 @@ depois busca de novo uma vez por dia. A mesma ideia dos produtos:
   mais barata para a mais cara, cada uma com a companhia do voo; o menor preço e o alerta usam
   a loja mais barata. Quando o Google não traz as lojas, cada voo aparece vendido pela própria
   companhia.
+- **MaxMilhas direto**: na mesma checagem, o app abre a busca da MaxMilhas no navegador dele
+  (sem janela, sem gastar busca da SerpApi) e põe o preço dela nas lojas do mesmo voo, com o
+  link para comprar lá. Se o Google Voos voltar vazio, o voo fica com o voo mais barato da
+  MaxMilhas (só direto, se você pediu). Leva uns 25 segundos a mais por checagem.
 - Cada checagem gasta até 3 buscas da SerpApi (a lista, a volta mais barata e as lojas), umas
   90 por mês por voo, e por isso cada voo **ocupa 11 vagas** de
   produto. No dia seguinte ao da ida, o voo é encerrado e para de gastar busca.

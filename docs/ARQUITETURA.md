@@ -463,6 +463,20 @@ Aba própria (`app/web/flights.py`, `app/services/flights.py`), com a mesma idei
   preço do dia de cada loja). O gráfico do voo abre com o menor preço do dia e o valor médio;
   o botão "Por loja" troca para uma linha por loja (até 8, cores `.key-s1` a `.key-s8`) e o
   valor médio, sem a linha do menor preço (a loja mais barata já é ela).
+- MaxMilhas direto (`app/sources/maxmilhas.py`): depois da SerpApi, `flights._check` chama
+  `maxmilhas.add_to`. Ele abre `busca-passagens-aereas/RT/<origem>/<destino>/<ida>/<volta>/
+  <adultos>/<crianças>/<bebês>/EC` no navegador do app (`app/sources/browser.py`: o Chromium
+  sem janela das lojas, locale pt-BR, sem trocar o user agent, barrando endereços internos) e
+  guarda as respostas da API que a própria página chama (`bff-mall.maxmilhas.com.br/search/
+  air-offer/offers/<busca>/<companhia>`). Cada oferta traz alternativas por trecho (`bounds`
+  com o mesmo `number`: 0 ida, 1 volta), todas com o preço de `priceDetails.totalPrices.total`
+  (reais, todas as pessoas); `thirdPartyOffers` com `provider` "airline" é o preço da própria
+  companhia. Os horários vêm com "Z", mas são locais. Com a opção do Google, entra o par com os
+  mesmos números de voo como a loja "MaxMilhas" (no lugar da "maxmilhas" do Google), com `url`
+  para a busca; sem as lojas do Google, entra também o preço da companhia. Google vazio: o voo
+  fica com o par mais barato (só direto, se o voo pede). Falha só vai para o log. Testado em
+  dezembro de 2026: o Google Voos, aberto pelo navegador automático, volta vazio ou pede CAPTCHA,
+  e a 123milhas para numa verificação anti-robô; a MaxMilhas abre sem janela.
 - Celular: o pacote leva, por produto e voo, `chart_stores` (as lojas do "Por loja") e, em
   cada dia do histórico, `s` (o preço de cada uma); o voo leva as lojas de hoje com a
   diferença para o valor médio. `mobile/src/chart.js` desenha os dois gráficos como o PC

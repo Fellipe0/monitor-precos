@@ -354,6 +354,18 @@ def test_flight_page_shows_the_stores_instead_of_the_flights(
     assert serpapi.usage_this_month(session) == 0
 
 
+def test_store_read_directly_links_to_its_own_search(client: TestClient, session: Session) -> None:
+    """Loja lida direto no site dela (MaxMilhas) abre a busca de lá; as do Google não têm link."""
+    url = "https://www.maxmilhas.com.br/busca-passagens-aereas/RT/GYN/MCZ/2027-03-12/2027-03-26/8/0/0/EC"
+    direct = {"name": "MaxMilhas", "price": "21700", "airline": False, "separate": False,
+              "url": url}  # fmt: skip
+    flight = saved(session, sellers=[direct, *SELLERS[1:]])
+    page = client.get(f"/voos/{flight.id}").text
+    assert f'<a href="{url}" target="_blank" rel="noopener noreferrer">MaxMilhas ↗</a>' in page
+    assert page.count('rel="noopener noreferrer">') == page.count("↗")
+    assert "Lojas do Google Voos e da MaxMilhas" in page
+
+
 def test_flight_page_without_stores_lists_the_airline_as_the_store(
     client: TestClient, session: Session
 ) -> None:

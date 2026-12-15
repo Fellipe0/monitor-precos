@@ -12,7 +12,7 @@ from sqlmodel import Session, select
 from app.models import Flight, FlightAlert, FlightQuote, FlightStatus, SerpApiKey
 from app.services import flights, products
 from app.services.products import LimitReachedError
-from app.sources import serpapi, serpapi_flights
+from app.sources import maxmilhas, serpapi, serpapi_flights
 from app.sources.serpapi import QuotaExceededError
 from app.sources.serpapi_flights import Reading
 from helpers import make_flight, make_product
@@ -90,6 +90,7 @@ def google(monkeypatch: pytest.MonkeyPatch) -> list[Reading | Exception]:
         return item
 
     monkeypatch.setattr(serpapi_flights, "fetch", fetch)
+    monkeypatch.setattr(maxmilhas, "add_to", lambda reading, flight: None)  # sem agência
     return queue
 
 
@@ -260,6 +261,56 @@ def test_reading_without_flights_keeps_the_last_price(
         "o preço guardado continua e o app tenta de novo na próxima."
     )
     assert flight.last_checked_at == NOW  # não tenta de novo antes de 1 dia
+
+
+def test_check_adds_maxmilhas_to_what_google_brought(
+    session: Session, google: list[Reading | Exception], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A checagem passa a leitura do Google pela MaxMilhas antes de guardar o preço."""
+    flight = make_flight(session)
+    google.append(reading("7842"))
+    seen = []
+
+    def add_to(found: Reading, checked: Flight) -> None:
+        """MaxMilhas falsa: mais barata que o Google.
+
+        Args:
+            found: Leitura do Google.
+            checked: Voo checado.
+        """
+        seen.append(checked.id)
+        found.price, found.seller = Decimal("7500"), "MaxMilhas"
+        found.options[0]["sellers"] = [{"name": "MaxMilhas", "price": "7500"}]
+
+    monkeypatch.setattr(maxmilhas, "add_to", add_to)
+    flights.check(session, flight, notify=lambda *a: None, now=NOW)
+    quote = session.exec(select(FlightQuote)).one()
+    assert seen == [flight.id] and flight.last_price == Decimal("7500")
+    assert json.loads(quote.options)[0]["sellers"][0]["name"] == "MaxMilhas"
+
+
+def test_google_empty_but_maxmilhas_with_the_flight_saves_the_price(
+    session: Session, google: list[Reading | Exception], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Google vazio e a MaxMilhas com o voo: o preço fica guardado, sem aviso nem nova tentativa."""
+    flight = make_flight(session)
+    google.append(reading(None))
+
+    def add_to(found: Reading, checked: Flight) -> None:
+        """MaxMilhas falsa que acha o voo.
+
+        Args:
+            found: Leitura vazia do Google.
+            checked: Voo checado.
+        """
+        option = {"airline": "Azul", "summary": "Azul · direto", "price": "23954.88"}
+        found.price, found.airline, found.options = Decimal("23954.88"), "Azul", [option]
+        found.summary = "Azul · direto · MaxMilhas"
+
+    monkeypatch.setattr(maxmilhas, "add_to", add_to)
+    flights.check(session, flight, notify=lambda *a: None, now=NOW)
+    assert flight.last_price == Decimal("23954.88") and flight.last_error is None
+    assert flight.retry_at is None
 
 
 def test_check_corrects_the_counter_with_the_real_use_of_the_account(

@@ -118,7 +118,7 @@
     <tbody>
     {% for s in sellers %}
       <tr class="{{ 'best-row' if loop.first }}">
-        <td class="cell-head"><strong>{{ s.name }}</strong>{% if s.airline %} <span class="tag">companhia aérea</span>{% endif %}{% if s.separate %} <small class="muted">ida e volta separadas</small>{% endif %}</td>
+        <td class="cell-head"><strong>{% if s.url and s.url.startswith("https://") %}<a href="{{ s.url }}" target="_blank" rel="noopener noreferrer">{{ s.name }} ↗</a>{% else %}{{ s.name }}{% endif %}</strong>{% if s.airline %} <span class="tag">companhia aérea</span>{% endif %}{% if s.separate %} <small class="muted">ida e volta separadas</small>{% endif %}</td>
         <td data-label="Companhia">{{ best.airline }}</td>
         <td class="num price" data-label="Preço">{{ s.price|brl }}</td>
         <td data-label="Diferença">{{ ui.deviation(s.deviation) or "—" }}</td>
@@ -127,7 +127,7 @@
     </tbody>
   </table>
   </div>
-  <p class="note">Opções de reserva do Google Voos para este voo{% if f.return_date %}, ida e volta{% endif %}, com o preço
+  <p class="note">Lojas do Google Voos e da MaxMilhas para este voo{% if f.return_date %}, ida e volta{% endif %}, com o preço
     total para todas as pessoas. O menor preço e o alerta usam a loja mais barata{% if f.google_flights_url %}:
     <a href="{{ f.google_flights_url }}" target="_blank" rel="noopener noreferrer">abrir no Google Voos ↗</a>{% endif %}.</p>
 </section>

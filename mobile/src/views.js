@@ -587,7 +587,9 @@ function storesToday(f, best, sellers, now, stops) {
   const back = best.returning;
   const rows = sellers
     .map((s, i) => `<tr${i === 0 ? ' class="best-row"' : ""}>
-        <td class="cell-head"><strong>${esc(s.name)}</strong>${s.airline ? ' <span class="tag">companhia aérea</span>' : ""}${
+        <td class="cell-head"><strong>${/^https:\/\//.test(s.url || "")
+          ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.name)} ↗</a>`
+          : esc(s.name)}</strong>${s.airline ? ' <span class="tag">companhia aérea</span>' : ""}${
           s.separate ? ' <small class="muted">ida e volta separadas</small>' : ""}</td>
         <td data-label="Companhia">${esc(best.airline)}</td>
         <td class="num price" data-label="Preço">${money(s.price)}</td>
@@ -605,7 +607,7 @@ function storesToday(f, best, sellers, now, stops) {
           <span class="muted">${esc(back.numbers || "")}${back.route ? ` · ${esc(back.route)}` : ""}</span></span>` : ""}
       </p>
       <table class="table-stack sellers"><thead><tr><th>Loja</th><th>Companhia</th><th class="num">Preço</th><th>Diferença</th></tr></thead><tbody>${rows}</tbody></table>
-      <p class="note">Opções de reserva do Google Voos para este voo, com o preço total para todas as pessoas.
+      <p class="note">Lojas do Google Voos e da MaxMilhas para este voo, com o preço total para todas as pessoas.
         O menor preço e o alerta usam a loja mais barata.</p>
     </section>`;
 }

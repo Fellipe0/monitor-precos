@@ -1,0 +1,122 @@
+{
+ "searchData": {
+  "paxData": [
+   {
+    "passengerTypeCode": "ADT",
+    "quantity": 8
+   }
+  ],
+  "searchId": "00000000-0000-0000-0000-000000000000",
+  "journeyType": "RT",
+  "airlines": [
+   "latam"
+  ]
+ },
+ "offers": [
+  {
+   "type": "revenue",
+   "id": "oferta-4:latam",
+   "priceDetails": {
+    "totalPrices": {
+     "total": 27057.7472,
+     "currencyCode": "BRL"
+    }
+   },
+   "thirdPartyOffers": [],
+   "bounds": [
+    {
+     "number": 0,
+     "carrier": "LA",
+     "duration": "PT9H0M",
+     "daysDifference": 0,
+     "departure": {
+      "locationCode": "GYN",
+      "dateTime": "2027-10-28T08:45:00Z"
+     },
+     "arrival": {
+      "locationCode": "MCZ",
+      "dateTime": "2027-10-28T17:45:00Z"
+     },
+     "totalStops": 1,
+     "segments": [
+      {
+       "marketingAirlineCode": "LA",
+       "operatingAirlineCode": "LA",
+       "marketingFlightNumber": "3457",
+       "departure": {
+        "locationCode": "GYN",
+        "dateTime": "2027-10-28T08:45:00Z"
+       },
+       "arrival": {
+        "locationCode": "CGH",
+        "dateTime": "2027-10-28T10:25:00Z"
+       },
+       "stopQuantity": 0
+      },
+      {
+       "marketingAirlineCode": "LA",
+       "operatingAirlineCode": "LA",
+       "marketingFlightNumber": "3448",
+       "departure": {
+        "locationCode": "GRU",
+        "dateTime": "2027-10-28T14:55:00Z"
+       },
+       "arrival": {
+        "locationCode": "MCZ",
+        "dateTime": "2027-10-28T17:45:00Z"
+       },
+       "stopQuantity": 0
+      }
+     ]
+    },
+    {
+     "number": 1,
+     "carrier": "LA",
+     "duration": "PT6H35M",
+     "daysDifference": 0,
+     "departure": {
+      "locationCode": "MCZ",
+      "dateTime": "2027-11-02T11:40:00Z"
+     },
+     "arrival": {
+      "locationCode": "GYN",
+      "dateTime": "2027-11-02T18:15:00Z"
+     },
+     "totalStops": 1,
+     "segments": [
+      {
+       "marketingAirlineCode": "LA",
+       "operatingAirlineCode": "LA",
+       "marketingFlightNumber": "3363",
+       "departure": {
+        "locationCode": "MCZ",
+        "dateTime": "2027-11-02T11:40:00Z"
+       },
+       "arrival": {
+        "locationCode": "BSB",
+        "dateTime": "2027-11-02T14:10:00Z"
+       },
+       "stopQuantity": 0
+      },
+      {
+       "marketingAirlineCode": "LA",
+       "operatingAirlineCode": "LA",
+       "marketingFlightNumber": "4788",
+       "departure": {
+        "locationCode": "BSB",
+        "dateTime": "2027-11-02T17:30:00Z"
+       },
+       "arrival": {
+        "locationCode": "GYN",
+        "dateTime": "2027-11-02T18:15:00Z"
+       },
+       "stopQuantity": 0
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "dictionaries": {},
+ "offersUpsell": []
+}

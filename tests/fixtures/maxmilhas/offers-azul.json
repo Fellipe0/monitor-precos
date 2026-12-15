@@ -1,0 +1,315 @@
+{
+ "searchData": {
+  "paxData": [
+   {
+    "passengerTypeCode": "ADT",
+    "quantity": 8
+   }
+  ],
+  "searchId": "00000000-0000-0000-0000-000000000000",
+  "journeyType": "RT",
+  "airlines": [
+   "azul"
+  ]
+ },
+ "offers": [
+  {
+   "type": "miles",
+   "id": "oferta-3:azul",
+   "priceDetails": {
+    "totalPrices": {
+     "total": 36216.64,
+     "currencyCode": "BRL"
+    }
+   },
+   "thirdPartyOffers": [
+    {
+     "provider": "airline",
+     "currencyCode": "BRL",
+     "amount": 35741.76
+    }
+   ],
+   "bounds": [
+    {
+     "number": 0,
+     "carrier": "AD",
+     "duration": "PT21H35M",
+     "daysDifference": 1,
+     "departure": {
+      "locationCode": "GYN",
+      "dateTime": "2027-10-28T12:00:00Z"
+     },
+     "arrival": {
+      "locationCode": "MCZ",
+      "dateTime": "2027-10-29T09:35:00Z"
+     },
+     "totalStops": 1,
+     "segments": [
+      {
+       "marketingAirlineCode": "AD",
+       "operatingAirlineCode": "AD",
+       "marketingFlightNumber": "2775",
+       "departure": {
+        "locationCode": "GYN",
+        "dateTime": "2027-10-28T12:00:00Z"
+       },
+       "arrival": {
+        "locationCode": "REC",
+        "dateTime": "2027-10-28T14:40:00Z"
+       },
+       "stopQuantity": 0
+      },
+      {
+       "marketingAirlineCode": "AD",
+       "operatingAirlineCode": "AD",
+       "marketingFlightNumber": "4556",
+       "departure": {
+        "locationCode": "REC",
+        "dateTime": "2027-10-29T08:40:00Z"
+       },
+       "arrival": {
+        "locationCode": "MCZ",
+        "dateTime": "2027-10-29T09:35:00Z"
+       },
+       "stopQuantity": 0
+      }
+     ]
+    },
+    {
+     "number": 0,
+     "carrier": "AD",
+     "duration": "PT14H35M",
+     "daysDifference": 1,
+     "departure": {
+      "locationCode": "GYN",
+      "dateTime": "2027-10-28T19:00:00Z"
+     },
+     "arrival": {
+      "locationCode": "MCZ",
+      "dateTime": "2027-10-29T09:35:00Z"
+     },
+     "totalStops": 1,
+     "segments": [
+      {
+       "marketingAirlineCode": "AD",
+       "operatingAirlineCode": "AD",
+       "marketingFlightNumber": "2791",
+       "departure": {
+        "locationCode": "GYN",
+        "dateTime": "2027-10-28T19:00:00Z"
+       },
+       "arrival": {
+        "locationCode": "REC",
+        "dateTime": "2027-10-28T21:40:00Z"
+       },
+       "stopQuantity": 0
+      },
+      {
+       "marketingAirlineCode": "AD",
+       "operatingAirlineCode": "AD",
+       "marketingFlightNumber": "4556",
+       "departure": {
+        "locationCode": "REC",
+        "dateTime": "2027-10-29T08:40:00Z"
+       },
+       "arrival": {
+        "locationCode": "MCZ",
+        "dateTime": "2027-10-29T09:35:00Z"
+       },
+       "stopQuantity": 0
+      }
+     ]
+    },
+    {
+     "number": 1,
+     "carrier": "AD",
+     "duration": "PT2H35M",
+     "daysDifference": 0,
+     "departure": {
+      "locationCode": "MCZ",
+      "dateTime": "2027-11-02T08:25:00Z"
+     },
+     "arrival": {
+      "locationCode": "GYN",
+      "dateTime": "2027-11-02T11:00:00Z"
+     },
+     "totalStops": 0,
+     "segments": [
+      {
+       "marketingAirlineCode": "AD",
+       "operatingAirlineCode": "AD",
+       "marketingFlightNumber": "2525",
+       "departure": {
+        "locationCode": "MCZ",
+        "dateTime": "2027-11-02T08:25:00Z"
+       },
+       "arrival": {
+        "locationCode": "GYN",
+        "dateTime": "2027-11-02T11:00:00Z"
+       },
+       "stopQuantity": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "miles",
+   "id": "oferta-1:azul",
+   "priceDetails": {
+    "totalPrices": {
+     "total": 23954.88,
+     "currencyCode": "BRL"
+    }
+   },
+   "thirdPartyOffers": [
+    {
+     "provider": "airline",
+     "currencyCode": "BRL",
+     "amount": 47771.36
+    }
+   ],
+   "bounds": [
+    {
+     "number": 0,
+     "carrier": "AD",
+     "duration": "PT2H30M",
+     "daysDifference": 0,
+     "departure": {
+      "locationCode": "GYN",
+      "dateTime": "2027-10-28T05:15:00Z"
+     },
+     "arrival": {
+      "locationCode": "MCZ",
+      "dateTime": "2027-10-28T07:45:00Z"
+     },
+     "totalStops": 0,
+     "segments": [
+      {
+       "marketingAirlineCode": "AD",
+       "operatingAirlineCode": "AD",
+       "marketingFlightNumber": "2524",
+       "departure": {
+        "locationCode": "GYN",
+        "dateTime": "2027-10-28T05:15:00Z"
+       },
+       "arrival": {
+        "locationCode": "MCZ",
+        "dateTime": "2027-10-28T07:45:00Z"
+       },
+       "stopQuantity": 0
+      }
+     ]
+    },
+    {
+     "number": 1,
+     "carrier": "AD",
+     "duration": "PT2H35M",
+     "daysDifference": 0,
+     "departure": {
+      "locationCode": "MCZ",
+      "dateTime": "2027-11-02T08:25:00Z"
+     },
+     "arrival": {
+      "locationCode": "GYN",
+      "dateTime": "2027-11-02T11:00:00Z"
+     },
+     "totalStops": 0,
+     "segments": [
+      {
+       "marketingAirlineCode": "AD",
+       "operatingAirlineCode": "AD",
+       "marketingFlightNumber": "2525",
+       "departure": {
+        "locationCode": "MCZ",
+        "dateTime": "2027-11-02T08:25:00Z"
+       },
+       "arrival": {
+        "locationCode": "GYN",
+        "dateTime": "2027-11-02T11:00:00Z"
+       },
+       "stopQuantity": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "revenue",
+   "id": "oferta-2:azul",
+   "priceDetails": {
+    "totalPrices": {
+     "total": 47771.36,
+     "currencyCode": "BRL"
+    }
+   },
+   "thirdPartyOffers": [],
+   "bounds": [
+    {
+     "number": 0,
+     "carrier": "AD",
+     "duration": "PT2H30M",
+     "daysDifference": 0,
+     "departure": {
+      "locationCode": "GYN",
+      "dateTime": "2027-10-28T05:15:00Z"
+     },
+     "arrival": {
+      "locationCode": "MCZ",
+      "dateTime": "2027-10-28T07:45:00Z"
+     },
+     "totalStops": 0,
+     "segments": [
+      {
+       "marketingAirlineCode": "AD",
+       "operatingAirlineCode": "AD",
+       "marketingFlightNumber": "2524",
+       "departure": {
+        "locationCode": "GYN",
+        "dateTime": "2027-10-28T05:15:00Z"
+       },
+       "arrival": {
+        "locationCode": "MCZ",
+        "dateTime": "2027-10-28T07:45:00Z"
+       },
+       "stopQuantity": 0
+      }
+     ]
+    },
+    {
+     "number": 1,
+     "carrier": "AD",
+     "duration": "PT2H35M",
+     "daysDifference": 0,
+     "departure": {
+      "locationCode": "MCZ",
+      "dateTime": "2027-11-02T08:25:00Z"
+     },
+     "arrival": {
+      "locationCode": "GYN",
+      "dateTime": "2027-11-02T11:00:00Z"
+     },
+     "totalStops": 0,
+     "segments": [
+      {
+       "marketingAirlineCode": "AD",
+       "operatingAirlineCode": "AD",
+       "marketingFlightNumber": "2525",
+       "departure": {
+        "locationCode": "MCZ",
+        "dateTime": "2027-11-02T08:25:00Z"
+       },
+       "arrival": {
+        "locationCode": "GYN",
+        "dateTime": "2027-11-02T11:00:00Z"
+       },
+       "stopQuantity": 0
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "dictionaries": {},
+ "offersUpsell": []
+}
