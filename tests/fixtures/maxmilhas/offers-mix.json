@@ -1,0 +1,18 @@
+{
+ "searchData": {
+  "paxData": [
+   {
+    "passengerTypeCode": "ADT",
+    "quantity": 8
+   }
+  ],
+  "searchId": "00000000-0000-0000-0000-000000000000",
+  "journeyType": "RT",
+  "airlines": [
+   "mix"
+  ]
+ },
+ "offers": [],
+ "dictionaries": {},
+ "offersUpsell": []
+}

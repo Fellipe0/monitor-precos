@@ -22,7 +22,7 @@ from app.models import Flight, FlightAlert, FlightQuote, FlightStatus, utcnow
 from app.money import CENTS, brl
 from app.services import airports, notifier, products
 from app.services.products import SLOTS_PER_FLIGHT, LimitReachedError
-from app.sources import serpapi, serpapi_flights
+from app.sources import maxmilhas, serpapi, serpapi_flights
 from app.sources.base import SourceDisabled
 from app.sources.serpapi import QuotaExceededError
 
@@ -515,7 +515,7 @@ def _notify_pc(
 def check(
     session: Session, flight: Flight, notify: Notify | None = None, now: datetime | None = None
 ) -> int:
-    """Checa o voo no Google Voos (até 3 buscas), guarda o preço e alerta se ficou barato.
+    """Checa o voo no Google Voos (até 3 buscas) e na MaxMilhas, guarda o preço e alerta.
 
     Sem chave ou sem cota, o voo fica com o aviso e tenta de novo na próxima hora; outro
     erro conta como checado (tenta de novo amanhã). Busca sem voo com preço tenta de novo
@@ -566,6 +566,7 @@ def _check(session: Session, flight: Flight, notify: Notify, now: datetime) -> i
         session.add(flight)
         session.commit()
         return 0
+    maxmilhas.add_to(reading, flight)  # mais uma loja, ou o voo que o Google não mostrou
     flight.last_checked_at = now
     if reading.google_url:
         flight.google_flights_url = reading.google_url

@@ -305,6 +305,19 @@ describe("página do voo", () => {
     expect(html).not.toContain("parcelado");
   });
 
+  it("loja lida direto no site dela abre a busca de lá; as outras não têm link", () => {
+    const url = "https://www.maxmilhas.com.br/busca-passagens-aereas/RT/GRU/LIS/2027-03-12/2027-03-26/2/0/0/EC";
+    const sellers = [
+      { name: "MaxMilhas", price: "8100", airline: false, separate: false, url },
+      { name: "TAP", price: "8550", airline: true, separate: false },
+      { name: "Falsa", price: "8600", airline: false, separate: false, url: "javascript:alert(1)" },
+    ];
+    const html = flightScreen({ ...flight, options: [{ ...flight.options[0], sellers }] }, 1_800_000_000);
+    expect(html).toContain(`<a href="${url}" target="_blank" rel="noopener noreferrer">MaxMilhas ↗</a>`);
+    expect(html).not.toContain("javascript:");
+    expect(html).toContain("<strong>TAP</strong>");
+  });
+
   it("com as lojas da checagem, mostra Lojas de hoje no lugar de Voos de hoje, como no PC", () => {
     const sellers = [
       { name: "maxmilhas", price: "8200", airline: false, separate: false, deviation: "-8.9" },
@@ -322,6 +335,7 @@ describe("página do voo", () => {
     };
     const html = flightScreen(withStores, 1_800_000_000);
     expect(html).toContain("Lojas de hoje");
+    expect(html).toContain("Lojas do Google Voos e da MaxMilhas");
     expect(html).not.toContain("Voos de hoje");
     expect(html).toContain("<th>Loja</th><th>Companhia</th>");
     expect(html.match(/data-label="Companhia">TAP</g)).toHaveLength(3);

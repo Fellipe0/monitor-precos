@@ -1,0 +1,122 @@
+{
+ "searchData": {
+  "paxData": [
+   {
+    "passengerTypeCode": "ADT",
+    "quantity": 8
+   }
+  ],
+  "searchId": "00000000-0000-0000-0000-000000000000",
+  "journeyType": "RT",
+  "airlines": [
+   "gol"
+  ]
+ },
+ "offers": [
+  {
+   "type": "revenue",
+   "id": "oferta-5:gol",
+   "priceDetails": {
+    "totalPrices": {
+     "total": 12900.9568,
+     "currencyCode": "BRL"
+    }
+   },
+   "thirdPartyOffers": [],
+   "bounds": [
+    {
+     "number": 0,
+     "carrier": "G3",
+     "duration": "PT3H55M",
+     "daysDifference": 0,
+     "departure": {
+      "locationCode": "GYN",
+      "dateTime": "2027-10-28T11:50:00Z"
+     },
+     "arrival": {
+      "locationCode": "MCZ",
+      "dateTime": "2027-10-28T15:45:00Z"
+     },
+     "totalStops": 1,
+     "segments": [
+      {
+       "marketingAirlineCode": "G3",
+       "operatingAirlineCode": "G3",
+       "marketingFlightNumber": "2061",
+       "departure": {
+        "locationCode": "GYN",
+        "dateTime": "2027-10-28T11:50:00Z"
+       },
+       "arrival": {
+        "locationCode": "SSA",
+        "dateTime": "2027-10-28T13:50:00Z"
+       },
+       "stopQuantity": 0
+      },
+      {
+       "marketingAirlineCode": "G3",
+       "operatingAirlineCode": "G3",
+       "marketingFlightNumber": "1916",
+       "departure": {
+        "locationCode": "SSA",
+        "dateTime": "2027-10-28T14:35:00Z"
+       },
+       "arrival": {
+        "locationCode": "MCZ",
+        "dateTime": "2027-10-28T15:45:00Z"
+       },
+       "stopQuantity": 0
+      }
+     ]
+    },
+    {
+     "number": 1,
+     "carrier": "G3",
+     "duration": "PT4H40M",
+     "daysDifference": 0,
+     "departure": {
+      "locationCode": "MCZ",
+      "dateTime": "2027-11-02T12:20:00Z"
+     },
+     "arrival": {
+      "locationCode": "GYN",
+      "dateTime": "2027-11-02T17:00:00Z"
+     },
+     "totalStops": 1,
+     "segments": [
+      {
+       "marketingAirlineCode": "G3",
+       "operatingAirlineCode": "G3",
+       "marketingFlightNumber": "1917",
+       "departure": {
+        "locationCode": "MCZ",
+        "dateTime": "2027-11-02T12:20:00Z"
+       },
+       "arrival": {
+        "locationCode": "SSA",
+        "dateTime": "2027-11-02T13:30:00Z"
+       },
+       "stopQuantity": 0
+      },
+      {
+       "marketingAirlineCode": "G3",
+       "operatingAirlineCode": "G3",
+       "marketingFlightNumber": "2062",
+       "departure": {
+        "locationCode": "SSA",
+        "dateTime": "2027-11-02T14:50:00Z"
+       },
+       "arrival": {
+        "locationCode": "GYN",
+        "dateTime": "2027-11-02T17:00:00Z"
+       },
+       "stopQuantity": 0
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "dictionaries": {},
+ "offersUpsell": []
+}

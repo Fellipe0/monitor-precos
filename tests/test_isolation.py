@@ -46,3 +46,16 @@ def test_real_browser_is_never_launched():
 
     with pytest.raises(NetworkBlocked):
         sync_playwright()
+
+
+def test_offers_made_in_the_same_instant_get_different_links(session, monkeypatch):
+    """Duas ofertas da mesma loja criadas no mesmo instante (relógio do Windows) não colidem."""
+    import helpers
+    from app.models import utcnow
+
+    frozen = utcnow()
+    monkeypatch.setattr(helpers, "utcnow", lambda: frozen)
+    product = helpers.make_product(session)
+    first = helpers.make_offer(session, product, "amazon")
+    second = helpers.make_offer(session, product, "amazon")
+    assert first.url != second.url
